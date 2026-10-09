@@ -1,0 +1,32 @@
+name: Build minimal LGPL FFmpeg
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: minimal-ffmpeg-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-x64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW-w64 build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential ca-certificates curl gcc-mingw-w64-x86-64 \
+            g++-mingw-w64-x86-64 make nasm pkg-config zip
+      - name: Build pinned FFmpeg with native codecs only
+        run: bash scripts/build_ffmpeg_mingw.sh
+      - name: Upload binaries and exact corresponding source
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrecutTool-FFmpeg-LGPL-minimal-windows-x64
+          path: build/ffmpeg-minimal/package/
+          if-no-files-found: error
+          retention-days: 90

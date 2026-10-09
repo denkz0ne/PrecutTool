@@ -21,6 +21,10 @@ PrecutTool packages `ffmpeg.exe` and `ffprobe.exe` from this pinned BtbN LGPL re
 
 The upstream `ffmpeg -buildconf` and `ffmpeg -L` were inspected for this pinned build. The binary is static, enables version 3, and reports LGPL v3 or later; its configuration contains neither `--enable-gpl` nor `--enable-nonfree` and disables `libx264`/`libx265`. The build enables many optional external libraries (including dav1d, AOM, libvpx, SVT-AV1, OpenH264, libxml2, libass and others). `LICENSE.txt` is the FFmpeg LGPLv3 text; it is not a complete inventory of the external libraries' licenses or sources. For H.264 export, PrecutTool prefers `libx264` only when an externally configured build provides it; the bundled build uses Windows Media Foundation (`h264_mf`).
 
+## Minimal native-codec build experiment
+
+The exact FFmpeg source archive above is also used by `scripts/build_ffmpeg_mingw.sh` and the manual workflow `.github/workflows/build-minimal-ffmpeg.yml`. This experiment targets the same Windows x64 FFmpeg programs with `--disable-autodetect`, built-in FFmpeg codecs and Media Foundation H.264 encoding. It is intended to avoid linking optional third-party codec libraries. The new binaries have **not** yet been built or inspected; this is not the current package and does not resolve the distribution/source-offer blocker. Keep using the BtbN archive until the workflow succeeds, its executable imports and reported license/build configuration are checked, and representative media plus VEGAS preparation pass with the candidate binaries.
+
 ## Release source-offer checklist
 
 This record is not a legal opinion and does not claim that source-distribution obligations are complete. Before redistributing the binary in a public PrecutTool release:
