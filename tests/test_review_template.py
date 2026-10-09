@@ -119,6 +119,8 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertNotIn('id="prevClip"', html)
         self.assertNotIn('id="nextClip"', html)
         self.assertIn('id="markDoneTop"', html)
+        self.assertIn('video?.review_status === "done" ? "UnDONE" : "DONE"', html)
+        self.assertIn('video.review_status === "done" ? "in_progress" : "done"', html)
         self.assertNotIn('id="collapseLeft"', html)
         self.assertNotIn('id="collapseRight"', html)
         self.assertNotIn('id="focusMode"', html)

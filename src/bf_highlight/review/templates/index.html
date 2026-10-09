@@ -297,6 +297,7 @@ function formatVideoMeta(video){
 }
 function escapeHtml(value){ return String(value || "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])); }
 function statusClass(status){ return status === "selected" || status === "used" ? "selected" : status === "candidate" ? "candidate" : ""; }
+function reviewStatusLabel(status){ return status === "done" ? "DONE" : status === "in_progress" ? "DRAFT" : "NEW"; }
 function splitTags(value){ return String(value || "").split(",").map(tag => tag.trim()).filter(Boolean); }
 function joinTags(list){ return Array.from(new Set(list.map(tag => tag.trim()).filter(Boolean))).join(", "); }
 function fallbackProjects(){
@@ -347,7 +348,7 @@ function renderVideoList(){
     const detectionMark = detection ? `<span class="detection-indicator ${detection.state}" title="${escapeHtml(detectionLabel(detection))}"></span>` : "";
     const detectionMeta = detection ? `<span class="pill">${escapeHtml(detectionLabel(detection))}</span>` : "";
     const cancelMark = ["queued", "detecting"].includes(detection?.state) ? `<span class="detection-cancel" title="Cancel detection" data-cancel-detection="${video.id}">X</span>` : "";
-    row.innerHTML = `<span class="title-line">${doneMark}${detectionMark}<span class="row-title">${fileName(video.source)}</span>${cancelMark}</span><span class="row-meta"><span class="pill">${video.clip_count} clips</span><span class="pill ${video.review_status === "done" ? "selected" : ""}">${video.review_status === "done" ? "done" : "new"}</span>${detectionMeta}<span>${video.video_codec}</span><span>${Math.round(video.duration)}s</span></span>`;
+    row.innerHTML = `<span class="title-line">${doneMark}${detectionMark}<span class="row-title">${fileName(video.source)}</span>${cancelMark}</span><span class="row-meta"><span class="pill">${video.clip_count} clips</span><span class="pill ${video.review_status === "done" ? "selected" : ""}">${reviewStatusLabel(video.review_status)}</span>${detectionMeta}<span>${video.video_codec}</span><span>${Math.round(video.duration)}s</span></span>`;
     const cancelButton = row.querySelector("[data-cancel-detection]");
     if (cancelButton) cancelButton.onclick = event => { event.preventDefault(); event.stopPropagation(); cancelDetection(video.id); };
     row.onclick = () => selectVideo(video.source); videoList.appendChild(row);
@@ -443,7 +444,7 @@ function addTagFromInput(){
   tags.value = joinTags([...splitTags(tags.value), value]); tagInput.value = ""; renderTagBadges(); if (activeItem()) save(false);
 }
 function renderEditor(){
-  const video = currentVideo(), clip = activeItem(), clips = sourceItems(), detection = detectionFor(video); sourceTitle.textContent = video ? fileName(video.source) : "No video selected"; sourceMeta.textContent = formatVideoMeta(video); clipCount.textContent = `${clips.length} clips`; markDoneTop.disabled = !video; deleteVideoTop.disabled = !video; detectEvents.disabled = !video || ["queued", "detecting", "cancelling"].includes(detection?.state); detectEvents.textContent = detection ? detectionLabel(detection) : "Detect events"; markDoneTop.textContent = "DONE"; if (!video) return;
+  const video = currentVideo(), clip = activeItem(), clips = sourceItems(), detection = detectionFor(video); sourceTitle.textContent = video ? fileName(video.source) : "No video selected"; sourceMeta.textContent = formatVideoMeta(video); clipCount.textContent = `${clips.length} clips`; markDoneTop.disabled = !video; deleteVideoTop.disabled = !video; detectEvents.disabled = !video || ["queued", "detecting", "cancelling"].includes(detection?.state); detectEvents.textContent = detection ? detectionLabel(detection) : "Detect events"; markDoneTop.textContent = video?.review_status === "done" ? "UnDONE" : "DONE"; if (!video) return;
   if (!player.src || !player.src.includes(`/media/video/${video.id}`)) player.src = `/media/video/${video.id}`;
   setEditorFromClip(clip);
 }
@@ -588,9 +589,9 @@ async function refreshDetectionState(){
 }
 async function toggleVideoDone(){
   const video = currentVideo(); if (!video) return;
-  const nextStatus = video.review_status === "done" ? "new" : "done";
+  const nextStatus = video.review_status === "done" ? "in_progress" : "done";
   const response = await fetch(`/api/videos/${video.id}/review`, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({review_status: nextStatus}) });
-  statusLine.textContent = response.ok ? (nextStatus === "done" ? "Video marked done" : "Video marked new") : await response.text();
+  statusLine.textContent = response.ok ? (nextStatus === "done" ? "Video marked DONE" : "Video reopened as DRAFT") : await response.text();
   await loadData();
 }
 async function deleteCurrentVideo(){

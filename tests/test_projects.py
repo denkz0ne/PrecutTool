@@ -79,6 +79,21 @@ class ProjectTests(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_undone_video_reopens_as_draft(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = connect(root / "test.sqlite")
+            try:
+                video_id = upsert_video(db, self._video(root))
+                set_video_review_status(db, video_id, "done")
+                set_video_review_status(db, video_id, "in_progress")
+                row = db.execute("SELECT review_status FROM videos WHERE id = ?", (video_id,)).fetchone()
+                self.assertEqual("in_progress", row["review_status"])
+            finally:
+                db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
