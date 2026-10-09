@@ -51,6 +51,7 @@
     .video-list { overflow: auto; padding: 8px; }
     .video-row, .clip-row { width: 100%; text-align: left; display: grid; gap: 5px; background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 10px; color: var(--text); }
     .video-row.active, .clip-row.active { background: #162845; border-color: #315b99; }
+    .video-relink { color: #ffbf75; text-decoration: underline; cursor: pointer; }
     .clip-row.export-marked { background: #102d21; border-color: #2f8a55; }
     .video-row:hover, .clip-row:hover { background: #14233a; }
     .row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -398,10 +399,16 @@ function renderVideoList(){
     const detection = detectionFor(video);
     const detectionMark = detection ? `<span class="detection-indicator ${detection.state}" title="${escapeHtml(detectionLabel(detection))}"></span>` : "";
     const detectionMeta = detection ? `<span class="pill">${escapeHtml(detectionLabel(detection))}</span>` : "";
+    const missingMeta = video.missing ? `<span class="pill failed">Source missing</span><span role="button" tabindex="0" aria-label="Relink missing source video" class="video-relink" data-relink-video="${video.id}">Relink</span>` : "";
     const cancelMark = ["queued", "detecting"].includes(detection?.state) ? `<span class="detection-cancel" title="Cancel detection" data-cancel-detection="${video.id}">X</span>` : "";
-    row.innerHTML = `<span class="title-line">${doneMark}${detectionMark}<span class="row-title">${fileName(video.source)}</span>${cancelMark}</span><span class="row-meta"><span class="pill">${video.clip_count} clips</span><span class="pill ${video.review_status === "done" ? "selected" : ""}">${reviewStatusLabel(video.review_status)}</span>${detectionMeta}<span>${video.video_codec}</span><span>${Math.round(video.duration)}s</span></span>`;
+    row.innerHTML = `<span class="title-line">${doneMark}${detectionMark}<span class="row-title">${fileName(video.source)}</span>${cancelMark}</span><span class="row-meta"><span class="pill">${video.clip_count} clips</span><span class="pill ${video.review_status === "done" ? "selected" : ""}">${reviewStatusLabel(video.review_status)}</span>${detectionMeta}${missingMeta}<span>${video.video_codec}</span><span>${Math.round(video.duration)}s</span></span>`;
     const cancelButton = row.querySelector("[data-cancel-detection]");
     if (cancelButton) cancelButton.onclick = event => { event.preventDefault(); event.stopPropagation(); cancelDetection(video.id); };
+    const relinkButton = row.querySelector("[data-relink-video]");
+    if (relinkButton) {
+      relinkButton.onclick = event => { event.preventDefault(); event.stopPropagation(); relinkVideo(video.id, relinkButton); };
+      relinkButton.onkeydown = event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); relinkVideo(video.id, relinkButton); } };
+    }
     row.onclick = () => selectVideo(video.source); videoList.appendChild(row);
   }
 }
@@ -695,6 +702,25 @@ async function deleteCurrentVideo(){
   statusLine.textContent = "Video moved to Recycle Bin";
   currentSource = nextVideo ? nextVideo.source : ""; activeId = null;
   await loadData();
+}
+async function relinkVideo(videoId, trigger){
+  if (trigger) trigger.textContent = "Choose file...";
+  try {
+    const selection = await fetch("/api/system/browse-video", {method:"POST"});
+    const chosen = await selection.json();
+    if (!selection.ok) throw new Error(chosen.detail || "Could not open the video picker.");
+    if (!chosen.path) { statusLine.textContent = "Relink cancelled."; return; }
+    if (trigger) trigger.textContent = "Checking file...";
+    const response = await fetch(`/api/videos/${videoId}/relink`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({path:chosen.path})});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Could not relink the source video.");
+    statusLine.textContent = "Source video relinked. Review clips and markers were preserved.";
+    await loadData();
+  } catch (error) {
+    statusLine.textContent = `Relink failed: ${error.message}`;
+  } finally {
+    if (trigger) trigger.textContent = "Relink";
+  }
 }
 async function exportClipsToVegas(highlightIds, trigger){
   if (!highlightIds.length) return;

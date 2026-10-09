@@ -26,8 +26,8 @@ from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
 from ..export import export_master, export_vegas
 from ..final_renders import list_final_renders, scan_final_renders
-from ..ffmpeg import iter_videos
-from ..ingest import media_info
+from ..ffmpeg import VIDEO_EXTENSIONS, iter_videos
+from ..ingest import file_hash, media_info
 from ..media_delete import assert_video_delete_allowed, send_to_recycle_bin
 from ..vegas_prepare import prepare_vegas_media
 from ..vegas_bridge import default_veg_output_path, launch_vegas_bridge
@@ -85,6 +85,10 @@ class ActivityLogCreate(BaseModel):
     message: str
 
 
+class RelinkVideoRequest(BaseModel):
+    path: str
+
+
 def choose_folder() -> Path | None:
     if os.name != "nt":
         raise RuntimeError("Folder picker is only available on Windows.")
@@ -112,6 +116,36 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     if completed.returncode:
         detail = completed.stderr.strip() or "Windows folder picker failed."
         raise RuntimeError(detail)
+    selected = completed.stdout.strip()
+    return Path(selected) if selected else None
+
+
+def choose_video_file() -> Path | None:
+    if os.name != "nt":
+        raise RuntimeError("File picker is only available on Windows.")
+    script = """
+Add-Type -AssemblyName System.Windows.Forms
+$dialog = New-Object System.Windows.Forms.OpenFileDialog
+$dialog.Title = 'Select the moved source video'
+$dialog.Filter = 'Video files|*.mp4;*.mov;*.mkv;*.m4v|All files|*.*'
+$dialog.CheckFileExists = $true
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+    [Console]::Out.Write($dialog.FileName)
+}
+"""
+    try:
+        completed = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-STA", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"Video file picker could not start: {exc}") from exc
+    if completed.returncode:
+        raise RuntimeError(completed.stderr.strip() or "Video file picker failed.")
     selected = completed.stdout.strip()
     return Path(selected) if selected else None
 
@@ -503,6 +537,14 @@ def create_app(config: dict) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
+    @app.post("/api/system/browse-video")
+    def browse_video():
+        try:
+            selected = choose_video_file()
+            return JSONResponse({"path": str(selected) if selected else ""})
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
     @app.post("/api/projects")
     def create_project():
         db = conn()
@@ -875,33 +917,71 @@ def create_app(config: dict) -> FastAPI:
     @app.get("/api/videos")
     def videos():
         db = conn()
-        rows = db.execute(
-            """
-            SELECT v.*, COUNT(h.id) AS clip_count
-            FROM videos v
-            LEFT JOIN highlights h ON h.video_id = v.id
-            GROUP BY v.id
-            ORDER BY v.path
-            """
-        ).fetchall()
-        return [
-            {
-                "id": row["id"],
-                "project_id": row["project_id"],
-                "source": row["path"],
-                "duration": row["duration"],
-                "fps": row["fps"],
-                "width": row["width"],
-                "height": row["height"],
-                "video_codec": row["video_codec"],
-                "audio_codec": row["audio_codec"],
-                "clip_count": row["clip_count"],
-                "review_status": row["review_status"],
-                "event_count": db.execute("SELECT COUNT(*) FROM events WHERE video_id = ?", (row["id"],)).fetchone()[0],
-                "proposal_status": (db.execute("SELECT status FROM detection_proposals WHERE video_id = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone() or {"status": None})["status"],
-            }
-            for row in rows
-        ]
+        try:
+            rows = db.execute(
+                """
+                SELECT v.*, COUNT(h.id) AS clip_count
+                FROM videos v
+                LEFT JOIN highlights h ON h.video_id = v.id
+                GROUP BY v.id
+                ORDER BY v.path
+                """
+            ).fetchall()
+            return [
+                {
+                    "id": row["id"],
+                    "project_id": row["project_id"],
+                    "source": row["path"],
+                    "missing": not Path(row["path"]).is_file(),
+                    "duration": row["duration"],
+                    "fps": row["fps"],
+                    "width": row["width"],
+                    "height": row["height"],
+                    "video_codec": row["video_codec"],
+                    "audio_codec": row["audio_codec"],
+                    "clip_count": row["clip_count"],
+                    "review_status": row["review_status"],
+                    "event_count": db.execute("SELECT COUNT(*) FROM events WHERE video_id = ?", (row["id"],)).fetchone()[0],
+                    "proposal_status": (db.execute("SELECT status FROM detection_proposals WHERE video_id = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone() or {"status": None})["status"],
+                }
+                for row in rows
+            ]
+        finally:
+            db.close()
+
+    @app.post("/api/videos/{video_id}/relink")
+    def relink_video(video_id: int, request: RelinkVideoRequest):
+        db = conn()
+        try:
+            video = db.execute("SELECT path, sha256, size_bytes FROM videos WHERE id=?", (video_id,)).fetchone()
+            if not video:
+                raise HTTPException(status_code=404, detail="Video not found.")
+            if Path(video["path"]).is_file():
+                raise HTTPException(status_code=409, detail="The existing source file is still available.")
+            replacement = Path(request.path).expanduser().resolve()
+            if replacement.suffix.lower() not in VIDEO_EXTENSIONS:
+                raise HTTPException(status_code=422, detail="Choose a supported video file.")
+            if not replacement.is_file():
+                raise HTTPException(status_code=404, detail="The selected replacement file does not exist.")
+            replacement_key = os.path.normcase(os.path.abspath(str(replacement)))
+            duplicate_paths = db.execute("SELECT id, path FROM videos WHERE id<>?", (video_id,)).fetchall()
+            if any(os.path.normcase(os.path.abspath(str(row["path"]))) == replacement_key for row in duplicate_paths):
+                raise HTTPException(status_code=409, detail="That file is already linked to another video.")
+            try:
+                replacement_size = replacement.stat().st_size
+                replacement_hash = file_hash(replacement)
+            except OSError as exc:
+                raise HTTPException(status_code=422, detail="The selected replacement file could not be read.") from exc
+            if replacement_size != int(video["size_bytes"]) or replacement_hash != str(video["sha256"]):
+                raise HTTPException(status_code=409, detail="The selected file does not match the original source media.")
+            try:
+                db.execute("UPDATE videos SET path=? WHERE id=?", (str(replacement), video_id))
+                db.commit()
+            except sqlite3.IntegrityError as exc:
+                raise HTTPException(status_code=409, detail="That file is already linked to another video.") from exc
+            return JSONResponse({"ok": True, "video_id": video_id, "path": str(replacement)})
+        finally:
+            db.close()
 
     @app.get("/api/videos/{video_id}/detection-proposal")
     def detection_proposal(video_id: int):
