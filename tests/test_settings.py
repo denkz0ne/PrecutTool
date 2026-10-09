@@ -102,7 +102,7 @@ class SettingsTests(unittest.TestCase):
                         logger.removeHandler(handler)
                         handler.close()
 
-    def test_project_creation_closes_its_database_connection(self):
+    def test_review_api_closes_database_connections_on_success_and_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
@@ -131,8 +131,18 @@ class SettingsTests(unittest.TestCase):
                     with TestClient(create_app(config)) as client:
                         activity = client.get("/api/activity", headers={"Authorization": "Bearer test-only-token"})
                         self.assertEqual(200, activity.status_code)
+                        self.assertEqual(200, client.post("/api/activity", headers={"Authorization": "Bearer test-only-token"}, json={"message": "connection cleanup"}).status_code)
                         response = client.post("/api/projects", headers={"Authorization": "Bearer test-only-token"})
                         self.assertEqual(200, response.status_code)
+                        project_id = response.json()["id"]
+                        self.assertEqual(200, client.post(f"/api/projects/{project_id}/archive", headers={"Authorization": "Bearer test-only-token"}).status_code)
+                        self.assertEqual(200, client.delete(f"/api/projects/{project_id}", headers={"Authorization": "Bearer test-only-token"}).status_code)
+                        self.assertEqual(404, client.get("/media/99999", headers={"Authorization": "Bearer test-only-token"}).status_code)
+                        self.assertEqual(404, client.get("/media/video/99999", headers={"Authorization": "Bearer test-only-token"}).status_code)
+                        self.assertEqual(404, client.post("/api/highlights", headers={"Authorization": "Bearer test-only-token"}, json={"source": "missing.mp4", "start": 1, "end": 2}).status_code)
+                        self.assertEqual(404, client.delete("/api/highlights/99999", headers={"Authorization": "Bearer test-only-token"}).status_code)
+                        self.assertEqual(404, client.post("/api/highlights/99999", headers={"Authorization": "Bearer test-only-token"}, json={"start": 1, "end": 2}).status_code)
+                        self.assertEqual(400, client.post("/api/videos/99999/review", headers={"Authorization": "Bearer test-only-token"}, json={"review_status": "done"}).status_code)
                 self.assertTrue(all(connection.closed for connection in connections))
             finally:
                 for connection in connections:

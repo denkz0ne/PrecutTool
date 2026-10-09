@@ -703,7 +703,10 @@ def create_app(config: dict) -> FastAPI:
     @app.post("/api/activity")
     def add_activity(entry: ActivityLogCreate):
         db = conn()
-        add_activity_log(db, entry.message)
+        try:
+            add_activity_log(db, entry.message)
+        finally:
+            db.close()
         return JSONResponse({"ok": True})
 
     @app.post("/api/system/browse-folder")
@@ -785,8 +788,11 @@ def create_app(config: dict) -> FastAPI:
         if project_id == 1:
             raise HTTPException(status_code=400, detail="Default project cannot be archived.")
         db = conn()
-        cursor = db.execute("UPDATE projects SET archived = 1 WHERE id = ?", (project_id,))
-        db.commit()
+        try:
+            cursor = db.execute("UPDATE projects SET archived = 1 WHERE id = ?", (project_id,))
+            db.commit()
+        finally:
+            db.close()
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Project not found")
         return JSONResponse({"ok": True})
@@ -796,11 +802,14 @@ def create_app(config: dict) -> FastAPI:
         if project_id == 1:
             raise HTTPException(status_code=400, detail="Default project cannot be deleted.")
         db = conn()
-        video_count = db.execute("SELECT COUNT(*) AS count FROM videos WHERE project_id = ?", (project_id,)).fetchone()["count"]
-        if video_count:
-            raise HTTPException(status_code=400, detail="Project has videos. Delete or move videos before deleting the project.")
-        cursor = db.execute("DELETE FROM projects WHERE id = ?", (project_id,))
-        db.commit()
+        try:
+            video_count = db.execute("SELECT COUNT(*) AS count FROM videos WHERE project_id = ?", (project_id,)).fetchone()["count"]
+            if video_count:
+                raise HTTPException(status_code=400, detail="Project has videos. Delete or move videos before deleting the project.")
+            cursor = db.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+            db.commit()
+        finally:
+            db.close()
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Project not found")
         return JSONResponse({"ok": True})
@@ -809,24 +818,27 @@ def create_app(config: dict) -> FastAPI:
     def scan_project(project_id: int, request: ProjectScanRequest):
         db = conn()
         try:
-            result = scan_project_media(db, config, project_id, request.input_folders)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
-        new_video_ids = result.pop("new_video_ids")
-        settings = get_app_settings(db)
-        queued = 0
-        if settings["auto_detect_on_scan"]:
-            for video_id in new_video_ids:
-                def persist_scan_job(video_id=video_id):
-                    set_detection_job(db, video_id, "queued", "detect")
-                    detection_errors.pop(video_id, None)
-                queued_job = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes, on_enqueue=persist_scan_job)
-                if queued_job["queued"]:
-                    queued += 1
-        export_master(db, project_path(config, config["paths"]["export_json"]))
-        return JSONResponse({"ok": True, **result, "detection_queued": queued})
+            try:
+                result = scan_project_media(db, config, project_id, request.input_folders)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=str(exc)) from exc
+            new_video_ids = result.pop("new_video_ids")
+            settings = get_app_settings(db)
+            queued = 0
+            if settings["auto_detect_on_scan"]:
+                for video_id in new_video_ids:
+                    def persist_scan_job(video_id=video_id):
+                        set_detection_job(db, video_id, "queued", "detect")
+                        detection_errors.pop(video_id, None)
+                    queued_job = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes, on_enqueue=persist_scan_job)
+                    if queued_job["queued"]:
+                        queued += 1
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return JSONResponse({"ok": True, **result, "detection_queued": queued})
+        finally:
+            db.close()
 
     @app.get("/api/projects/{project_id}/final-renders")
     def project_final_renders(project_id: int):
@@ -1223,10 +1235,13 @@ def create_app(config: dict) -> FastAPI:
     @app.get("/media/{highlight_id}")
     def media(highlight_id: int):
         db = conn()
-        row = db.execute(
-            "SELECT v.path FROM highlights h JOIN videos v ON v.id = h.video_id WHERE h.id = ?",
-            (highlight_id,),
-        ).fetchone()
+        try:
+            row = db.execute(
+                "SELECT v.path FROM highlights h JOIN videos v ON v.id = h.video_id WHERE h.id = ?",
+                (highlight_id,),
+            ).fetchone()
+        finally:
+            db.close()
         if not row:
             raise HTTPException(status_code=404, detail="Highlight not found")
         path = Path(row["path"])
@@ -1237,7 +1252,10 @@ def create_app(config: dict) -> FastAPI:
     @app.get("/media/video/{video_id}")
     def media_video(video_id: int):
         db = conn()
-        row = db.execute("SELECT path FROM videos WHERE id = ?", (video_id,)).fetchone()
+        try:
+            row = db.execute("SELECT path FROM videos WHERE id = ?", (video_id,)).fetchone()
+        finally:
+            db.close()
         if not row:
             raise HTTPException(status_code=404, detail="Video not found")
         path = Path(row["path"])
@@ -1250,73 +1268,88 @@ def create_app(config: dict) -> FastAPI:
         if update.end <= update.start:
             raise HTTPException(status_code=400, detail="End must be greater than start.")
         db = conn()
-        exists = db.execute("SELECT id FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
-        if not exists:
-            raise HTTPException(status_code=404, detail="Highlight not found")
-        category = update.category.strip() if update.category else None
-        status = update.status.strip() if update.status else None
-        tags = update.tags.strip() if update.tags else ""
-        notes = update.notes.strip() if update.notes else ""
         try:
-            set_review(db, highlight_id, update.approved, update.start, update.end, category, status, tags, notes)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        export_master(db, project_path(config, config["paths"]["export_json"]))
-        return JSONResponse({"ok": True})
+            exists = db.execute("SELECT id FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
+            if not exists:
+                raise HTTPException(status_code=404, detail="Highlight not found")
+            category = update.category.strip() if update.category else None
+            status = update.status.strip() if update.status else None
+            tags = update.tags.strip() if update.tags else ""
+            notes = update.notes.strip() if update.notes else ""
+            try:
+                set_review(db, highlight_id, update.approved, update.start, update.end, category, status, tags, notes)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return JSONResponse({"ok": True})
+        finally:
+            db.close()
 
     @app.post("/api/highlights")
     def create_highlight(create: HighlightCreate):
         if create.end <= create.start:
             raise HTTPException(status_code=400, detail="End must be greater than start.")
         db = conn()
-        video = db.execute("SELECT id FROM videos WHERE path = ?", (create.source,)).fetchone()
-        if not video:
-            raise HTTPException(status_code=404, detail="Source video not found")
-        category = create.category.strip() if create.category else "HIGHLIGHT"
-        status = create.status.strip() if create.status else "draft"
-        tags = create.tags.strip() if create.tags else ""
-        notes = create.notes.strip() if create.notes else ""
         try:
-            highlight_id = add_highlight(db, int(video["id"]), create.start, create.end, category, status, tags, notes)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        export_master(db, project_path(config, config["paths"]["export_json"]))
-        return JSONResponse({"ok": True, "id": highlight_id})
+            video = db.execute("SELECT id FROM videos WHERE path = ?", (create.source,)).fetchone()
+            if not video:
+                raise HTTPException(status_code=404, detail="Source video not found")
+            category = create.category.strip() if create.category else "HIGHLIGHT"
+            status = create.status.strip() if create.status else "draft"
+            tags = create.tags.strip() if create.tags else ""
+            notes = create.notes.strip() if create.notes else ""
+            try:
+                highlight_id = add_highlight(db, int(video["id"]), create.start, create.end, category, status, tags, notes)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return JSONResponse({"ok": True, "id": highlight_id})
+        finally:
+            db.close()
 
     @app.delete("/api/highlights/{highlight_id}")
     def remove_highlight(highlight_id: int):
         db = conn()
-        exists = db.execute("SELECT id FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
-        if not exists:
-            raise HTTPException(status_code=404, detail="Highlight not found")
-        delete_highlight(db, highlight_id)
-        export_master(db, project_path(config, config["paths"]["export_json"]))
-        return JSONResponse({"ok": True})
+        try:
+            exists = db.execute("SELECT id FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
+            if not exists:
+                raise HTTPException(status_code=404, detail="Highlight not found")
+            delete_highlight(db, highlight_id)
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return JSONResponse({"ok": True})
+        finally:
+            db.close()
 
     @app.delete("/api/videos/{video_id}")
     def remove_video(video_id: int):
         db = conn()
         try:
-            source_roots = video_source_roots(db, config, video_id)
-            path = assert_video_delete_allowed(db, video_id, source_roots)
-            send_to_recycle_bin(path)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=str(exc))
-        delete_video_record(db, video_id)
-        export_master(db, project_path(config, config["paths"]["export_json"]))
-        return JSONResponse({"ok": True, "deleted": str(path)})
+            try:
+                source_roots = video_source_roots(db, config, video_id)
+                path = assert_video_delete_allowed(db, video_id, source_roots)
+                send_to_recycle_bin(path)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=str(exc)) from exc
+            delete_video_record(db, video_id)
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return JSONResponse({"ok": True, "deleted": str(path)})
+        finally:
+            db.close()
 
     @app.post("/api/videos/{video_id}/review")
     def update_video_review(video_id: int, update: VideoReviewUpdate):
         db = conn()
         try:
-            set_video_review_status(db, video_id, update.review_status)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        export_master(db, project_path(config, config["paths"]["export_json"]))
-        return JSONResponse({"ok": True})
+            try:
+                set_video_review_status(db, video_id, update.review_status)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return JSONResponse({"ok": True})
+        finally:
+            db.close()
 
     @app.post("/api/videos/{video_id}/detect")
     def detect(video_id: int):
