@@ -158,6 +158,109 @@ class DetectionQueueControlTests(unittest.TestCase):
                         logger.removeHandler(handler)
                         handler.close()
 
+    def test_cancelled_queued_video_can_be_retried_once(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            completed = Event()
+            calls = []
+
+            def detector(*args, **kwargs):
+                calls.append(True)
+                completed.set()
+                return {"events": 0, "clips": 0}
+
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
+                    with patch("bf_highlight.review.app.detect_video_events", side_effect=detector):
+                        with TestClient(create_app(config)) as client:
+                            headers = {"Authorization": "Bearer test-only-token"}
+                            try:
+                                db = connect(Path(config["paths"]["database"]))
+                                video_id = upsert_video(db, {"path": str(root / "retry.mp4"), "sha256": "retryable", "size_bytes": 1, "duration": 30, "fps": 30, "width": 320, "height": 180, "video_codec": "h264", "audio_codec": "aac", "audio_channels": 2})
+                                db.close()
+                                client.post("/api/detections/pause", headers=headers)
+                                queued = client.post(f"/api/videos/{video_id}/detect", headers=headers)
+                                self.assertEqual("queued", queued.json()["state"])
+                                cancelled = client.delete(f"/api/videos/{video_id}/detect", headers=headers)
+                                self.assertTrue(cancelled.json()["cancelled"])
+                                self.assertEqual("removed", cancelled.json()["state"])
+                                retry = client.post(f"/api/videos/{video_id}/detect", headers=headers)
+                                self.assertEqual("queued", retry.json()["state"])
+                                client.post("/api/detections/resume", headers=headers)
+                                self.assertTrue(completed.wait(timeout=2))
+                                for _ in range(40):
+                                    if client.get("/api/detections", headers=headers).json().get(str(video_id), {}).get("state") == "complete":
+                                        break
+                                    time.sleep(.025)
+                                time.sleep(.1)
+                                self.assertEqual(1, len(calls))
+                                self.assertEqual("complete", client.get("/api/detections", headers=headers).json()[str(video_id)]["state"])
+                            finally:
+                                client.post("/api/detections/resume", headers=headers)
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
+    def test_failed_detection_exposes_error_and_can_be_retried(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            second_call = Event()
+            calls = []
+
+            def fail_once(*args, **kwargs):
+                calls.append(True)
+                if len(calls) == 1:
+                    raise RuntimeError("synthetic detector failure")
+                second_call.set()
+                return {"events": 0, "clips": 0}
+
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
+                    with patch("bf_highlight.review.app.detect_video_events", side_effect=fail_once):
+                        with TestClient(create_app(config)) as client:
+                            headers = {"Authorization": "Bearer test-only-token"}
+                            db = connect(Path(config["paths"]["database"]))
+                            video_id = upsert_video(db, {"path": str(root / "failure.mp4"), "sha256": "fail-once", "size_bytes": 1, "duration": 30, "fps": 30, "width": 320, "height": 180, "video_codec": "h264", "audio_codec": "aac", "audio_channels": 2})
+                            db.close()
+                            try:
+                                client.post(f"/api/videos/{video_id}/detect", headers=headers)
+                                for _ in range(80):
+                                    state = client.get("/api/detections", headers=headers).json().get(str(video_id), {})
+                                    if state.get("state") == "failed":
+                                        break
+                                    time.sleep(.025)
+                                self.assertEqual("failed", state["state"])
+                                failure_db = connect(Path(config["paths"]["database"]))
+                                try:
+                                    error = failure_db.execute("SELECT error FROM detection_jobs WHERE video_id = ?", (video_id,)).fetchone()["error"]
+                                finally:
+                                    failure_db.close()
+                                self.assertIn("synthetic detector failure", error)
+                                retry = client.post(f"/api/videos/{video_id}/detect", headers=headers)
+                                self.assertEqual("queued", retry.json()["state"])
+                                self.assertTrue(second_call.wait(timeout=2))
+                                for _ in range(80):
+                                    state = client.get("/api/detections", headers=headers).json().get(str(video_id), {})
+                                    if state.get("state") == "complete":
+                                        break
+                                    time.sleep(.025)
+                                time.sleep(.1)
+                                self.assertEqual("complete", state["state"])
+                                self.assertEqual(2, len(calls))
+                            finally:
+                                client.post("/api/detections/resume", headers=headers)
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
 
 if __name__ == "__main__":
     unittest.main()
