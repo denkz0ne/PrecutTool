@@ -5,7 +5,7 @@ Status as of **2026-10-09**. The new GitHub repository was created empty; docume
 | Phase | Status | Evidence | Next action |
 | --- | --- | --- | --- |
 | 0. Audit and source migration | **COMPLETE** | `docs/BASELINE_AUDIT.md`; source hash manifest; 47 tests + 104 subtests; migrated app HTTP 200/media 206; VEGAS 21 snapshot reported Complete | Preserve legacy source; proceed to detector phase |
-| 1. Detector event accuracy and merging | **IN PROGRESS** | Added atomic event classification, bot/assist filtering, proximity-safe dedupe, version provenance and transitive clip-window merging; full suite: 51 passed, 104 subtests passed | Validate against representative gameplay recordings; add a practical detector inspector/CLI; confirm marker timestamps through export |
+| 1. Detector event accuracy and merging | **IN PROGRESS** | Atomic event classification, bot/assist filtering, proximity-safe dedupe, version provenance, transitive clip-window merging and `detect --debug` inspector; full suite currently being rechecked | Validate against representative gameplay recordings and confirm marker timestamps through export |
 | 2. Incremental scan/auto detection/redetect | **NOT STARTED** | Spec only | Implement job queue and safe proposed redetect |
 | 3. UI/Review workflow redesign | **NOT STARTED** | Spec only | Prototype source queue/inspector/DONE states |
 | 4. VEGAS export and marker fidelity | **NOT STARTED** | Spec only | Audit working exporter; validate real Vegas project |

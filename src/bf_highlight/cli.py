@@ -41,7 +41,7 @@ def command_scan(args: argparse.Namespace) -> int:
     return 0
 
 
-def detect_rows(conn, config: dict, rows) -> None:
+def detect_rows(conn, config: dict, rows, diagnostic=None) -> None:
     for index, row in enumerate(rows, 1):
         path = Path(row["path"])
         print(f"[{index}/{len(rows)}] detecting: {path.name}")
@@ -53,6 +53,7 @@ def detect_rows(conn, config: dict, rows) -> None:
             int(row["width"]),
             int(row["height"]),
             str(row["video_codec"]),
+            diagnostic=diagnostic,
         )
         highlights = make_highlights(int(row["id"]), float(row["duration"]), events, config)
         replace_events(conn, int(row["id"]), events)
@@ -69,7 +70,7 @@ def command_detect(args: argparse.Namespace) -> int:
         rows = conn.execute("SELECT * FROM videos ORDER BY path").fetchall()
     if args.limit:
         rows = rows[: args.limit]
-    detect_rows(conn, config, rows)
+    detect_rows(conn, config, rows, diagnostic=(print if args.debug else None))
     export_master(conn, project_path(config, config["paths"]["export_json"]))
     return 0
 
@@ -164,6 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
     detect = sub.add_parser("detect", help="Run fast local event detection and highlight merging.")
     detect.add_argument("--limit", type=int, default=0, help="Only process the first N indexed videos.")
     detect.add_argument("--video-id", type=int, default=0, help="Process one indexed video by database id.")
+    detect.add_argument("--debug", action="store_true", help="Print OCR observations, classified events, and detector summary.")
     detect.set_defaults(func=command_detect)
     review = sub.add_parser("review", help="Start local highlight review UI.")
     review.set_defaults(func=command_review)
