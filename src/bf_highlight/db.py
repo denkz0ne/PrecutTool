@@ -80,6 +80,13 @@ CREATE TABLE IF NOT EXISTS detection_proposals (
   status TEXT NOT NULL DEFAULT 'pending',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS detection_jobs (
+  video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL DEFAULT 'detect',
+  state TEXT NOT NULL,
+  error TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -218,6 +225,22 @@ def latest_detection_proposal(conn: sqlite3.Connection, video_id: int) -> dict[s
         "status": row["status"],
         "created_at": row["created_at"],
     }
+
+
+def set_detection_job(conn: sqlite3.Connection, video_id: int, state: str, mode: str = "detect", error: str = "") -> None:
+    conn.execute(
+        """INSERT INTO detection_jobs(video_id, mode, state, error, updated_at) VALUES(?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(video_id) DO UPDATE SET mode=excluded.mode, state=excluded.state, error=excluded.error, updated_at=CURRENT_TIMESTAMP""",
+        (video_id, mode, state, error[:2000]),
+    )
+    conn.commit()
+
+
+def recover_detection_jobs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Return queued jobs and recover interrupted workers as queued after restart."""
+    conn.execute("UPDATE detection_jobs SET state='queued', error='', updated_at=CURRENT_TIMESTAMP WHERE state='detecting'")
+    conn.commit()
+    return [dict(row) for row in conn.execute("SELECT video_id, mode, state, error FROM detection_jobs WHERE state='queued' ORDER BY updated_at, video_id")]
 
 
 def replace_highlights(conn: sqlite3.Connection, video_id: int, highlights: list[dict[str, Any]]) -> None:

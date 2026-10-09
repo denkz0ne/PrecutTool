@@ -3,11 +3,26 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from bf_highlight.db import add_highlight, connect, replace_events, upsert_video
+from bf_highlight.db import add_highlight, connect, recover_detection_jobs, replace_events, set_detection_job, upsert_video
 from bf_highlight.review.app import detect_video_events
 
 
 class ManualDetectionTests(unittest.TestCase):
+    def test_interrupted_detection_job_recovers_after_database_reopen(self):
+        with TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test.sqlite"
+            db = connect(db_path)
+            video_id = upsert_video(db, {"path": str(Path(tmp) / "source.mp4"), "sha256": "source", "size_bytes": 1, "duration": 30, "fps": 60, "width": 1920, "height": 1080, "video_codec": "av1", "audio_codec": "aac", "audio_channels": 2})
+            set_detection_job(db, video_id, "detecting", "proposal")
+            db.close()
+            db = connect(db_path)
+            try:
+                self.assertEqual([{"video_id": video_id, "mode": "proposal", "state": "queued", "error": ""}], recover_detection_jobs(db))
+                set_detection_job(db, video_id, "proposal_ready", "proposal")
+                self.assertEqual([], recover_detection_jobs(db))
+            finally:
+                db.close()
+
     def test_detecting_one_video_replaces_only_its_generated_clips(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

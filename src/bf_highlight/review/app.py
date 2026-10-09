@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from ..config import ROOT, project_path
-from ..db import add_activity_log, add_highlight, connect, delete_highlight, delete_video_record, latest_detection_proposal, mark_highlights_used, recent_activity_logs, replace_detected_highlights, replace_events, save_detection_proposal, set_review, set_video_review_status, upsert_video
+from ..db import add_activity_log, add_highlight, connect, delete_highlight, delete_video_record, latest_detection_proposal, mark_highlights_used, recent_activity_logs, recover_detection_jobs, replace_detected_highlights, replace_events, save_detection_proposal, set_detection_job, set_review, set_video_review_status, upsert_video
 from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
 from ..export import export_master, export_vegas
@@ -257,6 +257,15 @@ def create_app(config: dict) -> FastAPI:
     detection_processes: dict[int, subprocess.Popen] = {}
     detection_modes: dict[int, str] = {}
     detection_state_lock = threading.Lock()
+    startup_db = conn()
+    try:
+        for job in recover_detection_jobs(startup_db):
+            video_id = int(job["video_id"])
+            detection_jobs.put(video_id)
+            detection_states[video_id] = "queued"
+            detection_modes[video_id] = str(job["mode"])
+    finally:
+        startup_db.close()
     detection_log_path = Path(config["_root"]) / "logs" / "detection.log"
     detection_log_path.parent.mkdir(parents=True, exist_ok=True)
     detection_logger = logging.getLogger(f"bf-highlight-detection-{db_path}")
@@ -311,14 +320,15 @@ def create_app(config: dict) -> FastAPI:
                     detection_logger.info("queue skip video_id=%s name=%s reason=cancelled", video_id, name)
                     continue
                 detection_states[video_id] = "detecting"
+                mode = detection_modes.pop(video_id, "detect")
             log_detection(f"Detection started: {name}")
             detection_logger.info("scan start video_id=%s name=%s", video_id, name)
             db = conn()
             try:
+                set_detection_job(db, video_id, "detecting", mode)
                 video = db.execute("SELECT duration, width, height, video_codec FROM videos WHERE id = ?", (video_id,)).fetchone()
                 if video:
                     detection_logger.info("scan media video_id=%s duration=%.3f resolution=%sx%s codec=%s", video_id, video["duration"], video["width"], video["height"], video["video_codec"])
-                mode = detection_modes.pop(video_id, "detect")
                 result = detect_video_events(
                     db,
                     config,
@@ -330,6 +340,7 @@ def create_app(config: dict) -> FastAPI:
                 )
                 with detection_state_lock:
                     detection_states[video_id] = "proposal_ready" if result.get("proposal_only") else "complete"
+                set_detection_job(db, video_id, detection_states[video_id], mode)
                 suffix = " proposal" if result.get("proposal_only") else " draft clips"
                 log_detection(f"Detection complete: {name} | {result['events']} events, {result['clips']}{suffix}")
                 detection_logger.info("scan complete video_id=%s events=%s clips=%s", video_id, result["events"], result["clips"])
@@ -337,11 +348,13 @@ def create_app(config: dict) -> FastAPI:
                 with detection_state_lock:
                     detection_cancellations.discard(video_id)
                     detection_states.pop(video_id, None)
+                set_detection_job(db, video_id, "cancelled", mode)
                 log_detection(f"Detection cancelled: {name}")
                 detection_logger.info("scan cancelled video_id=%s name=%s", video_id, name)
             except Exception as exc:
                 with detection_state_lock:
                     detection_states[video_id] = "failed"
+                set_detection_job(db, video_id, "failed", mode, str(exc))
                 log_detection(f"Detection failed: {name} | {exc}")
                 detection_logger.exception("scan failed video_id=%s name=%s", video_id, name)
             finally:
@@ -494,7 +507,12 @@ def create_app(config: dict) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
-        queued = sum(1 for video_id in result.pop("new_video_ids") if enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes)["queued"])
+        queued = 0
+        for video_id in result.pop("new_video_ids"):
+            queued_job = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes)
+            if queued_job["queued"]:
+                set_detection_job(db, video_id, "queued", "detect")
+                queued += 1
         export_master(db, project_path(config, config["paths"]["export_json"]))
         return JSONResponse({"ok": True, **result, "detection_queued": queued})
 
@@ -729,6 +747,11 @@ def create_app(config: dict) -> FastAPI:
         result = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, mode=mode, modes=detection_modes)
         if not result["queued"]:
             return JSONResponse({"ok": True, "already_queued": True, "state": detection_states.get(video_id), "position": result["position"]})
+        job_db = conn()
+        try:
+            set_detection_job(job_db, video_id, "queued", mode)
+        finally:
+            job_db.close()
         log_detection(f"Detection queued ({result['position']}): {Path(row['path']).name}")
         detection_logger.info("queue add video_id=%s name=%s position=%s", video_id, Path(row["path"]).name, result["position"])
         return JSONResponse({"ok": True, "state": "queued", "mode": mode, "position": result["position"]})
@@ -746,6 +769,11 @@ def create_app(config: dict) -> FastAPI:
             else:
                 detection_states[video_id] = "cancelling"
             process = detection_processes.get(video_id)
+        job_db = conn()
+        try:
+            set_detection_job(job_db, video_id, "cancelled" if state == "queued" else "cancelling", detection_modes.get(video_id, "detect"))
+        finally:
+            job_db.close()
         if process and process.poll() is None:
             process.terminate()
         log_detection(f"Detection cancellation requested: {name}")
