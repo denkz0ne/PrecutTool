@@ -700,12 +700,45 @@ async function exportClipsToVegas(highlightIds, trigger){
   if (!highlightIds.length) return;
   if (trigger) trigger.disabled = true;
   statusLine.textContent = `Preparing ${highlightIds.length} clip(s) for VEGAS...`;
+  let preflightToken = "";
   try {
-    const response = await fetch(`/api/projects/${activeProject().id}/export/vegas`, {
+    const preflightResponse = await fetch(`/api/projects/${activeProject().id}/export/preflight`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({highlight_ids: highlightIds}),
     });
+    const preflight = await preflightResponse.json();
+    if (!preflightResponse.ok) { statusLine.textContent = preflight.detail || "Export preflight failed."; return; }
+    if (!preflight.ok) {
+      const descriptions = preflight.issues.map(issue => {
+        const clip = issue.clip_id ? projectItems().find(item => item.id === Number(issue.clip_id)) : null;
+        return `${clip ? labelFor(clip) : "Export target"}: ${issue.message}`;
+      }).join("\n");
+      statusLine.textContent = `Preflight found ${preflight.issues.length} export problem(s).`;
+      const validIds = (preflight.valid_ids || []).map(Number);
+      const removableIds = highlightIds.filter(id => !validIds.includes(Number(id)));
+      if (removableIds.length && validIds.length && confirm(`${descriptions}\n\nRemove ${removableIds.length} problem clip(s) from this batch and check again? Choose Cancel to leave the batch unchanged.`)) {
+        exportSelection = new Set(validIds);
+        renderVideoList();
+        await exportClipsToVegas(validIds, trigger);
+      } else {
+        alert(descriptions);
+      }
+      return;
+    }
+    preflightToken = preflight.preflight_token;
+    if (!confirm(`Preflight passed for ${preflight.prepared_clips} clip(s).\n\nVEGAS project: ${preflight.veg_path}\n\nStart the export now?`)) {
+      await fetch(`/api/projects/${activeProject().id}/export/preflight/${encodeURIComponent(preflightToken)}`, {method: "DELETE"});
+      preflightToken = "";
+      statusLine.textContent = "VEGAS export cancelled. Clip statuses were not changed.";
+      return;
+    }
+    const response = await fetch(`/api/projects/${activeProject().id}/export/vegas`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({highlight_ids: highlightIds, preflight_token: preflightToken}),
+    });
+    preflightToken = "";
     const result = await response.json();
     if (!response.ok) { statusLine.textContent = result.error || result.detail || "Export failed."; if (!document.getElementById("vegasExportHistory").hidden) await loadVegasExportHistory(); return; }
     if (result.launched) {
@@ -719,6 +752,7 @@ async function exportClipsToVegas(highlightIds, trigger){
   } catch (error) {
     statusLine.textContent = `Export failed: ${error.message}`;
   } finally {
+    if (preflightToken) await fetch(`/api/projects/${activeProject().id}/export/preflight/${encodeURIComponent(preflightToken)}`, {method: "DELETE"}).catch(() => {});
     renderClipExportActions();
   }
 }

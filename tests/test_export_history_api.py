@@ -25,22 +25,26 @@ def _export_profile(root: Path):
         "duration": 30.0, "fps": 60.0, "width": 1920, "height": 1080,
         "video_codec": "h264", "audio_codec": "aac", "audio_channels": 2,
     })
+    Path(config["_root"], "source.mp4").write_bytes(b"test video")
     clip_id = add_highlight(db, video_id, 4.0, 9.0, category="KILL", status="candidate", tags="kill")
     db.close()
     return config, clip_id
 
 
-def test_failed_vegas_export_is_audited_and_does_not_mark_clip_used(tmp_path):
+def test_failed_vegas_launch_is_audited_and_does_not_mark_clip_used(tmp_path):
     config, clip_id = _export_profile(tmp_path)
     logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
-    with patch("bf_highlight.review.app.prepare_vegas_media", side_effect=RuntimeError("FFmpeg preparation failed")):
+    prepared = tmp_path / "prepared.json"
+    prepared.write_text(json.dumps({"clips": []}), encoding="utf-8")
+    with patch("bf_highlight.review.app.prepare_vegas_media", return_value=prepared), patch("bf_highlight.review.app.launch_vegas_bridge", side_effect=RuntimeError("VEGAS launch failed")):
         with TestClient(create_app(config)) as client:
-            result = client.post("/api/projects/1/export/vegas", json={"highlight_ids": [clip_id]})
+            preflight = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id]}).json()
+            result = client.post("/api/projects/1/export/vegas", json={"highlight_ids": [clip_id], "preflight_token": preflight["preflight_token"]})
             history = client.get("/api/projects/1/export/history").json()
     assert result.status_code == 500
     assert len(history) == 1
     assert history[0]["state"] == "failed"
-    assert history[0]["error"] == "FFmpeg preparation failed"
+    assert history[0]["error"] == "VEGAS launch failed"
     db = connect(Path(config["paths"]["database"]))
     try:
         assert db.execute("SELECT status FROM highlights WHERE id=?", (clip_id,)).fetchone()["status"] == "candidate"
@@ -66,7 +70,8 @@ def test_successful_vegas_export_is_audited_and_manual_status_reversal_keeps_his
     logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
     with patch("bf_highlight.review.app.prepare_vegas_media", return_value=prepared), patch("bf_highlight.review.app.launch_vegas_bridge", return_value=["vegas", "-SCRIPT"]):
         with TestClient(create_app(config)) as client:
-            result = client.post("/api/projects/1/export/vegas", json={"highlight_ids": [clip_id, second_clip_id]})
+            preflight = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id, second_clip_id]}).json()
+            result = client.post("/api/projects/1/export/vegas", json={"highlight_ids": [clip_id, second_clip_id], "preflight_token": preflight["preflight_token"]})
             history = client.get("/api/projects/1/export/history").json()
     assert result.status_code == 200
     assert result.json()["marked_used"] == 2
@@ -86,7 +91,8 @@ def test_successful_vegas_export_is_audited_and_manual_status_reversal_keeps_his
         db.close()
     with patch("bf_highlight.review.app.prepare_vegas_media", return_value=prepared), patch("bf_highlight.review.app.launch_vegas_bridge", return_value=["vegas", "-SCRIPT"]):
         with TestClient(create_app(config)) as client:
-            repeated = client.post("/api/projects/1/export/vegas", json={"highlight_ids": [clip_id, second_clip_id]})
+            preflight = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id, second_clip_id]}).json()
+            repeated = client.post("/api/projects/1/export/vegas", json={"highlight_ids": [clip_id, second_clip_id], "preflight_token": preflight["preflight_token"]})
             history_after_repeat = client.get("/api/projects/1/export/history").json()
     assert repeated.status_code == 200
     assert repeated.json()["marked_used"] == 2
@@ -107,11 +113,11 @@ def test_export_refuses_to_overwrite_an_existing_veg_project(tmp_path):
     logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
     with patch("bf_highlight.review.app.prepare_vegas_media") as prepare, patch("bf_highlight.review.app.launch_vegas_bridge") as launch:
         with TestClient(create_app(config)) as client:
-            result = client.post("/api/projects/1/export/vegas", json={"highlight_ids": [clip_id]})
+            result = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id]})
             history = client.get("/api/projects/1/export/history").json()
-    assert result.status_code == 500
-    assert result.json()["error"] == "The VEGAS project target already exists; the existing file was left untouched."
-    assert len(history) == 1 and history[0]["state"] == "failed"
+    assert result.status_code == 200
+    assert result.json()["issues"][0]["reason"] == "target_collision"
+    assert history == []
     assert existing.read_bytes() == b"pre-existing project"
     prepare.assert_not_called()
     launch.assert_not_called()
@@ -124,3 +130,145 @@ def test_export_refuses_to_overwrite_an_existing_veg_project(tmp_path):
         if getattr(handler, "baseFilename", "") == str(tmp_path / "logs" / "detection.log"):
             logger.removeHandler(handler)
             handler.close()
+
+
+def test_export_preflight_reports_missing_sources_without_creating_history_or_marking_used(tmp_path):
+    config, clip_id = _export_profile(tmp_path)
+    Path(config["_root"], "source.mp4").unlink()
+
+    with TestClient(create_app(config)) as client:
+        result = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id]})
+        history = client.get("/api/projects/1/export/history").json()
+
+    assert result.status_code == 200
+    assert result.json()["ok"] is False
+    assert result.json()["issues"] == [{"clip_id": clip_id, "reason": "missing_source", "message": "Source media is missing."}]
+    assert history == []
+    db = connect(Path(config["paths"]["database"]))
+    try:
+        assert db.execute("SELECT status FROM highlights WHERE id=?", (clip_id,)).fetchone()["status"] == "candidate"
+    finally:
+        db.close()
+
+
+def test_export_preflight_reports_media_preparation_failure_without_creating_history(tmp_path):
+    config, clip_id = _export_profile(tmp_path)
+    with patch("bf_highlight.review.app.prepare_vegas_media", side_effect=RuntimeError("Unsupported source codec")):
+        with TestClient(create_app(config)) as client:
+            result = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id]})
+            history = client.get("/api/projects/1/export/history").json()
+
+    assert result.status_code == 200
+    assert result.json()["ok"] is False
+    assert result.json()["issues"] == [{"clip_id": clip_id, "reason": "media_preparation_failed", "message": "Unsupported source codec"}]
+    assert history == []
+    db = connect(Path(config["paths"]["database"]))
+    try:
+        assert db.execute("SELECT status FROM highlights WHERE id=?", (clip_id,)).fetchone()["status"] == "candidate"
+    finally:
+        db.close()
+
+
+def test_export_preflight_identifies_unpreparable_clip_in_a_multi_clip_batch(tmp_path):
+    config, first_clip_id = _export_profile(tmp_path)
+    db = connect(Path(config["paths"]["database"]))
+    try:
+        video_id = int(db.execute("SELECT video_id FROM highlights WHERE id=?", (first_clip_id,)).fetchone()["video_id"])
+        failed_clip_id = add_highlight(db, video_id, 12.0, 17.0, category="HEADSHOT", status="selected")
+    finally:
+        db.close()
+
+    def prepare(_ffmpeg, manifest_path, output_dir):
+        payload = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+        if len(payload["clips"]) > 1 or payload["clips"][0]["source_in"] == 12.0:
+            raise RuntimeError("The selected clip cannot be decoded.")
+        return tmp_path / "prepared.json"
+
+    with patch("bf_highlight.review.app.prepare_vegas_media", side_effect=prepare):
+        with TestClient(create_app(config)) as client:
+            result = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [first_clip_id, failed_clip_id]})
+
+    assert result.status_code == 200
+    assert result.json()["ok"] is False
+    assert result.json()["valid_ids"] == [first_clip_id]
+    assert result.json()["issues"] == [{"clip_id": failed_clip_id, "reason": "media_preparation_failed", "message": "The selected clip cannot be decoded."}]
+
+
+def test_export_preflight_detects_target_collision_without_touching_existing_veg(tmp_path):
+    config, clip_id = _export_profile(tmp_path)
+    existing = tmp_path / "exports" / "Acceptance_export_1.veg"
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"existing VEGAS project")
+    with patch("bf_highlight.review.app.prepare_vegas_media") as prepare:
+        with TestClient(create_app(config)) as client:
+            result = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id]})
+            history = client.get("/api/projects/1/export/history").json()
+
+    assert result.status_code == 200
+    assert result.json()["ok"] is False
+    assert result.json()["issues"] == [{"clip_id": None, "reason": "target_collision", "message": "The VEGAS project target already exists; the existing file was left untouched."}]
+    assert history == []
+    assert existing.read_bytes() == b"existing VEGAS project"
+    prepare.assert_not_called()
+
+
+def test_successful_preflight_creates_reusable_stage_without_marking_used(tmp_path):
+    config, clip_id = _export_profile(tmp_path)
+    prepared = tmp_path / "staged" / "prepared.json"
+    prepared.parent.mkdir()
+    prepared.write_text(json.dumps({"clips": []}), encoding="utf-8")
+    with patch("bf_highlight.review.app.prepare_vegas_media", return_value=prepared):
+        with TestClient(create_app(config)) as client:
+            result = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id]})
+            history = client.get("/api/projects/1/export/history").json()
+
+    assert result.status_code == 200
+    assert result.json()["ok"] is True
+    assert result.json()["clip_ids"] == [clip_id]
+    assert result.json()["veg_path"].endswith("Acceptance_export_1.veg")
+    assert result.json()["preflight_token"]
+    assert history == []
+    db = connect(Path(config["paths"]["database"]))
+    try:
+        assert db.execute("SELECT status FROM highlights WHERE id=?", (clip_id,)).fetchone()["status"] == "candidate"
+    finally:
+        db.close()
+
+
+def test_export_preflight_cancel_discards_staged_media_and_keeps_clip_status(tmp_path):
+    config, clip_id = _export_profile(tmp_path)
+    staged_path = tmp_path / "staged" / "prepared.json"
+    staged_path.parent.mkdir()
+    staged_path.write_text(json.dumps({"clips": []}), encoding="utf-8")
+    with patch("bf_highlight.review.app.prepare_vegas_media", return_value=staged_path):
+        with TestClient(create_app(config)) as client:
+            preflight = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id]}).json()
+            cancelled = client.delete(f"/api/projects/1/export/preflight/{preflight['preflight_token']}")
+            result = client.post("/api/projects/1/export/vegas", json={"highlight_ids": [clip_id], "preflight_token": preflight["preflight_token"]})
+    assert cancelled.status_code == 200
+    assert result.status_code == 400
+    db = connect(Path(config["paths"]["database"]))
+    try:
+        assert db.execute("SELECT status FROM highlights WHERE id=?", (clip_id,)).fetchone()["status"] == "candidate"
+        assert db.execute("SELECT COUNT(*) FROM vegas_export_jobs").fetchone()[0] == 0
+    finally:
+        db.close()
+
+
+def test_export_rejects_clip_edits_made_after_preflight(tmp_path):
+    config, clip_id = _export_profile(tmp_path)
+    prepared = tmp_path / "prepared.json"
+    prepared.write_text(json.dumps({"clips": []}), encoding="utf-8")
+    with patch("bf_highlight.review.app.prepare_vegas_media", return_value=prepared):
+        with TestClient(create_app(config)) as client:
+            preflight = client.post("/api/projects/1/export/preflight", json={"highlight_ids": [clip_id]}).json()
+            db = connect(Path(config["paths"]["database"]))
+            try:
+                set_review(db, clip_id, None, 4.0, 9.0, status="candidate", tags="edited")
+            finally:
+                db.close()
+            result = client.post("/api/projects/1/export/vegas", json={"highlight_ids": [clip_id], "preflight_token": preflight["preflight_token"]})
+            history = client.get("/api/projects/1/export/history").json()
+    assert result.status_code == 409
+    assert "changed after preflight" in result.json()["error"]
+    assert history == []

@@ -9,7 +9,9 @@ import secrets
 import shutil
 import subprocess
 import sqlite3
+import tempfile
 import threading
+import time
 from typing import Any
 from pathlib import Path
 
@@ -76,6 +78,7 @@ class SettingsUpdate(BaseModel):
 
 class VegasExportRequest(BaseModel):
     highlight_ids: list[int]
+    preflight_token: str | None = None
 
 
 class ActivityLogCreate(BaseModel):
@@ -258,6 +261,8 @@ def create_app(config: dict) -> FastAPI:
     templates = Jinja2Templates(directory=str(ROOT / "src" / "bf_highlight" / "review" / "templates"))
     db_path = project_path(config, config["paths"]["database"])
     desktop_token = os.environ.get("PRECUTTOOL_AUTH_TOKEN", "")
+    staged_exports: dict[str, dict[str, Any]] = {}
+    staged_export_lock = threading.Lock()
 
     @app.middleware("http")
     async def local_desktop_auth(request: Request, call_next):
@@ -271,6 +276,13 @@ def create_app(config: dict) -> FastAPI:
 
     def conn():
         return connect(db_path)
+
+    def discard_staged_export(token: str) -> dict[str, Any] | None:
+        with staged_export_lock:
+            staged = staged_exports.pop(token, None)
+        if staged:
+            shutil.rmtree(staged["directory"], ignore_errors=True)
+        return staged
 
     detection_jobs: queue.Queue[int] = queue.Queue()
     detection_states: dict[int, str] = {}
@@ -659,15 +671,112 @@ def create_app(config: dict) -> FastAPI:
         finally:
             db.close()
 
+    @app.post("/api/projects/{project_id}/export/preflight")
+    def preflight_project_for_vegas(project_id: int, request: VegasExportRequest):
+        highlight_ids = sorted({clip_id for clip_id in request.highlight_ids if clip_id > 0})
+        if not highlight_ids:
+            raise HTTPException(status_code=400, detail="Select at least one clip to export.")
+        db = conn()
+        try:
+            project = db.execute("SELECT name, export_dir FROM projects WHERE id=?", (project_id,)).fetchone()
+            if not project:
+                raise HTTPException(status_code=404, detail="Project not found.")
+            placeholders = ", ".join("?" for _ in highlight_ids)
+            rows = db.execute(
+                f"""SELECT h.id, h.start, h.end, h.category, v.path
+                    FROM highlights h JOIN videos v ON v.id=h.video_id
+                    WHERE v.project_id=? AND h.id IN ({placeholders})""",
+                (project_id, *highlight_ids),
+            ).fetchall()
+            if {int(row["id"]) for row in rows} != set(highlight_ids):
+                raise HTTPException(status_code=400, detail="One or more selected clips are not in this project.")
+            next_job_id = int(db.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM vegas_export_jobs").fetchone()[0])
+            export_dir = project["export_dir"] or "exports"
+            base_target = default_veg_output_path(Path(config["_root"]), project["name"] or "Vegas_Project", export_dir)
+            veg_path = base_target.with_name(f"{base_target.stem}_export_{next_job_id}.veg")
+            issues = []
+            for row in rows:
+                clip_id = int(row["id"])
+                source = Path(row["path"])
+                if not source.is_file():
+                    issues.append({"clip_id": clip_id, "reason": "missing_source", "message": "Source media is missing."})
+                elif float(row["end"]) <= float(row["start"]):
+                    issues.append({"clip_id": clip_id, "reason": "invalid_range", "message": "Clip end must be after its start."})
+            if veg_path.exists():
+                issues.append({"clip_id": None, "reason": "target_collision", "message": "The VEGAS project target already exists; the existing file was left untouched."})
+            if issues:
+                return JSONResponse({"ok": False, "clip_ids": highlight_ids, "valid_ids": [int(row["id"]) for row in rows if all(issue["clip_id"] != int(row["id"]) for issue in issues)], "veg_path": str(veg_path), "issues": issues})
+            directory = Path(tempfile.mkdtemp(prefix="precuttool-export-preflight-"))
+            manifest_path = directory / "vegas.json"
+            try:
+                count = export_vegas(db, manifest_path, project_id=project_id, highlight_ids=highlight_ids)
+                if count != len(highlight_ids):
+                    raise RuntimeError("The selected clips changed during preflight. Refresh the clip list and try again.")
+                prepared_path = prepare_vegas_media(Path(config["paths"]["ffmpeg"]), manifest_path, directory / "media")
+            except Exception as exc:
+                shutil.rmtree(directory, ignore_errors=True)
+                failed = []
+                for clip_id in highlight_ids:
+                    isolated = Path(tempfile.mkdtemp(prefix="precuttool-export-clip-check-"))
+                    try:
+                        isolated_manifest = isolated / "vegas.json"
+                        if export_vegas(db, isolated_manifest, project_id=project_id, highlight_ids=[clip_id]) != 1:
+                            continue
+                        prepare_vegas_media(Path(config["paths"]["ffmpeg"]), isolated_manifest, isolated / "media")
+                    except Exception as clip_exc:
+                        failed.append({"clip_id": clip_id, "reason": "media_preparation_failed", "message": str(clip_exc)[:1000]})
+                    finally:
+                        shutil.rmtree(isolated, ignore_errors=True)
+                if not failed:
+                    failed = [{"clip_id": None, "reason": "batch_preparation_failed", "message": str(exc)[:1000]}]
+                return JSONResponse({"ok": False, "clip_ids": highlight_ids, "valid_ids": [clip_id for clip_id in highlight_ids if all(issue["clip_id"] != clip_id for issue in failed)], "veg_path": str(veg_path), "issues": failed})
+            token = secrets.token_urlsafe(32)
+            with staged_export_lock:
+                expired = [key for key, stage in staged_exports.items() if stage["expires_at"] <= time.time()]
+                for key in expired:
+                    shutil.rmtree(staged_exports.pop(key)["directory"], ignore_errors=True)
+                staged_exports[token] = {"project_id": project_id, "clip_ids": highlight_ids, "directory": str(directory), "manifest_path": str(manifest_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "expires_at": time.time() + 1800}
+            return JSONResponse({"ok": True, "clip_ids": highlight_ids, "valid_ids": highlight_ids, "veg_path": str(veg_path), "preflight_token": token, "prepared_clips": count})
+        finally:
+            db.close()
+
+    @app.delete("/api/projects/{project_id}/export/preflight/{preflight_token}")
+    def cancel_vegas_preflight(project_id: int, preflight_token: str):
+        with staged_export_lock:
+            staged = staged_exports.get(preflight_token)
+            if not staged or staged["project_id"] != project_id:
+                raise HTTPException(status_code=404, detail="Export preflight was not found or has expired.")
+        discard_staged_export(preflight_token)
+        return JSONResponse({"ok": True, "cancelled": True})
+
     @app.post("/api/projects/{project_id}/export/vegas")
     def export_project_for_vegas(project_id: int, request: VegasExportRequest):
         db = conn()
         exists = db.execute("SELECT id FROM projects WHERE id = ?", (project_id,)).fetchone()
         if not exists:
+            db.close()
             raise HTTPException(status_code=404, detail="Project not found")
         highlight_ids = sorted({highlight_id for highlight_id in request.highlight_ids if highlight_id > 0})
         if not highlight_ids:
+            db.close()
             raise HTTPException(status_code=400, detail="Select at least one clip to export.")
+        if not request.preflight_token:
+            db.close()
+            raise HTTPException(status_code=400, detail="Run export preflight before starting VEGAS export.")
+        with staged_export_lock:
+            staged = staged_exports.get(request.preflight_token)
+        if not staged or staged["expires_at"] <= time.time():
+            discard_staged_export(request.preflight_token)
+            db.close()
+            raise HTTPException(status_code=400, detail="Export preflight expired. Run it again.")
+        if staged["project_id"] != project_id or staged["clip_ids"] != highlight_ids:
+            db.close()
+            raise HTTPException(status_code=400, detail="The selected clips changed after preflight. Run it again.")
+        with staged_export_lock:
+            if staged.get("consuming"):
+                db.close()
+                raise HTTPException(status_code=409, detail="This export preflight is already being used.")
+            staged["consuming"] = True
         placeholders = ", ".join("?" for _ in highlight_ids)
         matching = db.execute(
             f"""
@@ -679,17 +788,25 @@ def create_app(config: dict) -> FastAPI:
             (project_id, *highlight_ids),
         ).fetchall()
         if {int(row["id"]) for row in matching} != set(highlight_ids):
+            discard_staged_export(request.preflight_token)
+            db.close()
             raise HTTPException(status_code=400, detail="One or more selected clips are not in this project.")
         project = db.execute("SELECT name, export_dir, vegas_json FROM projects WHERE id = ?", (project_id,)).fetchone()
         output_path = project_path(config, project["vegas_json"] if project and project["vegas_json"] else config["paths"]["vegas_json"])
         count = export_vegas(db, output_path, project_id=project_id, highlight_ids=highlight_ids)
+        current_manifest = json.loads(output_path.read_text(encoding="utf-8"))
+        staged_manifest = json.loads(Path(staged["manifest_path"]).read_text(encoding="utf-8"))
+        if current_manifest != staged_manifest:
+            discard_staged_export(request.preflight_token)
+            db.close()
+            return JSONResponse({"ok": False, "error": "Clip details changed after preflight. Run it again before exporting."}, status_code=409)
         project_name = project["name"] if project and project["name"] else "Vegas_Project"
         export_dir = project["export_dir"] if project and project["export_dir"] else "exports"
         veg_path = default_veg_output_path(Path(config["_root"]), project_name, export_dir)
         bridge = ROOT / "scripts" / "BuildBlockFrontProject.cs"
         launched = False
         command: list[str] = []
-        prepared_path = output_path
+        prepared_path = Path(staged["prepared_path"])
         job_id = None
         if count > 0:
             manifest = json.loads(output_path.read_text(encoding="utf-8"))
@@ -699,21 +816,30 @@ def create_app(config: dict) -> FastAPI:
                 set_vegas_export_target(db, job_id, str(veg_path))
                 if veg_path.exists():
                     raise FileExistsError("The VEGAS project target already exists; the existing file was left untouched.")
-                prepared_path = prepare_vegas_media(Path(config["paths"]["ffmpeg"]), output_path, output_path.parent / "vegas_media")
+                if str(veg_path) != staged["veg_path"]:
+                    raise RuntimeError("The VEGAS target changed after preflight. Run preflight again.")
+                if not prepared_path.is_file():
+                    raise RuntimeError("Prepared media expired. Run preflight again.")
                 command = launch_vegas_bridge(prepared_path, veg_path, bridge, wait=True)
                 launched = True
             except subprocess.CalledProcessError as exc:
                 error = f"Video preparation or VEGAS export failed: {(exc.stderr or str(exc))[-2000:]}"
                 finish_vegas_export(db, job_id, success=False, error=error)
+                discard_staged_export(request.preflight_token)
+                db.close()
                 return JSONResponse({"ok": False, "job_id": job_id, "clips": count, "path": str(output_path), "veg_path": str(veg_path), "launched": False, "error": error}, status_code=500)
             except (OSError, RuntimeError, ValueError) as exc:
                 error = str(exc)
                 finish_vegas_export(db, job_id, success=False, error=error)
+                discard_staged_export(request.preflight_token)
+                db.close()
                 return JSONResponse({"ok": False, "job_id": job_id, "clips": count, "path": str(output_path), "veg_path": str(veg_path), "launched": False, "error": error}, status_code=500)
         marked_used = finish_vegas_export(db, job_id, success=True) if launched and job_id is not None else 0
         export_master(db, project_path(config, config["paths"]["export_json"]))
         if launched:
             add_activity_log(db, f"Exported {marked_used} clip(s) to VEGAS for project {project['name']}.")
+        discard_staged_export(request.preflight_token)
+        db.close()
         return JSONResponse({"ok": True, "job_id": job_id, "clips": count, "marked_used": marked_used, "path": str(output_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "launched": launched, "command": command})
 
     @app.get("/api/highlights")
