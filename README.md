@@ -29,6 +29,8 @@ Nový projekt → názov + priečinky → ručný Scan folders
 - Detektor ignoruje samotné `bot kill` a `assist`; rešpektuje súbežné skutočné killy; prekrývajúce sa eventové okná spája do jedného klipu, ale zachováva časové značky každej udalosti.
 - Nové videá sa detegujú pri ručnom skene automaticky; staršie/ručné dáta ostávajú zachované.
 
+Exportná história ukladá každý pokus o export do VEGAS spolu so snapshotom vybraných klipov, cieľom a výsledkom. Status `Used` sa zmení až po potvrdenom uložení projektu; jeho neskoršia ručná zmena nemení históriu. Export vytvára jedinečný názov projektu a existujúci `.veg` nikdy neprepíše.
+
 ## Dokumentácia pre agenta
 
 - [Kompletné produktové a technické zadanie](docs/PRECUTTOOL_SPEC.md)

@@ -81,6 +81,10 @@
     .clip-export-actions[hidden] { display: none; }
     .clip-export-topline { display: flex; align-items: center; gap: 7px; }
     .clip-export-topline .export-count { flex: 1; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .vegas-export-history { max-height: 220px; overflow: auto; display: grid; gap: 6px; }
+    .vegas-export-job { padding: 7px 8px; border: 1px solid var(--line-soft); border-radius: 6px; display: grid; gap: 3px; font-size: 11px; }
+    .vegas-export-job .row-meta { font-size: 11px; }
+    .vegas-export-job.failed { border-color: #71404a; }
     .clip-status-filters { display: flex; gap: 5px; flex-wrap: wrap; }
     .clip-status-filters button { min-height: 26px; padding: 3px 8px; border-radius: 999px; font-size: 11px; }
     .clip-status-filters button.active { background: var(--blue); border-color: #7bb0ff; color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18); }
@@ -207,6 +211,8 @@
           <button type="button" class="active" data-clip-status-filter="draft">Draft</button><button type="button" class="active" data-clip-status-filter="candidate">Candidate</button><button type="button" class="active" data-clip-status-filter="selected">Selected</button><button type="button" class="active" data-clip-status-filter="used">Used</button>
         </div>
         <div class="clip-export-topline"><span class="export-count" id="exportSelectionCount">0 marked</span><button type="button" id="clearExportSelection" disabled>Deselect</button><button type="button" id="exportMarkedClips" class="primary" disabled>Export to VEGAS</button></div>
+        <button type="button" id="toggleVegasHistory">VEGAS export history</button>
+        <div class="vegas-export-history" id="vegasExportHistory" hidden></div>
       </div>
       <div class="video-list" id="videoList"></div>
     </div>
@@ -701,11 +707,12 @@ async function exportClipsToVegas(highlightIds, trigger){
       body: JSON.stringify({highlight_ids: highlightIds}),
     });
     const result = await response.json();
-    if (!response.ok) { statusLine.textContent = result.error || result.detail || "Export failed."; return; }
+    if (!response.ok) { statusLine.textContent = result.error || result.detail || "Export failed."; if (!document.getElementById("vegasExportHistory").hidden) await loadVegasExportHistory(); return; }
     if (result.launched) {
       statusLine.textContent = `VEGAS project saved: ${result.clips} clips. Marked ${result.marked_used} as used.`;
       exportSelection.clear();
       await loadData();
+      if (!document.getElementById("vegasExportHistory").hidden) await loadVegasExportHistory();
     } else {
       statusLine.textContent = "VEGAS did not start. Clip statuses were not changed.";
     }
@@ -714,6 +721,24 @@ async function exportClipsToVegas(highlightIds, trigger){
   } finally {
     renderClipExportActions();
   }
+}
+async function loadVegasExportHistory(){
+  const panel = document.getElementById("vegasExportHistory");
+  panel.hidden = false; panel.innerHTML = '<div class="panel-subtitle">Loading export history...</div>';
+  try {
+    const response = await fetch(`/api/projects/${activeProject().id}/export/history`);
+    if (!response.ok) throw new Error("Could not load VEGAS export history.");
+    const jobs = await response.json();
+    panel.innerHTML = jobs.length ? jobs.map(job => {
+      const clips = (job.manifest?.clips || []).map(clip => `${escapeHtml(clip.category || "Clip")} · ${escapeHtml(fileName(clip.source))} · ${Number(clip.source_in).toFixed(2)}–${Number(clip.source_out).toFixed(2)}s`).join("<br>");
+      const state = job.state === "succeeded" ? "Saved" : job.state === "failed" ? "Failed" : "In progress";
+      return `<div class="vegas-export-job ${job.state === "failed" ? "failed" : ""}"><strong>${escapeHtml(state)} · ${job.clip_ids.length} clip(s)</strong><span class="row-meta">${escapeHtml(job.created_at)} · ${escapeHtml(fileName(job.veg_path))}</span><span>${clips}</span>${job.error ? `<span class="row-meta">${escapeHtml(job.error)}</span>` : ""}</div>`;
+    }).join("") : '<div class="panel-subtitle">No VEGAS exports yet.</div>';
+  } catch (error) { panel.innerHTML = `<div class="panel-subtitle">${escapeHtml(error.message)}</div>`; }
+}
+function toggleVegasExportHistory(){
+  const panel = document.getElementById("vegasExportHistory");
+  if (panel.hidden) loadVegasExportHistory(); else panel.hidden = true;
 }
 async function exportMarkedClips(){
   const highlightIds = [...exportSelection];
@@ -877,6 +902,7 @@ mediaModeVideos.onclick = () => { mediaMode = "videos"; videoSearch.placeholder 
 mediaModeClips.onclick = () => { mediaMode = "clips"; videoSearch.placeholder = "Search clips..."; renderVideoList(); };
 clipStatusFiltersElement.addEventListener("click", event => { const button = event.target.closest("[data-clip-status-filter]"); if (button) toggleClipStatusFilter(button.dataset.clipStatusFilter); });
 clearExportSelection.onclick = clearMarkedClips; exportMarkedClipsButton.onclick = exportMarkedClips;
+document.getElementById("toggleVegasHistory").onclick = toggleVegasExportHistory;
 projectSelector.onchange = () => { activeProjectId = Number(projectSelector.value); currentSource = ""; activeId = null; exportSelection.clear(); render(); loadData(); };
 addTagButton.onclick = addTagFromInput; detectEvents.onclick = detectCurrentVideo;
 tagInput.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); addTagFromInput(); } });

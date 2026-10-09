@@ -19,7 +19,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from ..config import ROOT, project_path
-from ..db import add_activity_log, add_highlight, connect, delete_highlight, delete_video_record, get_app_settings, latest_detection_proposal, mark_highlights_used, recent_activity_logs, recover_detection_jobs, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_video_review_status, upsert_video
+from ..db import add_activity_log, add_highlight, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_vegas_export_target, set_video_review_status, upsert_video
 from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
 from ..export import export_master, export_vegas
@@ -280,6 +280,7 @@ def create_app(config: dict) -> FastAPI:
     detection_state_lock = threading.Lock()
     startup_db = conn()
     try:
+        recover_interrupted_vegas_exports(startup_db)
         for job in recover_detection_jobs(startup_db):
             video_id = int(job["video_id"])
             detection_jobs.put(video_id)
@@ -636,6 +637,28 @@ def create_app(config: dict) -> FastAPI:
         finally:
             db.close()
 
+    @app.get("/api/projects/{project_id}/export/history")
+    def vegas_export_history(project_id: int):
+        db = conn()
+        try:
+            jobs = recent_vegas_export_jobs(db, project_id)
+            return [
+                {
+                    "id": int(job["id"]),
+                    "project_name": job["project_name"],
+                    "clip_ids": json.loads(job["clip_ids_json"]),
+                    "manifest": json.loads(job["manifest_json"]),
+                    "veg_path": job["veg_path"],
+                    "state": job["state"],
+                    "error": job["error"],
+                    "created_at": job["created_at"],
+                    "completed_at": job["completed_at"],
+                }
+                for job in jobs
+            ]
+        finally:
+            db.close()
+
     @app.post("/api/projects/{project_id}/export/vegas")
     def export_project_for_vegas(project_id: int, request: VegasExportRequest):
         db = conn()
@@ -667,21 +690,31 @@ def create_app(config: dict) -> FastAPI:
         launched = False
         command: list[str] = []
         prepared_path = output_path
+        job_id = None
         if count > 0:
+            manifest = json.loads(output_path.read_text(encoding="utf-8"))
+            job_id = create_vegas_export_job(db, project_id, highlight_ids, manifest, str(veg_path))
             try:
+                veg_path = veg_path.with_name(f"{veg_path.stem}_export_{job_id}.veg")
+                set_vegas_export_target(db, job_id, str(veg_path))
+                if veg_path.exists():
+                    raise FileExistsError("The VEGAS project target already exists; the existing file was left untouched.")
                 prepared_path = prepare_vegas_media(Path(config["paths"]["ffmpeg"]), output_path, output_path.parent / "vegas_media")
-                veg_path = veg_path.with_name(f"{veg_path.stem}_{prepared_path.parent.name[:8]}.veg")
                 command = launch_vegas_bridge(prepared_path, veg_path, bridge, wait=True)
                 launched = True
             except subprocess.CalledProcessError as exc:
-                return JSONResponse({"ok": False, "clips": count, "path": str(output_path), "veg_path": str(veg_path), "launched": False, "error": f"Video preparation failed: {(exc.stderr or str(exc))[-2000:]}"}, status_code=500)
-            except (OSError, RuntimeError) as exc:
-                return JSONResponse({"ok": False, "clips": count, "path": str(output_path), "veg_path": str(veg_path), "launched": False, "error": str(exc)}, status_code=500)
-        marked_used = mark_highlights_used(db, highlight_ids, project_id=project_id) if launched else 0
+                error = f"Video preparation or VEGAS export failed: {(exc.stderr or str(exc))[-2000:]}"
+                finish_vegas_export(db, job_id, success=False, error=error)
+                return JSONResponse({"ok": False, "job_id": job_id, "clips": count, "path": str(output_path), "veg_path": str(veg_path), "launched": False, "error": error}, status_code=500)
+            except (OSError, RuntimeError, ValueError) as exc:
+                error = str(exc)
+                finish_vegas_export(db, job_id, success=False, error=error)
+                return JSONResponse({"ok": False, "job_id": job_id, "clips": count, "path": str(output_path), "veg_path": str(veg_path), "launched": False, "error": error}, status_code=500)
+        marked_used = finish_vegas_export(db, job_id, success=True) if launched and job_id is not None else 0
         export_master(db, project_path(config, config["paths"]["export_json"]))
         if launched:
             add_activity_log(db, f"Exported {marked_used} clip(s) to VEGAS for project {project['name']}.")
-        return JSONResponse({"ok": True, "clips": count, "marked_used": marked_used, "path": str(output_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "launched": launched, "command": command})
+        return JSONResponse({"ok": True, "job_id": job_id, "clips": count, "marked_used": marked_used, "path": str(output_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "launched": launched, "command": command})
 
     @app.get("/api/highlights")
     def highlights():

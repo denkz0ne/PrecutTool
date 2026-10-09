@@ -72,6 +72,20 @@ CREATE TABLE IF NOT EXISTS activity_logs (
   created_at TEXT NOT NULL,
   message TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS vegas_export_jobs (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL,
+  project_name TEXT NOT NULL,
+  clip_ids_json TEXT NOT NULL,
+  manifest_json TEXT NOT NULL,
+  veg_path TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'started' CHECK (state IN ('started', 'succeeded', 'failed')),
+  error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_vegas_export_jobs_project_created
+  ON vegas_export_jobs(project_id, created_at DESC);
 CREATE TABLE IF NOT EXISTS detection_proposals (
   id INTEGER PRIMARY KEY,
   video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
@@ -453,6 +467,105 @@ def mark_highlights_used(conn: sqlite3.Connection, highlight_ids: list[int], pro
         WHERE id IN ({placeholders}){project_filter}
         """,
         params,
+    )
+    conn.commit()
+    return int(cursor.rowcount)
+
+
+def create_vegas_export_job(
+    conn: sqlite3.Connection,
+    project_id: int,
+    highlight_ids: list[int],
+    manifest: dict[str, Any],
+    veg_path: str,
+) -> int:
+    """Persist an export attempt and the exact clip manifest before invoking VEGAS."""
+    ids = sorted({int(highlight_id) for highlight_id in highlight_ids if int(highlight_id) > 0})
+    if not ids:
+        raise ValueError("An export job must include at least one clip.")
+    project = conn.execute("SELECT name FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if project is None:
+        raise ValueError("Project not found.")
+    placeholders = ", ".join("?" for _ in ids)
+    matching = conn.execute(
+        f"""SELECT h.id FROM highlights h JOIN videos v ON v.id = h.video_id
+            WHERE v.project_id = ? AND h.id IN ({placeholders})""",
+        (project_id, *ids),
+    ).fetchall()
+    if {int(row["id"]) for row in matching} != set(ids):
+        raise ValueError("One or more export clips are outside the project.")
+    cursor = conn.execute(
+        """INSERT INTO vegas_export_jobs
+           (project_id, project_name, clip_ids_json, manifest_json, veg_path, state)
+           VALUES (?, ?, ?, ?, ?, 'started')""",
+        (project_id, str(project["name"]), json.dumps(ids), json.dumps(manifest, ensure_ascii=False), veg_path),
+    )
+    conn.commit()
+    return int(cursor.lastrowid)
+
+
+def set_vegas_export_target(conn: sqlite3.Connection, job_id: int, veg_path: str) -> None:
+    cursor = conn.execute(
+        "UPDATE vegas_export_jobs SET veg_path = ? WHERE id = ? AND state = 'started'",
+        (veg_path, job_id),
+    )
+    if cursor.rowcount == 0:
+        raise ValueError("Export job is missing or already finished.")
+    conn.commit()
+
+
+def finish_vegas_export(conn: sqlite3.Connection, job_id: int, *, success: bool, error: str = "") -> int:
+    """Finish an export attempt; only a confirmed VEGAS save marks clips Used."""
+    state = "succeeded" if success else "failed"
+    conn.execute("BEGIN IMMEDIATE")
+    marked_used = 0
+    try:
+        job = conn.execute(
+            "SELECT project_id, clip_ids_json, state FROM vegas_export_jobs WHERE id = ?",
+            (job_id,),
+        ).fetchone()
+        if job is None or job["state"] != "started":
+            raise ValueError("Export job is missing or already finished.")
+        if success:
+            ids = [int(value) for value in json.loads(job["clip_ids_json"])]
+            placeholders = ", ".join("?" for _ in ids)
+            cursor = conn.execute(
+                f"""UPDATE highlights SET status='used', approved=1, updated_at=CURRENT_TIMESTAMP
+                    WHERE id IN ({placeholders})
+                      AND video_id IN (SELECT id FROM videos WHERE project_id = ?)""",
+                (*ids, int(job["project_id"])),
+            )
+            marked_used = int(cursor.rowcount)
+        conn.execute(
+            """UPDATE vegas_export_jobs
+               SET state = ?, error = ?, completed_at = CURRENT_TIMESTAMP
+               WHERE id = ?""",
+            (state, "" if success else error[:2000], job_id),
+        )
+        conn.commit()
+        return marked_used
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def recent_vegas_export_jobs(conn: sqlite3.Connection, project_id: int, limit: int = 50) -> list[sqlite3.Row]:
+    limit = max(1, min(200, int(limit)))
+    return conn.execute(
+        """SELECT id, project_id, project_name, clip_ids_json, manifest_json, veg_path,
+                  state, error, created_at, completed_at
+           FROM vegas_export_jobs WHERE project_id = ?
+           ORDER BY id DESC LIMIT ?""",
+        (project_id, limit),
+    ).fetchall()
+
+
+def recover_interrupted_vegas_exports(conn: sqlite3.Connection) -> int:
+    cursor = conn.execute(
+        """UPDATE vegas_export_jobs
+           SET state='failed', error='Application stopped before confirming this export.',
+               completed_at=CURRENT_TIMESTAMP
+           WHERE state='started'"""
     )
     conn.commit()
     return int(cursor.rowcount)
