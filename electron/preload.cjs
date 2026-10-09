@@ -1,6 +1,7 @@
 const { contextBridge } = require('electron');
+const versionArgument = process.argv.find(argument => argument.startsWith('--precuttool-version='));
 
 contextBridge.exposeInMainWorld('precutToolDesktop', Object.freeze({
   platform: process.platform,
-  version: '0.1.0-dev',
+  version: versionArgument ? versionArgument.slice('--precuttool-version='.length) : 'dev',
 }));

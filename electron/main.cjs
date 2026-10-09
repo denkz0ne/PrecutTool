@@ -7,6 +7,7 @@ const path = require('node:path');
 const yaml = require('yaml');
 const { loadLegacySource } = require('./migration.cjs');
 const { configureMediaTools } = require('./media-tools.cjs');
+const APP_VERSION = require('../package.json').version;
 
 let backend = null;
 let authToken = null;
@@ -125,8 +126,7 @@ function migrateLegacyDatabase(sourcePath, destinationPath) {
 
 function startBackend(runtimeConfig, port) {
   authToken = crypto.randomBytes(32).toString('hex');
-  const appVersion = require('../package.json').version;
-  const env = { ...process.env, PRECUTTOOL_AUTH_TOKEN: authToken, PRECUTTOOL_PORT: String(port), PRECUTTOOL_VERSION: appVersion };
+  const env = { ...process.env, PRECUTTOOL_AUTH_TOKEN: authToken, PRECUTTOOL_PORT: String(port), PRECUTTOOL_VERSION: APP_VERSION };
   if (app.isPackaged) {
     const executable = path.join(process.resourcesPath, 'server', 'PrecutToolServer.exe');
     backend = spawn(executable, ['--config', runtimeConfig, 'review'], { env, windowsHide: true, stdio: 'ignore' });
@@ -161,6 +161,7 @@ function createWindow() {
     title: 'PrecutTool',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: [`--precuttool-version=${APP_VERSION}`],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

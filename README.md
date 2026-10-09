@@ -63,6 +63,8 @@ Výstupy sú v `dist/`. Aplikácia ukladá nastavenia a SQLite databázu do vlas
 
 Build Windows aplikácie automaticky stiahne pripnutý LGPL variant FFmpeg/ffprobe, overí SHA-256 a zabalí len nástroje a ich licenčné upozornenie. Detaily a otvorený release checklist sú v [zázname distribúcie FFmpeg](docs/THIRD_PARTY_FFMPEG.md). Aktuálny detektor používa RapidOCR z Python runtime. VEGAS Pro je potrebný pre roundtrip exportu.
 
+V **Settings → Diagnostics & data safety** možno stiahnuť konzistentnú SQLite zálohu; aplikácia ponechá originálnu databázu nedotknutú. Projektová obrazovka zobrazuje súhrn videí, udalostí, klipov, VEGAS exportov a potvrdených renderov.
+
 ### Spustenie migrovaného baseline na vývoj
 
 Toto je dočasný Python/browser baseline, nie finálna EXE aplikácia. Vo Windows PowerShelli:

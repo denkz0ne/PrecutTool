@@ -22,11 +22,13 @@ from pydantic import BaseModel
 
 from ..config import ROOT, project_path
 from .. import __version__
+from ..backups import create_database_backup
 from ..db import add_activity_log, add_highlight, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_vegas_export_target, set_video_review_status, upsert_video
 from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
 from ..export import export_master, export_vegas
 from ..final_renders import list_final_renders, scan_final_renders
+from ..statistics import project_statistics
 from ..ffmpeg import VIDEO_EXTENSIONS, iter_videos
 from ..ingest import file_hash, media_info
 from ..media_delete import assert_video_delete_allowed, send_to_recycle_bin
@@ -525,6 +527,16 @@ def create_app(config: dict) -> FastAPI:
             "queue": detection_snapshot(),
         }
 
+    @app.post("/api/system/database-backup")
+    def download_database_backup():
+        database_path = Path(config.get("paths", {}).get("database", ""))
+        backup_path = database_path.parent / "backups"
+        try:
+            destination = create_database_backup(database_path, backup_path)
+        except (OSError, sqlite3.DatabaseError) as exc:
+            raise HTTPException(status_code=500, detail=f"Database backup failed: {exc}") from exc
+        return FileResponse(destination, media_type="application/vnd.sqlite3", filename=destination.name)
+
     @app.post("/api/activity")
     def add_activity(entry: ActivityLogCreate):
         db = conn()
@@ -648,6 +660,16 @@ def create_app(config: dict) -> FastAPI:
             if not db.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
                 raise HTTPException(status_code=404, detail="Project not found")
             return list_final_renders(db, project_id)
+        finally:
+            db.close()
+
+    @app.get("/api/projects/{project_id}/statistics")
+    def project_statistics_api(project_id: int):
+        db = conn()
+        try:
+            return project_statistics(db, project_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         finally:
             db.close()
 

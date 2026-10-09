@@ -276,7 +276,7 @@
   </aside>
 </main>
 <script>
-let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], detectionStates = {}, appSettings = {}, diagnostics = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
+let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionStates = {}, appSettings = {}, diagnostics = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
 const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), settingsView = document.getElementById("settingsView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject"), showSettings = document.getElementById("showSettings");
 async function loadData() {
@@ -296,6 +296,8 @@ async function loadData() {
   if (!projects.some(project => Number(project.id) === Number(activeProjectId)) && projects.length) activeProjectId = Number(projects[0].id);
   const fr = await fetch(`/api/projects/${activeProjectId}/final-renders`).catch(() => null);
   finalRenders = fr && fr.ok ? await fr.json() : [];
+  const stats = await fetch(`/api/projects/${activeProjectId}/statistics`).catch(() => null);
+  projectStatistics = stats && stats.ok ? await stats.json() : {};
   exportSelection = new Set([...exportSelection].filter(id => projectItems().some(clip => clip.id === id)));
   if (currentSource && !projectVideos().some(video => video.source === currentSource)) currentSource = "";
   if (!currentSource && projectVideos().length) currentSource = projectVideos()[0].source;
@@ -510,6 +512,8 @@ function renderProjectView(){
   const project = activeProject(); if (!project) { projectView.innerHTML = ""; return; }
   const selectedClips = projectItems().filter(item => item.status === "selected");
   const usedClips = projectItems().filter(item => item.status === "used");
+  const stats = projectStatistics;
+  const eventSummary = Object.entries(stats.events || {}).map(([name, count]) => `${escapeHtml(name)} ${count}`).join(" · ") || "No detected events yet";
   projectToolbarTitle.textContent = project.name || "Project";
   projectView.innerHTML = `
     <div class="project-hero"><h2 class="panel-title">${escapeHtml(project.name)}</h2><div class="panel-subtitle">${escapeHtml(project.input_dir || "Local media library")}</div></div>
@@ -520,6 +524,7 @@ function renderProjectView(){
       <div class="stat-box"><strong>${usedClips.length}</strong><span class="panel-subtitle">used</span></div>
     </div>
     <div class="stat-box"><span class="panel-subtitle">${formatTime(project.selected_seconds || 0)} selected time. Use Clips to mark and export clips for VEGAS.</span></div>
+    <section class="settings-section"><h3>Project statistics</h3><div class="row-meta"><span>${stats.videos?.video_count ?? project.video_count} videos · ${formatTime(stats.videos?.source_seconds ?? 0)} source · ${stats.videos?.done_videos ?? project.done_videos ?? 0} reviewed</span><span>${stats.clips?.total ?? project.clip_count} clips · ${formatTime(stats.clips?.selected_seconds ?? project.selected_seconds ?? 0)} selected</span><span>${eventSummary}</span><span>VEGAS exports: ${stats.exports?.succeeded ?? 0} succeeded / ${stats.exports?.failed ?? 0} failed · final renders: ${stats.final_renders?.confirmed ?? 0} confirmed</span></div></section>
     <div class="clip-list">${selectedClips.map(clip => `<button class="clip-row" data-project-clip="${clip.id}"><span class="row-title">${escapeHtml(labelFor(clip))}</span><span class="row-meta"><span>${escapeHtml(fileName(clip.source))}</span><span>${Number(clip.start).toFixed(2)} - ${Number(clip.end).toFixed(2)}s</span>${clip.tags ? `<span>${escapeHtml(clip.tags)}</span>` : ""}</span></button>`).join("") || `<div class="row-meta">No selected clips yet.</div>`}</div>
     <section class="final-renders"><div class="panel-head"><h3 class="panel-title">Final renders</h3><button id="refreshFinalRenders">Refresh</button></div>
       ${finalRenders.map(render => `<article class="final-render-card"><div class="row-title">${escapeHtml(fileName(render.path))}</div><div class="row-meta">${render.state === "checking" ? "Waiting for file to finish writing" : render.state === "failed" ? "Could not read this video" : `${formatTime(render.duration)} · ${render.width}×${render.height} · ${escapeHtml(render.video_codec)}`} · ${escapeHtml(render.state)}</div>${["candidate", "confirmed"].includes(render.state) ? `<video controls preload="metadata" src="/final-renders/${render.id}/media"></video>` : ""}${render.state === "candidate" ? `<div class="actions"><button data-confirm-render="${render.id}" class="primary">Confirm final render</button><button data-reject-render="${render.id}">Not a final render</button></div>` : render.state === "confirmed" ? `<button data-reject-render="${render.id}">Unmark</button>` : ""}</article>`).join("") || `<div class="row-meta">No render candidates yet. Link a VEGAS project or render folder in Project settings, then refresh.</div>`}
@@ -549,10 +554,11 @@ function renderSettingsView(){
     <section class="settings-section"><h3>Final renders</h3><label class="field"><span>File stability wait (seconds)</span><input id="settingRenderStability" type="number" min="1" max="60" step="1" value="${Number(s.final_render_stability_seconds ?? 2)}"></label><label class="field"><span>Maximum folder depth</span><input id="settingRenderDepth" type="number" min="0" max="6" step="1" value="${Number(s.final_render_max_depth ?? 2)}"></label></section>
     <section class="settings-section"><h3>Playback & display</h3><label class="field"><span>Preview volume</span><input id="settingPreviewVolume" type="range" min="0" max="1" step="0.05" value="${Number(s.preview_volume ?? 1)}"></label><label class="field"><span>Interface scale</span><input id="settingUiScale" type="number" min="0.8" max="1.5" step="0.05" value="${Number(s.ui_scale ?? 1)}"></label></section>
     <div class="actions"><button id="saveGlobalSettings" class="primary">Save settings</button><span id="settingsStatus" class="statusline"></span></div>
-    <section class="settings-section"><h3>Diagnostics</h3><button id="refreshDiagnostics">Refresh diagnostics</button><div class="settings-diagnostics" id="diagnosticsText"></div></section>`;
+    <section class="settings-section"><h3>Diagnostics & data safety</h3><div class="settings-row"><button id="refreshDiagnostics">Refresh diagnostics</button><button id="downloadDatabaseBackup">Download database backup</button><span id="backupStatus" class="statusline"></span></div><div class="settings-diagnostics" id="diagnosticsText"></div><p class="panel-subtitle">The backup uses SQLite's online snapshot and is downloaded as a separate file. It does not modify or remove project data.</p></section>`;
   document.documentElement.style.zoom = String(Number(s.ui_scale ?? 1));
   settingsView.querySelector("#saveGlobalSettings").onclick = saveGlobalSettings;
   settingsView.querySelector("#refreshDiagnostics").onclick = refreshDiagnostics;
+  settingsView.querySelector("#downloadDatabaseBackup").onclick = downloadDatabaseBackup;
   settingsView.querySelector("#diagnosticsText").textContent = JSON.stringify(diagnostics, null, 2);
 }
 async function saveGlobalSettings(){
@@ -568,6 +574,18 @@ async function refreshDiagnostics(){
   const response = await fetch("/api/diagnostics");
   if (response.ok) diagnostics = await response.json();
   const output = document.getElementById("diagnosticsText"); if (output) output.textContent = JSON.stringify(diagnostics, null, 2);
+}
+async function downloadDatabaseBackup(){
+  const status = document.getElementById("backupStatus");
+  status.textContent = "Creating a consistent database snapshot...";
+  const response = await fetch("/api/system/database-backup", {method:"POST"});
+  if (!response.ok) { const error = await response.json().catch(() => ({})); status.textContent = error.detail || "Could not create the backup"; return; }
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || "precuttool-backup.sqlite";
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a"); link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  status.textContent = "Backup created and downloaded";
 }
 function renderTimeline(){
   renderTimeRuler();
