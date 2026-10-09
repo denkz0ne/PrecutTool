@@ -522,7 +522,10 @@ def create_app(config: dict) -> FastAPI:
     @app.get("/api/activity")
     def activity():
         db = conn()
-        return [dict(row) for row in recent_activity_logs(db)]
+        try:
+            return [dict(row) for row in recent_activity_logs(db)]
+        finally:
+            db.close()
 
     @app.get("/api/detections")
     def detections():
@@ -721,19 +724,22 @@ def create_app(config: dict) -> FastAPI:
     @app.post("/api/projects")
     def create_project():
         db = conn()
-        name = next_project_name(db)
-        cursor = db.execute(
-            "INSERT INTO projects(name, input_dir, work_dir) VALUES(?, '', '')",
-            (name,),
-        )
-        project_id = int(cursor.lastrowid)
-        export_dir, vegas_json = project_export_defaults(project_id)
-        db.execute(
-            "UPDATE projects SET export_dir = ?, vegas_json = ? WHERE id = ?",
-            (export_dir, vegas_json, project_id),
-        )
-        db.commit()
-        return JSONResponse({"ok": True, "id": project_id, "name": name})
+        try:
+            name = next_project_name(db)
+            cursor = db.execute(
+                "INSERT INTO projects(name, input_dir, work_dir) VALUES(?, '', '')",
+                (name,),
+            )
+            project_id = int(cursor.lastrowid)
+            export_dir, vegas_json = project_export_defaults(project_id)
+            db.execute(
+                "UPDATE projects SET export_dir = ?, vegas_json = ? WHERE id = ?",
+                (export_dir, vegas_json, project_id),
+            )
+            db.commit()
+            return JSONResponse({"ok": True, "id": project_id, "name": name})
+        finally:
+            db.close()
 
     @app.post("/api/projects/{project_id}")
     def update_project(project_id: int, update: ProjectUpdate):

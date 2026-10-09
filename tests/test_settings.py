@@ -102,6 +102,46 @@ class SettingsTests(unittest.TestCase):
                         logger.removeHandler(handler)
                         handler.close()
 
+    def test_project_creation_closes_its_database_connection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            connections = []
+
+            class TrackedConnection:
+                def __init__(self, path):
+                    self.connection = connect(path)
+                    self.closed = False
+
+                def __getattr__(self, name):
+                    return getattr(self.connection, name)
+
+                def close(self):
+                    self.closed = True
+                    self.connection.close()
+
+            def tracked_connect(path):
+                tracked = TrackedConnection(path)
+                connections.append(tracked)
+                return tracked
+
+            try:
+                with patch("bf_highlight.review.app.connect", side_effect=tracked_connect), patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
+                    with TestClient(create_app(config)) as client:
+                        activity = client.get("/api/activity", headers={"Authorization": "Bearer test-only-token"})
+                        self.assertEqual(200, activity.status_code)
+                        response = client.post("/api/projects", headers={"Authorization": "Bearer test-only-token"})
+                        self.assertEqual(200, response.status_code)
+                self.assertTrue(all(connection.closed for connection in connections))
+            finally:
+                for connection in connections:
+                    if not connection.closed:
+                        connection.close()
+                for handler in list(logger.handlers):
+                    logger.removeHandler(handler)
+                    handler.close()
+
     def test_diagnostics_bundle_is_redacted_and_contains_database_health(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
