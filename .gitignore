@@ -20,7 +20,6 @@ release/
 out/
 coverage/
 *.egg-info/
-*.spec
 
 # Local durable project databases/settings and user media
 *.sqlite
