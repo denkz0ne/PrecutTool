@@ -18,6 +18,7 @@ This file lists **unresolved** decisions, not assumptions to be implemented as s
 | D-12 | Packaging format and auto-updates | NSIS installer and portable EXE both build with distinct filenames. Isolated clean-profile first-run and 0.1.0→0.2.0 upgrade preservation pass. Auto-updates and code signing remain future work; uninstall behavior and full P7 acceptance remain open. | Agent |
 | D-13 | Publication to Instagram/YouTube | Future milestone, not part of first EXE release. Prepare metadata pipeline but no unverified automatic uploads. | User later |
 | D-14 | Associated multiple `.veg` files | Data model should allow future support; review exact desired grouping after first prototype. | Agent then user |
+| D-15 | BlockFront match-to-video association (issue #11) | Schedule after P7 release. Cache matches idempotently; compare in UTC; never silently assign when recording time is uncertain or multiple matches overlap; preserve confirmed metadata when API history expires. User issue permits configurable padding, while timestamp confidence thresholds and default padding remain to be chosen during that phase. | Agent after P7, then user for defaults |
 
 ## UX questions to validate from a working prototype
 

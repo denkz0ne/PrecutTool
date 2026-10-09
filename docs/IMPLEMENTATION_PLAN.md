@@ -92,7 +92,10 @@
 
 **Gate P7:** Fully usable PrecutTool EXE, can resume existing project and roundtrip a clip with markers to VEGAS on user system.
 
-## Phase 8 — Later publishing integration (NOT blocking P7)
+## Phase 8 — Post-release optional features (NOT blocking P7)
+
+- **Issue #11: BlockFront match-to-video pairing.** Schedule after the first stable Windows release. Fetch and cache recent matches only when detection starts or the user requests Sync; keep UUID configurable, compare UTC intervals with explicit confidence and user confirmation, and preserve cached/confirmed associations during API outages or history expiry. Keep this independent of detection results and VEGAS export.
+- **Issue #9: Later publishing integration.** Prepare metadata for Instagram/YouTube only after the platform and permission requirements are selected; do not block P7.
 
 - Export metadata (platform-specific video version, title, caption, hashtags and cover) from Final Renders.
 - Integrate approved social publishing service/platform API after user chooses: IG, YouTube, scheduler.
