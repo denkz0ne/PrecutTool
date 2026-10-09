@@ -6,6 +6,7 @@ const net = require('node:net');
 const path = require('node:path');
 const yaml = require('yaml');
 const { loadLegacySource } = require('./migration.cjs');
+const { configureMediaTools } = require('./media-tools.cjs');
 
 let backend = null;
 let authToken = null;
@@ -63,6 +64,7 @@ async function prepareConfig(port) {
   config.paths.export_json = path.join(dataDir, 'highlights.json');
   config.paths.vegas_json = path.join(dataDir, 'vegas_approved_highlights.json');
   config.paths.sources = config.paths.sources || [];
+  configureMediaTools(config, { packaged: app.isPackaged, resourcesPath: process.resourcesPath });
   config.review = { ...(config.review || {}), host: '127.0.0.1', port };
   const runtimeConfig = path.join(configDir, 'runtime.yaml');
   fs.writeFileSync(runtimeConfig, yaml.stringify(config), 'utf8');

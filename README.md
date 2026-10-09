@@ -61,7 +61,7 @@ npm run build:win
 
 Výstupy sú v `dist/`. Aplikácia ukladá nastavenia a SQLite databázu do vlastného priečinka v `%APPDATA%\PrecutTool`. Pri prvom spustení ponúkne výber starého `pipeline.yaml` alebo SQLite databázy. Databázu skopíruje read-only snapshotom, overí a migruje iba kópiu; originál necháva na mieste. Ak sa vyberie YAML, aplikácia zachová staré nastavenia a priečinky. Voľba prázdneho profilu túto jednorazovú ponuku preskočí.
 
-Na skenovanie, detekciu a prípravu videí treba lokálne dostupné `ffmpeg` a `ffprobe`; tieto nástroje zatiaľ nie sú súčasťou EXE. Aktuálny detektor používa RapidOCR z Python runtime. VEGAS Pro je potrebný pre roundtrip exportu.
+Build Windows aplikácie automaticky stiahne pripnutý LGPL variant FFmpeg/ffprobe, overí SHA-256 a zabalí len nástroje a ich licenčné upozornenie. Detaily a otvorený release checklist sú v [zázname distribúcie FFmpeg](docs/THIRD_PARTY_FFMPEG.md). Aktuálny detektor používa RapidOCR z Python runtime. VEGAS Pro je potrebný pre roundtrip exportu.
 
 ### Spustenie migrovaného baseline na vývoj
 

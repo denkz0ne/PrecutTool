@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { loadLegacySource } = require('../electron/migration.cjs');
+const { configureMediaTools } = require('../electron/media-tools.cjs');
 
 test('resolves the legacy database relative to the legacy project root and retains settings', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'PrecutTool legacy '));
@@ -29,4 +30,17 @@ test('accepts a selected SQLite database without assuming a legacy config path',
 
 test('rejects unrelated file types before migration begins', () => {
   assert.throws(() => loadLegacySource('recording.mp4'), /pipeline\.yaml file or SQLite database/);
+});
+
+test('packaged runtime uses bundled FFmpeg tools while development keeps configured paths', () => {
+  const packaged = configureMediaTools({ paths: { ffmpeg: 'external-ffmpeg', ffprobe: 'external-ffprobe' } }, {
+    packaged: true,
+    resourcesPath: 'C:\\Program Files\\PrecutTool\\resources',
+  });
+  assert.equal(packaged.paths.ffmpeg, path.join('C:\\Program Files\\PrecutTool\\resources', 'ffmpeg', 'ffmpeg.exe'));
+  assert.equal(packaged.paths.ffprobe, path.join('C:\\Program Files\\PrecutTool\\resources', 'ffmpeg', 'ffprobe.exe'));
+  const development = { paths: { ffmpeg: 'configured-ffmpeg', ffprobe: 'configured-ffprobe' } };
+  assert.equal(configureMediaTools(development, { packaged: false, resourcesPath: 'unused' }), development);
+  assert.equal(development.paths.ffmpeg, 'configured-ffmpeg');
+  assert.equal(development.paths.ffprobe, 'configured-ffprobe');
 });

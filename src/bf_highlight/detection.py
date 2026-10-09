@@ -182,8 +182,6 @@ def iter_sampled_frames(
     analysis_height = max(2, int(round((height * analysis_width / width) / 2) * 2))
     ffmpeg = Path(config["paths"]["ffmpeg"])
     command = [str(ffmpeg), "-hide_banner", "-loglevel", "error"]
-    if codec.lower() == "av1":
-        command.extend(["-hwaccel", "cuda", "-c:v", "av1_cuvid"])
     command.extend([
         "-i",
         str(video_path),
@@ -228,8 +226,6 @@ def iter_score_hud_frames(
     x, y, crop_width, crop_height = score_hud_geometry(width, height, config["roi"]["score_hud"])
     ffmpeg = Path(config["paths"]["ffmpeg"])
     command = [str(ffmpeg), "-hide_banner", "-loglevel", "error"]
-    if codec.lower() == "av1":
-        command.extend(["-hwaccel", "cuda", "-c:v", "av1_cuvid"])
     command.extend([
         "-i",
         str(video_path),

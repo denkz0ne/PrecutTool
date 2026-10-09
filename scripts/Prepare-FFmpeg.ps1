@@ -1,0 +1,78 @@
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$version = 'autobuild-2026-10-06-13-06'
+$archiveName = 'ffmpeg-n9.0.2-22-g46d8f462ee-win64-lgpl-9.0.zip'
+$sha256 = 'a697c415abec5f10f1a62cd276ae2123350973a3454d58a3041c4176606fb173'
+$releaseUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/$version/$archiveName"
+$buildRoot = Join-Path $repoRoot 'build\ffmpeg-vendor'
+$archivePath = Join-Path $buildRoot $archiveName
+$extractRoot = Join-Path $buildRoot 'unpacked'
+$destination = Join-Path $repoRoot 'dist\ffmpeg'
+New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null
+
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose(); $stream.Dispose() }
+}
+
+if (Test-Path -LiteralPath $archivePath) {
+    $actualHash = Get-Sha256 $archivePath
+    if ($actualHash -ne $sha256) {
+        throw "Existing FFmpeg archive cache has an unexpected SHA-256. Remove it manually after inspection: $archivePath"
+    }
+} else {
+    Invoke-WebRequest -Uri $releaseUrl -OutFile $archivePath
+    $actualHash = Get-Sha256 $archivePath
+    if ($actualHash -ne $sha256) {
+        Remove-Item -LiteralPath $archivePath -Force
+        throw "Downloaded FFmpeg archive failed SHA-256 verification."
+    }
+}
+
+$expandedToolRoot = Join-Path $extractRoot 'ffmpeg-n9.0.2-22-g46d8f462ee-win64-lgpl-9.0'
+$sourceDirectory = Join-Path $expandedToolRoot 'bin'
+$licensePath = Join-Path $expandedToolRoot 'LICENSE.txt'
+if (-not ((Test-Path -LiteralPath (Join-Path $sourceDirectory 'ffmpeg.exe')) -and
+          (Test-Path -LiteralPath (Join-Path $sourceDirectory 'ffprobe.exe')) -and
+          (Test-Path -LiteralPath $licensePath))) {
+    if (Test-Path -LiteralPath $extractRoot) {
+        $resolvedExtract = (Resolve-Path -LiteralPath $extractRoot).Path
+        if (-not $resolvedExtract.StartsWith((Join-Path $repoRoot 'build') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Refusing to replace extraction outside the repository build directory: $resolvedExtract"
+        }
+        Remove-Item -LiteralPath $resolvedExtract -Recurse -Force
+    }
+    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot
+}
+if (-not ((Test-Path -LiteralPath (Join-Path $sourceDirectory 'ffmpeg.exe')) -and
+          (Test-Path -LiteralPath (Join-Path $sourceDirectory 'ffprobe.exe')) -and
+          (Test-Path -LiteralPath $licensePath))) {
+    throw 'Pinned FFmpeg archive does not contain the expected tools and license notice.'
+}
+
+$resolvedDist = (Resolve-Path (Join-Path $repoRoot 'dist') -ErrorAction SilentlyContinue)
+if (-not $resolvedDist) {
+    New-Item -ItemType Directory -Path (Join-Path $repoRoot 'dist') -Force | Out-Null
+    $resolvedDist = Resolve-Path (Join-Path $repoRoot 'dist')
+}
+$destination = Join-Path $resolvedDist.Path 'ffmpeg'
+if (Test-Path -LiteralPath $destination) {
+    $resolvedDestination = (Resolve-Path -LiteralPath $destination).Path
+    if (-not $resolvedDestination.StartsWith($resolvedDist.Path + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to replace FFmpeg package directory outside dist: $resolvedDestination"
+    }
+    Remove-Item -LiteralPath $resolvedDestination -Recurse -Force
+}
+New-Item -ItemType Directory -Path $destination -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $sourceDirectory 'ffmpeg.exe') -Destination $destination
+Copy-Item -LiteralPath (Join-Path $sourceDirectory 'ffprobe.exe') -Destination $destination
+Copy-Item -LiteralPath $licensePath -Destination (Join-Path $destination 'LICENSE.txt')
+
+$toolVersion = (& (Join-Path $destination 'ffmpeg.exe') -version | Select-Object -First 1)
+if ($LASTEXITCODE -ne 0 -or $toolVersion -notmatch 'n9\.0\.2-22-g46d8f462ee') {
+    throw "Bundled FFmpeg version verification failed: $toolVersion"
+}
+Write-Output "Prepared verified FFmpeg $toolVersion in dist\ffmpeg (archive SHA-256 $sha256)."

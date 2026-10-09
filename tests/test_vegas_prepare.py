@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from bf_highlight.vegas_prepare import prepare_vegas_media
+from bf_highlight.vegas_prepare import _select_h264_encoder, prepare_vegas_media
 
 
 class VegasPrepareTests(unittest.TestCase):
@@ -36,6 +36,8 @@ class VegasPrepareTests(unittest.TestCase):
             json_path.write_text(json.dumps(payload), encoding="utf-8")
 
             def render(command, **kwargs):
+                if command[-1] == "-encoders":
+                    return unittest.mock.Mock(stdout=" V....D libx264 H.264 encoder\n", returncode=0)
                 Path(command[-1]).write_bytes(b"prepared media")
 
             with patch("bf_highlight.vegas_prepare.probe_media", return_value={"streams": [{"codec_type": "video", "codec_name": "av1"}]}), patch("bf_highlight.vegas_prepare.subprocess.run", side_effect=render) as run:
@@ -54,7 +56,7 @@ class VegasPrepareTests(unittest.TestCase):
             self.assertIn("libx264", command)
             self.assertIn("-c:a", command)
             self.assertIn("aac", command)
-            self.assertIn("av1_cuvid", command[:command.index("-i")])
+            self.assertNotIn("av1_cuvid", command)
 
     def test_failed_render_preserves_existing_export(self):
         import subprocess
@@ -72,6 +74,40 @@ class VegasPrepareTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     prepare_vegas_media(root / "ffmpeg.exe", manifest, media)
             self.assertEqual(b"existing export", previous.read_bytes())
+
+    def test_selects_media_foundation_h264_when_gpl_libx264_is_unavailable(self):
+        encoder, options = _select_h264_encoder({"h264_mf", "h264_nvenc"})
+        self.assertEqual("h264_mf", encoder)
+        self.assertEqual(["-b:v", "12M"], options)
+
+    def test_prepare_uses_media_foundation_without_libx264_only_options(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.mp4"
+            source.write_text("fake", encoding="utf-8")
+            manifest = root / "clips.json"
+            manifest.write_text(json.dumps({"clips": [{"source": str(source), "source_in": 0, "source_out": 1}]}))
+
+            def render(command, **kwargs):
+                if command[-1] == "-encoders":
+                    return unittest.mock.Mock(stdout=" V....D h264_mf H.264 via MediaFoundation\n", returncode=0)
+                Path(command[-1]).write_bytes(b"prepared media")
+
+            with patch("bf_highlight.vegas_prepare.probe_media", return_value={"streams": []}), patch("bf_highlight.vegas_prepare.subprocess.run", side_effect=render) as run:
+                prepare_vegas_media(root / "ffmpeg.exe", manifest, root / "output")
+            command = run.call_args.args[0]
+            self.assertEqual("h264_mf", command[command.index("-c:v") + 1])
+            self.assertEqual("12M", command[command.index("-b:v") + 1])
+            self.assertNotIn("-profile:v", command)
+
+    def test_prefers_existing_libx264_configuration_when_available(self):
+        encoder, options = _select_h264_encoder({"h264_mf", "libx264"})
+        self.assertEqual("libx264", encoder)
+        self.assertEqual(["-preset", "veryfast", "-crf", "18", "-profile:v", "high"], options)
+
+    def test_fails_clearly_when_no_supported_h264_encoder_is_available(self):
+        with self.assertRaisesRegex(RuntimeError, "libx264 or h264_mf"):
+            _select_h264_encoder({"mpeg4"})
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -13,13 +14,40 @@ def _clip_name(index: int) -> str:
     return f"clip_{index:04d}.mp4"
 
 
+def _select_h264_encoder(available: set[str]) -> tuple[str, list[str]]:
+    if "libx264" in available:
+        return "libx264", ["-preset", "veryfast", "-crf", "18", "-profile:v", "high"]
+    if "h264_mf" in available:
+        return "h264_mf", ["-b:v", "12M"]
+    raise RuntimeError("VEGAS clip preparation requires an H.264 encoder (libx264 or h264_mf).")
+
+
+def _available_video_encoders(ffmpeg: Path) -> set[str]:
+    result = subprocess.run(
+        [str(ffmpeg), "-hide_banner", "-encoders"],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    encoders = set()
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and re.fullmatch(r"[VASD.]{6}", fields[0]):
+            encoders.add(fields[1])
+    return encoders
+
+
 def prepare_vegas_media(ffmpeg: Path, json_path: Path, output_dir: Path) -> Path:
     payload: dict[str, Any] = json.loads(json_path.read_text(encoding="utf-8"))
     output_dir = output_dir.resolve() / uuid4().hex
     output_dir.mkdir(parents=True, exist_ok=False)
     prepared = {"project": payload.get("project") or {}, "clips": []}
     timeline = 0.0
-    for index, clip in enumerate(payload.get("clips") or [], 1):
+    clips = payload.get("clips") or []
+    encoder, encoder_options = _select_h264_encoder(_available_video_encoders(ffmpeg)) if clips else ("", [])
+    for index, clip in enumerate(clips, 1):
         source = Path(str(clip["source"]))
         source_in = float(clip["source_in"])
         duration = max(0.0, float(clip["source_out"]) - source_in)
@@ -27,15 +55,12 @@ def prepare_vegas_media(ffmpeg: Path, json_path: Path, output_dir: Path) -> Path
         if duration <= 0:
             continue
         info = probe_media(ffmpeg.with_name("ffprobe" + ffmpeg.suffix), source)
-        video = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), {})
-        decoder = ["-hwaccel", "cuda", "-c:v", "av1_cuvid"] if video.get("codec_name") == "av1" else []
         command = [
             str(ffmpeg),
             "-y",
             "-hide_banner",
             "-loglevel",
             "error",
-            *decoder,
             "-ss",
             f"{source_in:.6f}",
             "-i",
@@ -47,15 +72,10 @@ def prepare_vegas_media(ffmpeg: Path, json_path: Path, output_dir: Path) -> Path
             "-map",
             "0:a:0?",
             "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "18",
+            encoder,
+            *encoder_options,
             "-pix_fmt",
             "yuv420p",
-            "-profile:v",
-            "high",
             "-movflags",
             "+faststart",
             "-c:a",
