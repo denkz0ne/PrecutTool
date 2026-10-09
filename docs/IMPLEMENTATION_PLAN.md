@@ -1,10 +1,10 @@
 # PrecutTool – Implementation Plan & Acceptance Gates
 
-**Target:** Incremental modernization of the existing locally running application into PrecutTool. Source code has **not yet been imported** into this new repository. An implementing agent must do that non-destructively after an audit.
+**Target:** Incremental modernization of the existing locally running application into PrecutTool. The source audit, recoverable baseline import, and local-data preservation checks are complete; continue from `docs/PROGRESS.md` and the open gates below. Do not repeat migration or modify the original installation as part of further work.
 
 **Rules:** Commit in small testable increments; preserve baseline export and projects; no silent changes to existing project data. Work on feature branches/PRs where practical. A green build alone is not proof of feature completion.
 
-## Phase 0 — Inventory, baseline, backups, source migration (BLOCKER)
+## Phase 0 — Inventory, baseline, backups, source migration (COMPLETE)
 
 - Locate actual local application source directory, runtime/backend, frontend, scripts, configs, database and VEGAS export flow.
 - Do not assume source lives in this repository yet. Verify which existing local folder/app is authoritative. **Ask for location only if it genuinely cannot be discovered.**
@@ -16,7 +16,7 @@
 - Migrate code to `denkz0ne/PrecutTool`, preserve credits/license/commit history if legally/practically possible, set clean `.gitignore` for media/cache/DB/secrets/logs/releases, and document README run/build instructions.
 - Baseline tests and smoke checks recorded; *do not start redesign until this milestone is complete*.
 
-**Gate P0:** Original app works; baseline VEGAS export works; existing projects still open; safe repo with actual source exists; reproducible dev startup documented.
+**Gate P0 (verified):** The original app remains untouched; migrated source runs from the repo using a separate SQLite backup; app/media endpoints and a rendered frame were verified; local VEGAS Pro 21 baseline export was recorded; source hashes, baseline compatibility, backup and rollback evidence are in `docs/BASELINE_AUDIT.md` and `docs/PROGRESS.md`.
 
 ## Phase 1 — Data model, taxonomy & detector unit tests
 
