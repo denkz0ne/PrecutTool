@@ -69,4 +69,4 @@ if grep -Eiq 'DLL Name: (lib[a-z0-9_-]+|pthread|SDL|zlib)[^[:space:]]*\.dll' "${
   echo 'FFmpeg unexpectedly depends on a non-Windows runtime DLL.' >&2
   exit 1
 fi
-(cd "${package_dir}" && sha256sum "FFmpeg-source-${commit}.tar.gz" ffmpeg.exe ffprobe.exe LICENSE.txt BUILD-CONFIG.txt > SHA256SUMS.txt)
+(cd "${package_dir}" && sha256sum "FFmpeg-source-${commit}.tar.gz" ffmpeg.exe ffprobe.exe LICENSE.txt BUILD-CONFIG.txt build_ffmpeg_mingw.sh ffmpeg-imports.txt ffprobe-imports.txt > SHA256SUMS.txt)

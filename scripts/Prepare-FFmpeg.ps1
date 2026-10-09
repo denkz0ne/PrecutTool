@@ -1,15 +1,8 @@
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$version = 'autobuild-2026-10-06-13-06'
-$archiveName = 'ffmpeg-n9.0.2-22-g46d8f462ee-win64-lgpl-9.0.zip'
-$sha256 = 'a697c415abec5f10f1a62cd276ae2123350973a3454d58a3041c4176606fb173'
-$releaseUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/$version/$archiveName"
-$buildRoot = Join-Path $repoRoot 'build\ffmpeg-vendor'
-$archivePath = Join-Path $buildRoot $archiveName
-$extractRoot = Join-Path $buildRoot 'unpacked'
+$minimalSource = $env:PRECUTTOOL_MINIMAL_FFMPEG_DIR
 $destination = Join-Path $repoRoot 'dist\ffmpeg'
-New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null
 
 function Get-Sha256([string]$Path) {
     $stream = [IO.File]::OpenRead($Path)
@@ -17,6 +10,58 @@ function Get-Sha256([string]$Path) {
     try { return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose(); $stream.Dispose() }
 }
+
+if ($minimalSource) {
+    $resolvedSource = (Resolve-Path -LiteralPath $minimalSource).Path
+    $requiredFiles = @('ffmpeg.exe', 'ffprobe.exe', 'LICENSE.txt', 'BUILD-CONFIG.txt', 'SHA256SUMS.txt')
+    foreach ($name in $requiredFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $resolvedSource $name) -PathType Leaf)) {
+            throw "Minimal FFmpeg source offer is missing $name."
+        }
+    }
+    foreach ($line in Get-Content -LiteralPath (Join-Path $resolvedSource 'SHA256SUMS.txt')) {
+        if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+            $expected = $Matches[1].ToLowerInvariant()
+            $name = $Matches[2].Trim()
+            $file = Join-Path $resolvedSource $name
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Sha256 $file) -ne $expected) {
+                throw "Minimal FFmpeg source-offer checksum failed: $name"
+            }
+        } else {
+            throw 'Minimal FFmpeg checksum manifest contains an invalid line.'
+        }
+    }
+    $resolvedDistRoot = Join-Path $repoRoot 'dist'
+    New-Item -ItemType Directory -Path $resolvedDistRoot -Force | Out-Null
+    $resolvedDistRoot = (Resolve-Path -LiteralPath $resolvedDistRoot).Path
+    if (Test-Path -LiteralPath $destination) {
+        $resolvedDestination = (Resolve-Path -LiteralPath $destination).Path
+        if (-not $resolvedDestination.StartsWith($resolvedDistRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Refusing to replace FFmpeg package directory outside dist: $resolvedDestination"
+        }
+        Remove-Item -LiteralPath $resolvedDestination -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $destination -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $resolvedSource 'ffmpeg.exe') -Destination $destination
+    Copy-Item -LiteralPath (Join-Path $resolvedSource 'ffprobe.exe') -Destination $destination
+    Copy-Item -LiteralPath (Join-Path $resolvedSource 'LICENSE.txt') -Destination $destination
+    Copy-Item -LiteralPath (Join-Path $resolvedSource 'BUILD-CONFIG.txt') -Destination $destination
+    $toolVersion = (& (Join-Path $destination 'ffmpeg.exe') -version | Select-Object -First 1)
+    if ($LASTEXITCODE -ne 0 -or $toolVersion -notmatch 'n9\.0\.2-22-g46d8f462ee') {
+        throw "Minimal FFmpeg version verification failed: $toolVersion"
+    }
+    Write-Output "Prepared checksum-verified minimal FFmpeg $toolVersion in dist\ffmpeg."
+    exit 0
+}
+
+$version = 'autobuild-2026-10-06-13-06'
+$archiveName = 'ffmpeg-n9.0.2-22-g46d8f462ee-win64-lgpl-9.0.zip'
+$sha256 = 'a697c415abec5f10f1a62cd276ae2123350973a3454d58a3041c4176606fb173'
+$releaseUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/$version/$archiveName"
+$buildRoot = Join-Path $repoRoot 'build\ffmpeg-vendor'
+$archivePath = Join-Path $buildRoot $archiveName
+$extractRoot = Join-Path $buildRoot 'unpacked'
+New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null
 
 if (Test-Path -LiteralPath $archivePath) {
     $actualHash = Get-Sha256 $archivePath

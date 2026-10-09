@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/build-minimal-ffmpeg.yml
       - scripts/build_ffmpeg_mingw.sh
+      - scripts/Prepare-FFmpeg.ps1
 
 permissions:
   contents: read
