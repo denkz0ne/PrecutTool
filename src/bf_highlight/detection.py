@@ -8,6 +8,7 @@ import unicodedata
 
 import cv2
 import numpy as np
+from rapidfuzz.distance import Levenshtein
 
 
 _score_reader: Any = None
@@ -81,8 +82,15 @@ def classify_score_events(value: str) -> list[dict[str, Any]]:
     text = normalize_score_text(value)
     if not text:
         return []
-    bot_kills = len(re.findall(r"\bBOT\s+KILL\b", text))
-    kill_count = len(re.findall(r"\bKILL(?:S)?\b", text))
+    fuzzy_bot_kills = len(re.findall(r"(?<![A-Z])BOT\s+(?:FILL|HILL)(?:S|CS|TS)?\b", text))
+    fuzzy_kills = len(re.findall(r"(?<![A-Z])(?:FILL|HILL)(?:S|CS|TS)?\b", text))
+    has_kill_context = (
+        re.search(r"HE(?:AD|[A-Z]D)\s*SHOT(?:S)?\b|\bHS\b", text)
+        or re.search(r"\bLONG\s+DISTANCE\s+SHOT\b", text)
+    )
+    contextual_fuzzy_kills = max(0, fuzzy_kills - fuzzy_bot_kills) if has_kill_context else 0
+    bot_kills = len(re.findall(r"(?<![A-Z])BOT\s+KILL(?:S|CS|TS)?\b", text)) + fuzzy_bot_kills
+    kill_count = len(re.findall(r"(?<![A-Z])KILL(?:S|CS|TS)?\b", text)) + fuzzy_bot_kills + contextual_fuzzy_kills
     real_kill = kill_count > bot_kills
     legacy = classify_score_event(value)
     result: list[dict[str, Any]] = []
@@ -98,12 +106,22 @@ def classify_score_events(value: str) -> list[dict[str, Any]]:
         result.append({"event_type": "first_blood", "tags": ["first blood"], "text": text})
     if result:
         return result
+    words = [word for word in re.findall(r"[A-Z]+", text) if word != "SCORE"]
+    match_karma = any(
+        8 <= len(candidate := words[index] + words[index + 1]) <= 12
+        and Levenshtein.distance(candidate, "MATCHKARMA") <= 2
+        for index in range(max(0, len(words) - 1))
+    )
+    if fuzzy_bot_kills or match_karma:
+        return []
     # Retain legacy non-highlight score observations for compatibility, except assist-only/bot-only.
     if legacy and legacy["event_type"] != "bot_kill":
         retained_tags = [tag for tag in legacy["tags"] if tag not in {"assist", "bot"}]
         if retained_tags and retained_tags != ["score"]:
             return [{**legacy, "tags": retained_tags}]
     if legacy and (legacy["event_type"] == "bot_kill" or "assist" in legacy["tags"]):
+        return []
+    if not re.search(r"[A-Z0-9]", text):
         return []
     if legacy:
         return [{"event_type": "unknown", "tags": ["unknown"], "text": text}]

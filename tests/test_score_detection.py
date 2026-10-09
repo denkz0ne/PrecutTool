@@ -48,9 +48,37 @@ class ScoreDetectionTests(unittest.TestCase):
         events = classify_score_events("+50 NO-SCOPE KILL")
         self.assertEqual(["kill", "no_scope"], [item["event_type"] for item in events])
 
-    def test_unknown_score_text_is_diagnostic_only(self):
+    def test_unknown_match_karma_is_ignored(self):
         events = classify_score_events("+3 MATCH KARMA")
-        self.assertEqual(["unknown"], [item["event_type"] for item in events])
+        self.assertEqual([], events)
+
+    def test_non_event_match_karma_and_unreadable_plus_are_ignored(self):
+        self.assertEqual([], classify_score_events("+3 MATCH KARMA"))
+        self.assertEqual([], classify_score_events("+"))
+
+    def test_ocr_confused_bot_kill_is_ignored(self):
+        self.assertEqual([], classify_score_events("+1 BOT FILL S +1 SCORE"))
+        self.assertEqual([], classify_score_events("+I BOT HILLCS +I SCORE"))
+        self.assertEqual([], classify_score_events("+l BOT HILLTS +1 SCORE"))
+        self.assertEqual([], classify_score_events("+l BOT FILLTS +1 SCORE"))
+        self.assertEqual([], classify_score_events("+i BOT KILLCS +1 SCORE"))
+
+    def test_real_kill_survives_with_ocr_confused_bot_kill(self):
+        events = classify_score_events("+1 BOT FILL S +1 SCORE +1 KILL")
+        self.assertEqual(["kill"], [item["event_type"] for item in events])
+        self.assertEqual(["kill"], [item["event_type"] for item in classify_score_events("+1 BOT FILLTS +1 SCORE +1 KILL")])
+
+    def test_kill_without_ocr_space_after_score_is_still_detected(self):
+        events = classify_score_events("+1 Head-shot(s) +1Kill（=) Long Distance Shot! 41m +1 Score")
+        self.assertEqual(["kill", "headshot"], [item["event_type"] for item in events])
+
+    def test_ocr_confused_match_karma_is_ignored_but_real_kill_is_kept(self):
+        self.assertEqual([], classify_score_events("+3 MATOH HARMA"))
+        self.assertEqual(["kill"], [item["event_type"] for item in classify_score_events("+3 MATOH HARMA +1 KILL")])
+
+    def test_ocr_confused_kill_is_recognized_with_headshot_and_long_distance_context(self):
+        events = classify_score_events("+1 Head-shot(s) +1 Hill(s) Long Distance Shot! 41m +1 Score")
+        self.assertEqual(["kill", "headshot"], [item["event_type"] for item in events])
 
     def test_dedupe_does_not_suppress_distinct_adjacent_kills(self):
         events = [
