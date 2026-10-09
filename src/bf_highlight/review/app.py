@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import io
 import logging
 import os
 import platform
@@ -12,18 +13,19 @@ import sqlite3
 import tempfile
 import threading
 import time
-from typing import Any
+import zipfile
+from typing import Any, Callable
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from ..config import ROOT, project_path
 from .. import __version__
 from ..backups import create_database_backup
-from ..db import add_activity_log, add_highlight, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_vegas_export_target, set_video_review_status, upsert_video
+from ..db import add_activity_log, add_highlight, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_vegas_export_target, set_video_review_status, upsert_video, validate_project_settings
 from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
 from ..export import export_master, export_vegas
@@ -69,6 +71,7 @@ class ProjectUpdate(BaseModel):
     file_filters: str = ".mp4, .mkv, .mov, .m4v"
     vegas_project_path: str = ""
     render_dirs: str = ""
+    settings: dict[str, Any] | None = None
 
 
 class ProjectScanRequest(BaseModel):
@@ -82,6 +85,7 @@ class SettingsUpdate(BaseModel):
 class VegasExportRequest(BaseModel):
     highlight_ids: list[int]
     preflight_token: str | None = None
+    settings: dict[str, Any] | None = None
 
 
 class ActivityLogCreate(BaseModel):
@@ -236,7 +240,7 @@ def scan_project_media(conn, config: dict, project_id: int, input_folders: list[
     return result
 
 
-def enqueue_detection_job(video_id: int, jobs: queue.Queue[int], states: dict[int, str], lock: threading.Lock, mode: str = "detect", modes: dict[int, str] | None = None) -> dict[str, int | bool]:
+def enqueue_detection_job(video_id: int, jobs: queue.Queue[int], states: dict[int, str], lock: threading.Lock, mode: str = "detect", modes: dict[int, str] | None = None, on_enqueue: Callable[[], None] | None = None) -> dict[str, int | bool]:
     """Queue one video once; repeated manual scans cannot duplicate active work."""
     with lock:
         state = states.get(video_id)
@@ -244,6 +248,8 @@ def enqueue_detection_job(video_id: int, jobs: queue.Queue[int], states: dict[in
             waiting = list(jobs.queue)
             return {"queued": False, "position": waiting.index(video_id) + 1 if state == "queued" and video_id in waiting else 0}
         position = jobs.qsize() + 1
+        if on_enqueue is not None:
+            on_enqueue()
         states[video_id] = "queued"
         if modes is not None:
             modes[video_id] = mode
@@ -323,6 +329,7 @@ def create_app(config: dict) -> FastAPI:
 
     detection_jobs: queue.Queue[int] = queue.Queue()
     detection_states: dict[int, str] = {}
+    detection_errors: dict[int, str] = {}
     detection_cancellations: set[int] = set()
     detection_processes: dict[int, subprocess.Popen] = {}
     detection_modes: dict[int, str] = {}
@@ -338,6 +345,10 @@ def create_app(config: dict) -> FastAPI:
             detection_jobs.put(video_id)
             detection_states[video_id] = "queued"
             detection_modes[video_id] = str(job["mode"])
+        for job in startup_db.execute("SELECT video_id, error FROM detection_jobs WHERE state='failed'"):
+            video_id = int(job["video_id"])
+            detection_states[video_id] = "failed"
+            detection_errors[video_id] = str(job["error"] or "")
     finally:
         startup_db.close()
     detection_log_path = Path(config["_root"]) / "logs" / "detection.log"
@@ -373,6 +384,7 @@ def create_app(config: dict) -> FastAPI:
                 str(video_id): {
                     "state": state,
                     "position": waiting.index(video_id) + 1 if state == "queued" and video_id in waiting else 0,
+                    "error": detection_errors.get(video_id, ""),
                 }
                 for video_id, state in detection_states.items()
             }
@@ -395,6 +407,7 @@ def create_app(config: dict) -> FastAPI:
                     detection_paused_video = video_id
                 else:
                     detection_states[video_id] = "detecting"
+                    detection_errors.pop(video_id, None)
                     mode = detection_modes.pop(video_id, "detect")
             if paused_item:
                 while True:
@@ -404,6 +417,7 @@ def create_app(config: dict) -> FastAPI:
                             continue
                         detection_paused_video = None
                         detection_states[video_id] = "detecting"
+                        detection_errors.pop(video_id, None)
                         mode = detection_modes.pop(video_id, "detect")
                         break
             with detection_state_lock:
@@ -433,6 +447,7 @@ def create_app(config: dict) -> FastAPI:
                 )
                 with detection_state_lock:
                     detection_states[video_id] = "proposal_ready" if result.get("proposal_only") else "complete"
+                    detection_errors.pop(video_id, None)
                 set_detection_job(db, video_id, detection_states[video_id], mode)
                 suffix = " proposal" if result.get("proposal_only") else " draft clips"
                 log_detection(f"Detection complete: {name} | {result['events']} events, {result['clips']}{suffix}")
@@ -447,6 +462,7 @@ def create_app(config: dict) -> FastAPI:
             except Exception as exc:
                 with detection_state_lock:
                     detection_states[video_id] = "failed"
+                    detection_errors[video_id] = str(exc)[:2000]
                 set_detection_job(db, video_id, "failed", mode, str(exc))
                 log_detection(f"Detection failed: {name} | {exc}")
                 detection_logger.exception("scan failed video_id=%s name=%s", video_id, name)
@@ -465,39 +481,43 @@ def create_app(config: dict) -> FastAPI:
     @app.get("/api/projects")
     def projects():
         db = conn()
-        rows = db.execute(
-            """
-            SELECT p.*,
-                   COUNT(DISTINCT v.id) AS video_count,
-                   COUNT(h.id) AS clip_count,
-                   COALESCE(SUM(CASE WHEN h.status = 'selected' THEN h.end - h.start ELSE 0 END), 0) AS selected_seconds,
-                   SUM(CASE WHEN v.review_status = 'done' THEN 1 ELSE 0 END) AS done_videos
-            FROM projects p
-            LEFT JOIN videos v ON v.project_id = p.id
-            LEFT JOIN highlights h ON h.video_id = v.id
-            WHERE p.archived = 0
-            GROUP BY p.id
-            ORDER BY p.name
-            """
-        ).fetchall()
-        return [
-            {
-                "id": row["id"],
-                "name": row["name"],
-                "input_dir": row["input_dir"],
-                "work_dir": row["work_dir"],
-                "export_dir": row["export_dir"],
-                "vegas_json": row["vegas_json"],
-                "file_filters": row["file_filters"],
-                "vegas_project_path": row["vegas_project_path"],
-                "render_dirs": row["render_dirs"],
-                "video_count": row["video_count"],
-                "clip_count": row["clip_count"],
-                "selected_seconds": row["selected_seconds"],
-                "done_videos": row["done_videos"] or 0,
-            }
-            for row in rows
-        ]
+        try:
+            rows = db.execute(
+                """
+                SELECT p.*,
+                       COUNT(DISTINCT v.id) AS video_count,
+                       COUNT(h.id) AS clip_count,
+                       COALESCE(SUM(CASE WHEN h.status = 'selected' THEN h.end - h.start ELSE 0 END), 0) AS selected_seconds,
+                       SUM(CASE WHEN v.review_status = 'done' THEN 1 ELSE 0 END) AS done_videos
+                FROM projects p
+                LEFT JOIN videos v ON v.project_id = p.id
+                LEFT JOIN highlights h ON h.video_id = v.id
+                WHERE p.archived = 0
+                GROUP BY p.id
+                ORDER BY p.name
+                """
+            ).fetchall()
+            return [
+                {
+                    "id": row["id"],
+                    "name": row["name"],
+                    "input_dir": row["input_dir"],
+                    "work_dir": row["work_dir"],
+                    "export_dir": row["export_dir"],
+                    "vegas_json": row["vegas_json"],
+                    "file_filters": row["file_filters"],
+                    "vegas_project_path": row["vegas_project_path"],
+                    "render_dirs": row["render_dirs"],
+                    "settings": json.loads(row["settings_json"] or "{}"),
+                    "video_count": row["video_count"],
+                    "clip_count": row["clip_count"],
+                    "selected_seconds": row["selected_seconds"],
+                    "done_videos": row["done_videos"] or 0,
+                }
+                for row in rows
+            ]
+        finally:
+            db.close()
 
     @app.get("/api/activity")
     def activity():
@@ -548,6 +568,20 @@ def create_app(config: dict) -> FastAPI:
             db.close()
         return settings
 
+    @app.post("/api/projects/{project_id}/activate")
+    def activate_project(project_id: int):
+        db = conn()
+        try:
+            project = db.execute("SELECT id FROM projects WHERE id = ? AND archived = 0", (project_id,)).fetchone()
+            if not project:
+                raise HTTPException(status_code=404, detail="Project not found")
+            settings = save_app_settings(db, {"last_active_project_id": project_id})
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            db.close()
+        return {"ok": True, "last_active_project_id": settings["last_active_project_id"]}
+
     @app.get("/api/diagnostics")
     def diagnostics():
         db = conn()
@@ -569,6 +603,38 @@ def create_app(config: dict) -> FastAPI:
             "database_integrity": integrity,
             "queue": detection_snapshot(),
         }
+
+    @app.post("/api/system/diagnostics-bundle")
+    def download_diagnostics_bundle():
+        snapshot = diagnostics()
+        queue_summary: dict[str, int] = {}
+        for job in snapshot.pop("queue").values():
+            state = str(job["state"])
+            queue_summary[state] = queue_summary.get(state, 0) + 1
+        report = {
+            "product": snapshot["product"],
+            "version": snapshot["version"],
+            "python": snapshot["python"],
+            "platform": snapshot["platform"],
+            "ffmpeg_available": snapshot["ffmpeg_available"],
+            "ffprobe_available": snapshot["ffprobe_available"],
+            "vegas_available": snapshot["vegas_available"],
+            "database_integrity": snapshot["database_integrity"],
+            "queue_counts": queue_summary,
+        }
+        bundle = io.BytesIO()
+        with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("diagnostics.json", json.dumps(report, indent=2, sort_keys=True) + "\n")
+            archive.writestr(
+                "README.txt",
+                "This redacted PrecutTool diagnostics bundle contains application and runtime health only.\n"
+                "It excludes project names, media paths, video IDs, raw logs, and detection error text.\n",
+            )
+        return Response(
+            content=bundle.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="PrecutTool-diagnostics.zip"'},
+        )
 
     @app.post("/api/system/database-backup")
     def download_database_backup():
@@ -621,14 +687,18 @@ def create_app(config: dict) -> FastAPI:
     @app.post("/api/projects/{project_id}")
     def update_project(project_id: int, update: ProjectUpdate):
         db = conn()
-        name = update.name.strip()
-        if not name:
-            raise HTTPException(status_code=400, detail="Project name is required.")
         try:
+            name = update.name.strip()
+            if not name:
+                raise HTTPException(status_code=400, detail="Project name is required.")
+            try:
+                settings_json = json.dumps(validate_project_settings(update.settings)) if update.settings is not None else None
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
             cursor = db.execute(
                 """
                 UPDATE projects
-                SET name = ?, input_dir = ?, work_dir = ?, export_dir = ?, vegas_json = ?, file_filters = ?, vegas_project_path = ?, render_dirs = ?
+                SET name = ?, input_dir = ?, work_dir = ?, export_dir = ?, vegas_json = ?, file_filters = ?, vegas_project_path = ?, render_dirs = ?, settings_json = COALESCE(?, settings_json)
                 WHERE id = ?
                 """,
                 (
@@ -640,12 +710,15 @@ def create_app(config: dict) -> FastAPI:
                     update.file_filters.strip() or ".mp4, .mkv, .mov, .m4v",
                     update.vegas_project_path.strip(),
                     update.render_dirs.strip(),
+                    settings_json,
                     project_id,
                 ),
             )
             db.commit()
         except sqlite3.IntegrityError as exc:
             raise HTTPException(status_code=400, detail="Project name already exists.") from exc
+        finally:
+            db.close()
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Project not found")
         return JSONResponse({"ok": True})
@@ -689,9 +762,11 @@ def create_app(config: dict) -> FastAPI:
         queued = 0
         if settings["auto_detect_on_scan"]:
             for video_id in new_video_ids:
-                queued_job = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes)
-                if queued_job["queued"]:
+                def persist_scan_job(video_id=video_id):
                     set_detection_job(db, video_id, "queued", "detect")
+                    detection_errors.pop(video_id, None)
+                queued_job = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes, on_enqueue=persist_scan_job)
+                if queued_job["queued"]:
                     queued += 1
         export_master(db, project_path(config, config["paths"]["export_json"]))
         return JSONResponse({"ok": True, **result, "detection_queued": queued})
@@ -720,8 +795,15 @@ def create_app(config: dict) -> FastAPI:
     def refresh_project_final_renders(project_id: int):
         db = conn()
         try:
-            settings = get_app_settings(db)
-            render_config = {**config, "final_renders": {"stability_seconds": settings["final_render_stability_seconds"], "max_depth": settings["final_render_max_depth"]}}
+            global_settings = get_app_settings(db)
+            project = db.execute("SELECT settings_json FROM projects WHERE id=?", (project_id,)).fetchone()
+            if not project:
+                raise ValueError("Project not found")
+            overrides = json.loads(project["settings_json"] or "{}")
+            render_config = {**config, "final_renders": {
+                "stability_seconds": overrides.get("final_render_stability_seconds", global_settings["final_render_stability_seconds"]),
+                "max_depth": overrides.get("final_render_max_depth", global_settings["final_render_max_depth"]),
+            }}
             result = scan_final_renders(db, render_config, project_id)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -786,9 +868,21 @@ def create_app(config: dict) -> FastAPI:
             raise HTTPException(status_code=400, detail="Select at least one clip to export.")
         db = conn()
         try:
-            project = db.execute("SELECT name, export_dir FROM projects WHERE id=?", (project_id,)).fetchone()
+            project = db.execute("SELECT name, export_dir, settings_json FROM projects WHERE id=?", (project_id,)).fetchone()
             if not project:
                 raise HTTPException(status_code=404, detail="Project not found.")
+            try:
+                requested_settings = validate_project_settings(request.settings or {})
+                if set(requested_settings) - {"vegas_width", "vegas_height", "vegas_fps"}:
+                    raise ValueError("Batch overrides support VEGAS width, height, and frame rate only.")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            global_settings = get_app_settings(db)
+            project_settings = json.loads(project["settings_json"] or "{}")
+            effective_settings = {
+                key: requested_settings.get(key, project_settings.get(key, global_settings[key]))
+                for key in ("vegas_width", "vegas_height", "vegas_fps")
+            }
             placeholders = ", ".join("?" for _ in highlight_ids)
             rows = db.execute(
                 f"""SELECT h.id, h.start, h.end, h.category, v.path
@@ -817,7 +911,7 @@ def create_app(config: dict) -> FastAPI:
             directory = Path(tempfile.mkdtemp(prefix="precuttool-export-preflight-"))
             manifest_path = directory / "vegas.json"
             try:
-                count = export_vegas(db, manifest_path, project_id=project_id, highlight_ids=highlight_ids)
+                count = export_vegas(db, manifest_path, project_id=project_id, highlight_ids=highlight_ids, project_settings=effective_settings)
                 if count != len(highlight_ids):
                     raise RuntimeError("The selected clips changed during preflight. Refresh the clip list and try again.")
                 prepared_path = prepare_vegas_media(Path(config["paths"]["ffmpeg"]), manifest_path, directory / "media")
@@ -828,7 +922,7 @@ def create_app(config: dict) -> FastAPI:
                     isolated = Path(tempfile.mkdtemp(prefix="precuttool-export-clip-check-"))
                     try:
                         isolated_manifest = isolated / "vegas.json"
-                        if export_vegas(db, isolated_manifest, project_id=project_id, highlight_ids=[clip_id]) != 1:
+                        if export_vegas(db, isolated_manifest, project_id=project_id, highlight_ids=[clip_id], project_settings=effective_settings) != 1:
                             continue
                         prepare_vegas_media(Path(config["paths"]["ffmpeg"]), isolated_manifest, isolated / "media")
                     except Exception as clip_exc:
@@ -843,8 +937,8 @@ def create_app(config: dict) -> FastAPI:
                 expired = [key for key, stage in staged_exports.items() if stage["expires_at"] <= time.time()]
                 for key in expired:
                     shutil.rmtree(staged_exports.pop(key)["directory"], ignore_errors=True)
-                staged_exports[token] = {"project_id": project_id, "clip_ids": highlight_ids, "directory": str(directory), "manifest_path": str(manifest_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "expires_at": time.time() + 1800}
-            return JSONResponse({"ok": True, "clip_ids": highlight_ids, "valid_ids": highlight_ids, "veg_path": str(veg_path), "preflight_token": token, "prepared_clips": count})
+                staged_exports[token] = {"project_id": project_id, "clip_ids": highlight_ids, "directory": str(directory), "manifest_path": str(manifest_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "requested_settings": requested_settings, "effective_settings": effective_settings, "expires_at": time.time() + 1800}
+            return JSONResponse({"ok": True, "clip_ids": highlight_ids, "valid_ids": highlight_ids, "veg_path": str(veg_path), "preflight_token": token, "prepared_clips": count, "settings": effective_settings})
         finally:
             db.close()
 
@@ -880,6 +974,12 @@ def create_app(config: dict) -> FastAPI:
         if staged["project_id"] != project_id or staged["clip_ids"] != highlight_ids:
             db.close()
             raise HTTPException(status_code=400, detail="The selected clips changed after preflight. Run it again.")
+        try:
+            requested_settings = validate_project_settings(request.settings or {})
+            if requested_settings != staged.get("requested_settings", {}):
+                raise HTTPException(status_code=400, detail="VEGAS batch settings changed after preflight. Run it again.")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         with staged_export_lock:
             if staged.get("consuming"):
                 db.close()
@@ -901,7 +1001,7 @@ def create_app(config: dict) -> FastAPI:
             raise HTTPException(status_code=400, detail="One or more selected clips are not in this project.")
         project = db.execute("SELECT name, export_dir, vegas_json FROM projects WHERE id = ?", (project_id,)).fetchone()
         output_path = project_path(config, project["vegas_json"] if project and project["vegas_json"] else config["paths"]["vegas_json"])
-        count = export_vegas(db, output_path, project_id=project_id, highlight_ids=highlight_ids)
+        count = export_vegas(db, output_path, project_id=project_id, highlight_ids=highlight_ids, project_settings=staged.get("effective_settings"))
         current_manifest = json.loads(output_path.read_text(encoding="utf-8"))
         staged_manifest = json.loads(Path(staged["manifest_path"]).read_text(encoding="utf-8"))
         if current_manifest != staged_manifest:
@@ -1172,14 +1272,16 @@ def create_app(config: dict) -> FastAPI:
         finally:
             db.close()
         mode = "proposal" if detected else "detect"
-        result = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, mode=mode, modes=detection_modes)
-        if not result["queued"]:
-            return JSONResponse({"ok": True, "already_queued": True, "state": detection_states.get(video_id), "position": result["position"]})
         job_db = conn()
         try:
-            set_detection_job(job_db, video_id, "queued", mode)
+            def persist_manual_job():
+                set_detection_job(job_db, video_id, "queued", mode)
+                detection_errors.pop(video_id, None)
+            result = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, mode=mode, modes=detection_modes, on_enqueue=persist_manual_job)
         finally:
             job_db.close()
+        if not result["queued"]:
+            return JSONResponse({"ok": True, "already_queued": True, "state": detection_states.get(video_id), "position": result["position"]})
         log_detection(f"Detection queued ({result['position']}): {Path(row['path']).name}")
         detection_logger.info("queue add video_id=%s name=%s position=%s", video_id, Path(row["path"]).name, result["position"])
         return JSONResponse({"ok": True, "state": "queued", "mode": mode, "position": result["position"]})

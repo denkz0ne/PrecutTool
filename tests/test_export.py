@@ -6,6 +6,28 @@ from bf_highlight.export import export_vegas
 
 
 class ExportTests(unittest.TestCase):
+    def test_vegas_export_applies_validated_canvas_settings(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = connect(root / "test.sqlite")
+            try:
+                video_id = upsert_video(db, {
+                    "path": str(root / "source.mp4"), "sha256": "canvas-settings", "size_bytes": 123,
+                    "duration": 30.0, "fps": 60.0, "width": 1920, "height": 1080,
+                    "video_codec": "h264", "audio_codec": "aac", "audio_channels": 2,
+                })
+                from bf_highlight.db import add_highlight
+                clip_id = add_highlight(db, video_id, 1.0, 5.0, status="candidate")
+                output = root / "vegas.json"
+                self.assertEqual(1, export_vegas(db, output, project_id=1, highlight_ids=[clip_id], project_settings={"vegas_width":720,"vegas_height":1280,"vegas_fps":30.0}))
+                project = json.loads(output.read_text(encoding="utf-8"))["project"]
+                self.assertEqual({"width":720,"height":1280,"fps":30.0,"layout":"vertical_blur_square"}, project)
+            finally:
+                db.close()
+
     def test_vegas_export_maps_every_event_to_an_individual_timeline_marker(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path

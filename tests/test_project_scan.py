@@ -97,6 +97,16 @@ class ProjectScanTests(unittest.TestCase):
         self.assertEqual([11, 12], list(jobs.queue))
         self.assertEqual("proposal", modes[11])
 
+    def test_detection_job_is_persisted_before_worker_can_dequeue_it(self):
+        jobs = queue.Queue()
+        states = {}
+        lock = threading.Lock()
+        callback_observations = []
+        result = enqueue_detection_job(23, jobs, states, lock, on_enqueue=lambda: callback_observations.append(list(jobs.queue)))
+        self.assertEqual({"queued": True, "position": 1}, result)
+        self.assertEqual([[]], callback_observations)
+        self.assertEqual([23], list(jobs.queue))
+
     def test_scan_defers_a_video_that_changes_while_being_probed(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -236,23 +236,34 @@ class DetectionQueueControlTests(unittest.TestCase):
                                         break
                                     time.sleep(.025)
                                 self.assertEqual("failed", state["state"])
-                                failure_db = connect(Path(config["paths"]["database"]))
-                                try:
-                                    error = failure_db.execute("SELECT error FROM detection_jobs WHERE video_id = ?", (video_id,)).fetchone()["error"]
-                                finally:
-                                    failure_db.close()
-                                self.assertIn("synthetic detector failure", error)
-                                retry = client.post(f"/api/videos/{video_id}/detect", headers=headers)
-                                self.assertEqual("queued", retry.json()["state"])
-                                self.assertTrue(second_call.wait(timeout=2))
+                                self.assertEqual("synthetic detector failure", state["error"])
+                                error = ""
                                 for _ in range(80):
-                                    state = client.get("/api/detections", headers=headers).json().get(str(video_id), {})
-                                    if state.get("state") == "complete":
+                                    failure_db = connect(Path(config["paths"]["database"]))
+                                    try:
+                                        error = failure_db.execute("SELECT error FROM detection_jobs WHERE video_id = ?", (video_id,)).fetchone()["error"]
+                                    finally:
+                                        failure_db.close()
+                                    if "synthetic detector failure" in error:
                                         break
                                     time.sleep(.025)
-                                time.sleep(.1)
-                                self.assertEqual("complete", state["state"])
-                                self.assertEqual(2, len(calls))
+                                self.assertIn("synthetic detector failure", error)
+                                with TestClient(create_app(config)) as restarted_client:
+                                    state = restarted_client.get("/api/detections", headers=headers).json().get(str(video_id), {})
+                                    self.assertEqual("failed", state["state"])
+                                    self.assertEqual("synthetic detector failure", state["error"])
+                                    retry = restarted_client.post(f"/api/videos/{video_id}/detect", headers=headers)
+                                    self.assertEqual("queued", retry.json()["state"])
+                                    self.assertTrue(second_call.wait(timeout=2))
+                                    for _ in range(80):
+                                        state = restarted_client.get("/api/detections", headers=headers).json().get(str(video_id), {})
+                                        if state.get("state") == "complete":
+                                            break
+                                        time.sleep(.025)
+                                    time.sleep(.1)
+                                    self.assertEqual("complete", state["state"])
+                                    self.assertEqual("", state["error"])
+                                    self.assertEqual(2, len(calls))
                             finally:
                                 client.post("/api/detections/resume", headers=headers)
             finally:

@@ -50,6 +50,7 @@ def export_vegas(
     output_path: Path,
     project_id: int | None = None,
     highlight_ids: list[int] | None = None,
+    project_settings: dict[str, Any] | None = None,
 ) -> int:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     project_filter = "AND v.project_id = ?" if project_id is not None else ""
@@ -76,7 +77,13 @@ def export_vegas(
     ).fetchall()
     timeline = 0.0
     clips = []
-    project_payload = {"width": 1080, "height": 1920, "fps": 60.0, "layout": "vertical_blur_square"}
+    project_settings = project_settings or {}
+    project_payload = {
+        "width": int(project_settings.get("vegas_width", 1080)),
+        "height": int(project_settings.get("vegas_height", 1920)),
+        "fps": float(project_settings.get("vegas_fps", 60.0)),
+        "layout": "vertical_blur_square",
+    }
     for row in rows:
         duration = float(row["end"]) - float(row["start"])
         timeline_start = round(timeline, 3)

@@ -2,6 +2,9 @@ import tempfile
 import unittest
 import logging
 import os
+import json
+import zipfile
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 from fastapi.testclient import TestClient
@@ -35,9 +38,25 @@ class SettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = connect(Path(tmp) / "settings.sqlite")
             try:
-                for values in ({"auto_detect_on_scan": "false"}, {"preview_volume": 3}, {"final_render_max_depth": 1.5}, {"arbitrary_key": 1}):
+                for values in ({"auto_detect_on_scan": "false"}, {"preview_volume": 3}, {"final_render_max_depth": 1.5}, {"last_active_project_id": 0}, {"last_active_project_id": 1.5}, {"arbitrary_key": 1}):
                     with self.subTest(values=values), self.assertRaises(ValueError):
                         save_app_settings(db, values)
+            finally:
+                db.close()
+
+    def test_last_active_project_setting_survives_database_reopen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.sqlite"
+            db = connect(path)
+            try:
+                self.assertEqual(1, get_app_settings(db)["last_active_project_id"])
+                saved = save_app_settings(db, {"last_active_project_id": 2})
+                self.assertEqual(2, saved["last_active_project_id"])
+            finally:
+                db.close()
+            db = connect(path)
+            try:
+                self.assertEqual(2, get_app_settings(db)["last_active_project_id"])
             finally:
                 db.close()
 
@@ -53,6 +72,52 @@ class SettingsTests(unittest.TestCase):
                         response = client.get("/api/settings", headers={"Authorization": "Bearer test-only-token"})
                         self.assertEqual(200, response.status_code)
                         self.assertIn("Content-Security-Policy", response.headers)
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
+    def test_project_activation_is_validated_and_persists_across_app_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            headers = {"Authorization": "Bearer test-only-token"}
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
+                    with TestClient(create_app(config)) as client:
+                        created = client.post("/api/projects", headers=headers)
+                        self.assertEqual(200, created.status_code)
+                        project_id = created.json()["id"]
+                        activated = client.post(f"/api/projects/{project_id}/activate", headers=headers)
+                        self.assertEqual(200, activated.status_code)
+                        self.assertEqual(project_id, client.get("/api/settings", headers=headers).json()["last_active_project_id"])
+                        self.assertEqual(404, client.post("/api/projects/99999/activate", headers=headers).status_code)
+                    with TestClient(create_app(config)) as client:
+                        self.assertEqual(project_id, client.get("/api/settings", headers=headers).json()["last_active_project_id"])
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
+    def test_diagnostics_bundle_is_redacted_and_contains_database_health(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "private-profile" / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token", "PRECUTTOOL_VERSION": "0.3.0"}):
+                    with TestClient(create_app(config)) as client:
+                        response = client.post("/api/system/diagnostics-bundle", headers={"Authorization": "Bearer test-only-token"})
+                        self.assertEqual(200, response.status_code)
+                        with zipfile.ZipFile(BytesIO(response.content)) as bundle:
+                            payload = json.loads(bundle.read("diagnostics.json"))
+                            self.assertIn("README.txt", bundle.namelist())
+                        self.assertEqual("0.3.0", payload["version"])
+                        self.assertEqual("ok", payload["database_integrity"])
+                        self.assertNotIn(str(root), response.content.decode("utf-8", errors="ignore"))
             finally:
                 for handler in list(logger.handlers):
                     if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):

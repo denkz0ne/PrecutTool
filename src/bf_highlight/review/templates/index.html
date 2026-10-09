@@ -212,6 +212,7 @@
           <button type="button" class="active" data-clip-status-filter="draft">Draft</button><button type="button" class="active" data-clip-status-filter="candidate">Candidate</button><button type="button" class="active" data-clip-status-filter="selected">Selected</button><button type="button" class="active" data-clip-status-filter="used">Used</button>
         </div>
         <div class="clip-export-topline"><span class="export-count" id="exportSelectionCount">0 marked</span><button type="button" id="clearExportSelection" disabled>Deselect</button><button type="button" id="exportMarkedClips" class="primary" disabled>Export to VEGAS</button></div>
+        <div class="batch-vegas-settings"><label>Batch width<input id="batchVegasWidth" type="number" min="320" max="7680" step="1"></label><label>Batch height<input id="batchVegasHeight" type="number" min="320" max="7680" step="1"></label><label>Batch FPS<input id="batchVegasFps" type="number" min="1" max="240" step="0.001"></label><span class="panel-subtitle">Blank fields inherit project settings, then global defaults.</span></div>
         <button type="button" id="toggleVegasHistory">VEGAS export history</button>
         <div class="vegas-export-history" id="vegasExportHistory" hidden></div>
       </div>
@@ -268,6 +269,11 @@
       <label class="field"><span>VEGAS JSON</span><input id="projectVegasJson" type="text" value="data/vegas_approved_highlights.json"></label>
       <label class="field"><span>VEGAS project (.veg)</span><div class="folder-row"><input id="projectVegasProject" type="text" placeholder="Optional linked project file"><button type="button" class="browse-folder" data-folder-target="projectVegasProject">Browse</button></div></label>
       <label class="field"><span>Render folders</span><div class="folder-row"><textarea id="projectRenderDirs" placeholder="One folder per line"></textarea><button type="button" class="browse-folder" data-folder-target="projectRenderDirs" data-folder-append="true">Browse</button></div></label>
+      <label class="field"><span>Render stability override (seconds; blank inherits global)</span><input id="projectRenderStability" type="number" min="1" max="60" step="1" placeholder="Global default"></label>
+      <label class="field"><span>Render scan depth override (blank inherits global)</span><input id="projectRenderDepth" type="number" min="0" max="6" step="1" placeholder="Global default"></label>
+      <label class="field"><span>VEGAS width override (blank inherits global)</span><input id="projectVegasWidth" type="number" min="320" max="7680" step="1" placeholder="Global default"></label>
+      <label class="field"><span>VEGAS height override (blank inherits global)</span><input id="projectVegasHeight" type="number" min="320" max="7680" step="1" placeholder="Global default"></label>
+      <label class="field"><span>VEGAS frame rate override (blank inherits global)</span><input id="projectVegasFps" type="number" min="1" max="240" step="0.001" placeholder="Global default"></label>
       <label class="field"><span>File filters</span><input id="projectFileFilters" type="text" value=".mp4, .mkv"></label>
       <div class="actions"><button id="saveProject" class="primary">Save project</button><button id="addProjectFolder">Add folder</button></div>
       <div class="statusline" id="projectStatusLine"></div>
@@ -276,7 +282,7 @@
   </aside>
 </main>
 <script>
-let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionQueue = {paused:false, queued:0, active:0}, detectionStates = {}, appSettings = {}, diagnostics = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
+let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionQueue = {paused:false, queued:0, active:0}, detectionStates = {}, appSettings = {}, diagnostics = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = null, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
 const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), settingsView = document.getElementById("settingsView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject"), showSettings = document.getElementById("showSettings");
 async function loadData() {
@@ -293,7 +299,15 @@ async function loadData() {
   appSettings = sr && sr.ok ? await sr.json() : {}; diagnostics = xr && xr.ok ? await xr.json() : {};
   player.volume = Number(appSettings.preview_volume ?? 1);
   projects = pr && pr.ok ? await pr.json() : fallbackProjects();
-  if (!projects.some(project => Number(project.id) === Number(activeProjectId)) && projects.length) activeProjectId = Number(projects[0].id);
+  if (activeProjectId == null) {
+    const savedProjectId = Number(appSettings.last_active_project_id);
+    activeProjectId = projects.some(project => Number(project.id) === savedProjectId) ? savedProjectId : (Number(projects[0]?.id) || 1);
+  } else if (!projects.some(project => Number(project.id) === Number(activeProjectId)) && projects.length) {
+    activeProjectId = Number(projects[0].id);
+  }
+  if (projects.some(project => Number(project.id) === Number(activeProjectId)) && Number(appSettings.last_active_project_id) !== Number(activeProjectId)) {
+    fetch(`/api/projects/${activeProjectId}/activate`, {method:"POST"}).catch(() => {});
+  }
   const fr = await fetch(`/api/projects/${activeProjectId}/final-renders`).catch(() => null);
   finalRenders = fr && fr.ok ? await fr.json() : [];
   const stats = await fetch(`/api/projects/${activeProjectId}/statistics`).catch(() => null);
@@ -400,8 +414,9 @@ function renderVideoList(){
     row.className = `video-row${video.source === currentSource ? " active" : ""}`;
     const doneMark = video.review_status === "done" ? `<span class="done-mark" title="Precut done">OK</span>` : "";
     const detection = detectionFor(video);
-    const detectionMark = detection ? `<span class="detection-indicator ${detection.state}" title="${escapeHtml(detectionLabel(detection))}"></span>` : "";
-    const detectionMeta = detection ? `<span class="pill">${escapeHtml(detectionLabel(detection))}</span>` : "";
+    const detectionTitle = detection?.state === "failed" && detection.error ? `${detectionLabel(detection)}: ${detection.error}` : detectionLabel(detection);
+    const detectionMark = detection ? `<span class="detection-indicator ${detection.state}" title="${escapeHtml(detectionTitle)}" aria-label="${escapeHtml(detectionTitle)}"></span>` : "";
+    const detectionMeta = detection ? `<span class="pill ${detection.state === "failed" ? "failed" : ""}" title="${escapeHtml(detectionTitle)}">${escapeHtml(detectionLabel(detection))}</span>` : "";
     const missingMeta = video.missing ? `<span class="pill failed">Source missing</span><span role="button" tabindex="0" aria-label="Relink missing source video" class="video-relink" data-relink-video="${video.id}">Relink</span>` : "";
     const cancelMark = ["queued", "detecting"].includes(detection?.state) ? `<span class="detection-cancel" title="Cancel detection" data-cancel-detection="${video.id}">X</span>` : "";
     row.innerHTML = `<span class="title-line">${doneMark}${detectionMark}<span class="row-title">${fileName(video.source)}</span>${cancelMark}</span><span class="row-meta"><span class="pill">${video.clip_count} clips</span><span class="pill ${video.review_status === "done" ? "selected" : ""}">${reviewStatusLabel(video.review_status)}</span>${detectionMeta}${missingMeta}<span>${video.video_codec}</span><span>${Math.round(video.duration)}s</span></span>`;
@@ -422,6 +437,10 @@ function renderClipExportActions(){
   for (const button of clipStatusFiltersElement.querySelectorAll("[data-clip-status-filter]")) {
     button.classList.toggle("active", clipStatusFilters.has(button.dataset.clipStatusFilter));
   }
+  const project = activeProject(), overrides = project?.settings || {};
+  document.getElementById("batchVegasWidth").placeholder = `Project/global: ${overrides.vegas_width ?? appSettings.vegas_width ?? 1080}`;
+  document.getElementById("batchVegasHeight").placeholder = `Project/global: ${overrides.vegas_height ?? appSettings.vegas_height ?? 1920}`;
+  document.getElementById("batchVegasFps").placeholder = `Project/global: ${overrides.vegas_fps ?? appSettings.vegas_fps ?? 60}`;
   const count = exportSelection.size;
   exportSelectionCount.textContent = `${count} marked for VEGAS`;
   clearExportSelection.disabled = count === 0;
@@ -546,6 +565,16 @@ function renderProjectInspector(){
   projectFileFilters.value = project.file_filters || ".mp4, .mkv";
   document.getElementById("projectVegasProject").value = project.vegas_project_path || "";
   document.getElementById("projectRenderDirs").value = project.render_dirs || "";
+  document.getElementById("projectRenderStability").value = project.settings?.final_render_stability_seconds ?? "";
+  document.getElementById("projectRenderStability").placeholder = `Global: ${appSettings.final_render_stability_seconds ?? 2}s`;
+  document.getElementById("projectRenderDepth").value = project.settings?.final_render_max_depth ?? "";
+  document.getElementById("projectRenderDepth").placeholder = `Global: ${appSettings.final_render_max_depth ?? 2}`;
+  document.getElementById("projectVegasWidth").value = project.settings?.vegas_width ?? "";
+  document.getElementById("projectVegasWidth").placeholder = `Global: ${appSettings.vegas_width ?? 1080}`;
+  document.getElementById("projectVegasHeight").value = project.settings?.vegas_height ?? "";
+  document.getElementById("projectVegasHeight").placeholder = `Global: ${appSettings.vegas_height ?? 1920}`;
+  document.getElementById("projectVegasFps").value = project.settings?.vegas_fps ?? "";
+  document.getElementById("projectVegasFps").placeholder = `Global: ${appSettings.vegas_fps ?? 60}`;
 }
 function renderSettingsView(){
   if (!settingsView || !app.classList.contains("settings-mode") || settingsView.contains(document.activeElement)) return;
@@ -553,17 +582,19 @@ function renderSettingsView(){
   settingsView.innerHTML = `<h2 class="panel-title">Settings</h2>
     <section class="settings-section"><h3>Scan & detection</h3><label class="settings-row"><input id="settingAutoDetect" type="checkbox" ${s.auto_detect_on_scan ? "checked" : ""}> Detect new videos after I start a folder scan</label><p class="panel-subtitle">Folder scans remain manual. This toggle only controls whether newly discovered videos enter the detector queue.</p></section>
     <section class="settings-section"><h3>Final renders</h3><label class="field"><span>File stability wait (seconds)</span><input id="settingRenderStability" type="number" min="1" max="60" step="1" value="${Number(s.final_render_stability_seconds ?? 2)}"></label><label class="field"><span>Maximum folder depth</span><input id="settingRenderDepth" type="number" min="0" max="6" step="1" value="${Number(s.final_render_max_depth ?? 2)}"></label></section>
+    <section class="settings-section"><h3>VEGAS project defaults</h3><label class="field"><span>Canvas width</span><input id="settingVegasWidth" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_width ?? 1080)}"></label><label class="field"><span>Canvas height</span><input id="settingVegasHeight" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_height ?? 1920)}"></label><label class="field"><span>Frame rate</span><input id="settingVegasFps" type="number" min="1" max="240" step="0.001" value="${Number(s.vegas_fps ?? 60)}"></label></section>
     <section class="settings-section"><h3>Playback & display</h3><label class="field"><span>Preview volume</span><input id="settingPreviewVolume" type="range" min="0" max="1" step="0.05" value="${Number(s.preview_volume ?? 1)}"></label><label class="field"><span>Interface scale</span><input id="settingUiScale" type="number" min="0.8" max="1.5" step="0.05" value="${Number(s.ui_scale ?? 1)}"></label></section>
     <div class="actions"><button id="saveGlobalSettings" class="primary">Save settings</button><span id="settingsStatus" class="statusline"></span></div>
-    <section class="settings-section"><h3>Diagnostics & data safety</h3><div class="settings-row"><button id="refreshDiagnostics">Refresh diagnostics</button><button id="downloadDatabaseBackup">Download database backup</button><span id="backupStatus" class="statusline"></span></div><div class="settings-diagnostics" id="diagnosticsText"></div><p class="panel-subtitle">The backup uses SQLite's online snapshot and is downloaded as a separate file. It does not modify or remove project data.</p></section>`;
+    <section class="settings-section"><h3>Diagnostics & data safety</h3><div class="settings-row"><button id="refreshDiagnostics">Refresh diagnostics</button><button id="downloadDatabaseBackup">Download database backup</button><button id="downloadDiagnosticsBundle">Download redacted diagnostics</button><span id="backupStatus" class="statusline"></span></div><div class="settings-diagnostics" id="diagnosticsText"></div><p class="panel-subtitle">The database backup is a separate SQLite snapshot. The diagnostics bundle contains app/runtime health and queue counts; it excludes project names, media paths, video IDs, raw logs and detection error text.</p></section>`;
   document.documentElement.style.zoom = String(Number(s.ui_scale ?? 1));
   settingsView.querySelector("#saveGlobalSettings").onclick = saveGlobalSettings;
   settingsView.querySelector("#refreshDiagnostics").onclick = refreshDiagnostics;
   settingsView.querySelector("#downloadDatabaseBackup").onclick = downloadDatabaseBackup;
+  settingsView.querySelector("#downloadDiagnosticsBundle").onclick = downloadDiagnosticsBundle;
   settingsView.querySelector("#diagnosticsText").textContent = JSON.stringify(diagnostics, null, 2);
 }
 async function saveGlobalSettings(){
-  const values = {auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value)};
+  const values = {auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), vegas_width:Number(document.getElementById("settingVegasWidth").value), vegas_height:Number(document.getElementById("settingVegasHeight").value), vegas_fps:Number(document.getElementById("settingVegasFps").value), preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value)};
   const response = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({settings:values})});
   const result = await response.json();
   if (!response.ok) { document.getElementById("settingsStatus").textContent = result.detail || "Could not save settings"; return; }
@@ -587,6 +618,15 @@ async function downloadDatabaseBackup(){
   const link = document.createElement("a"); link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   status.textContent = "Backup created and downloaded";
+}
+async function downloadDiagnosticsBundle(){
+  const status = document.getElementById("backupStatus"); status.textContent = "Preparing redacted diagnostics...";
+  const response = await fetch("/api/system/diagnostics-bundle", {method:"POST"});
+  if (!response.ok) { status.textContent = "Could not create diagnostics bundle"; return; }
+  const url = URL.createObjectURL(await response.blob()), link = document.createElement("a");
+  link.href = url; link.download = "PrecutTool-diagnostics.zip"; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  status.textContent = "Redacted diagnostics downloaded";
 }
 function renderTimeline(){
   renderTimeRuler();
@@ -756,7 +796,11 @@ async function relinkVideo(videoId, trigger){
     if (trigger) trigger.textContent = "Relink";
   }
 }
-async function exportClipsToVegas(highlightIds, trigger){
+function batchVegasSettings(){
+  const read = id => document.getElementById(id).value === "" ? null : Number(document.getElementById(id).value);
+  return {vegas_width:read("batchVegasWidth"), vegas_height:read("batchVegasHeight"), vegas_fps:read("batchVegasFps")};
+}
+async function exportClipsToVegas(highlightIds, trigger, settings=batchVegasSettings()){
   if (!highlightIds.length) return;
   if (trigger) trigger.disabled = true;
   statusLine.textContent = `Preparing ${highlightIds.length} clip(s) for VEGAS...`;
@@ -765,7 +809,7 @@ async function exportClipsToVegas(highlightIds, trigger){
     const preflightResponse = await fetch(`/api/projects/${activeProject().id}/export/preflight`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({highlight_ids: highlightIds}),
+      body: JSON.stringify({highlight_ids: highlightIds, settings}),
     });
     const preflight = await preflightResponse.json();
     if (!preflightResponse.ok) { statusLine.textContent = preflight.detail || "Export preflight failed."; return; }
@@ -780,14 +824,14 @@ async function exportClipsToVegas(highlightIds, trigger){
       if (removableIds.length && validIds.length && confirm(`${descriptions}\n\nRemove ${removableIds.length} problem clip(s) from this batch and check again? Choose Cancel to leave the batch unchanged.`)) {
         exportSelection = new Set(validIds);
         renderVideoList();
-        await exportClipsToVegas(validIds, trigger);
+        await exportClipsToVegas(validIds, trigger, settings);
       } else {
         alert(descriptions);
       }
       return;
     }
     preflightToken = preflight.preflight_token;
-    if (!confirm(`Preflight passed for ${preflight.prepared_clips} clip(s).\n\nVEGAS project: ${preflight.veg_path}\n\nStart the export now?`)) {
+    if (!confirm(`Preflight passed for ${preflight.prepared_clips} clip(s).\n\nVEGAS project: ${preflight.veg_path}\nCanvas: ${preflight.settings.vegas_width} × ${preflight.settings.vegas_height} at ${preflight.settings.vegas_fps} FPS\n\nStart the export now?`)) {
       await fetch(`/api/projects/${activeProject().id}/export/preflight/${encodeURIComponent(preflightToken)}`, {method: "DELETE"});
       preflightToken = "";
       statusLine.textContent = "VEGAS export cancelled. Clip statuses were not changed.";
@@ -796,7 +840,7 @@ async function exportClipsToVegas(highlightIds, trigger){
     const response = await fetch(`/api/projects/${activeProject().id}/export/vegas`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({highlight_ids: highlightIds, preflight_token: preflightToken}),
+      body: JSON.stringify({highlight_ids: highlightIds, preflight_token: preflightToken, settings}),
     });
     preflightToken = "";
     const result = await response.json();
@@ -854,6 +898,13 @@ function projectPayload(){
     file_filters: projectFileFilters.value.trim() || ".mp4, .mkv, .mov, .m4v",
     vegas_project_path: document.getElementById("projectVegasProject").value.trim(),
     render_dirs: document.getElementById("projectRenderDirs").value.trim(),
+    settings: {
+      final_render_stability_seconds: document.getElementById("projectRenderStability").value === "" ? null : Number(document.getElementById("projectRenderStability").value),
+      final_render_max_depth: document.getElementById("projectRenderDepth").value === "" ? null : Number(document.getElementById("projectRenderDepth").value),
+      vegas_width: document.getElementById("projectVegasWidth").value === "" ? null : Number(document.getElementById("projectVegasWidth").value),
+      vegas_height: document.getElementById("projectVegasHeight").value === "" ? null : Number(document.getElementById("projectVegasHeight").value),
+      vegas_fps: document.getElementById("projectVegasFps").value === "" ? null : Number(document.getElementById("projectVegasFps").value),
+    },
   };
 }
 async function refreshFinalRenderList(){
@@ -864,6 +915,21 @@ async function refreshFinalRenderList(){
   if (!response.ok) { projectStatusLine.textContent = result.detail || "Could not scan render folders"; return; }
   projectStatusLine.textContent = `Render scan: ${result.ready} ready, ${result.checking} still stabilizing, ${result.failed} unreadable.`;
   await loadData();
+  return result;
+}
+let finalRenderAutoRefreshTimer = null;
+function autoRefreshProjectRenders(){
+  const projectId = activeProjectId;
+  if (finalRenderAutoRefreshTimer) clearTimeout(finalRenderAutoRefreshTimer);
+  refreshFinalRenderList().then(result => {
+    if (!result || projectId !== activeProjectId || result.checking < 1 || result.ready > 0) return;
+    const project = projects.find(item => Number(item.id) === Number(projectId));
+    const stability = project?.settings?.final_render_stability_seconds ?? appSettings.final_render_stability_seconds ?? 2;
+    const wait = Math.max(1000, Number(stability) * 1000 + 250);
+    finalRenderAutoRefreshTimer = setTimeout(() => {
+      if (projectId === activeProjectId) refreshFinalRenderList();
+    }, wait);
+  }).catch(error => { projectStatusLine.textContent = `Render scan failed: ${error.message}`; });
 }
 async function changeFinalRenderState(id, state){
   const response = await fetch(`/api/final-renders/${id}/state?state=${state}`, {method:"POST"});
@@ -898,6 +964,7 @@ async function createProject(){
   if (!response.ok) { projectStatusLine.textContent = await response.text(); return; }
   const result = await response.json();
   activeProjectId = Number(result.id); currentSource = ""; activeId = null;
+  await fetch(`/api/projects/${activeProjectId}/activate`, {method:"POST"});
   projectStatusLine.textContent = "Project created";
   await loadData();
 }
@@ -906,14 +973,14 @@ async function archiveProject(){
   if (!confirm(`Archive project "${project.name}"?`)) return;
   const response = await fetch(`/api/projects/${project.id}/archive`, { method: "POST" });
   if (!response.ok) { projectStatusLine.textContent = await response.text(); return; }
-  activeProjectId = 1; currentSource = ""; activeId = null; projectStatusLine.textContent = "Project archived"; await loadData();
+  activeProjectId = null; currentSource = ""; activeId = null; projectStatusLine.textContent = "Project archived"; await loadData();
 }
 async function deleteProject(){
   const project = activeProject();
   if (!confirm(`Delete empty project "${project.name}"? Videos must be deleted first.`)) return;
   const response = await fetch(`/api/projects/${project.id}`, { method: "DELETE" });
   if (!response.ok) { projectStatusLine.textContent = await response.text(); return; }
-  activeProjectId = 1; currentSource = ""; activeId = null; projectStatusLine.textContent = "Project deleted"; await loadData();
+  activeProjectId = null; currentSource = ""; activeId = null; projectStatusLine.textContent = "Project deleted"; await loadData();
 }
 async function browseFolder(targetId, append){
   const target = document.getElementById(targetId); if (!target) return;
@@ -998,7 +1065,7 @@ clipStatusFiltersElement.addEventListener("click", event => { const button = eve
 clearExportSelection.onclick = clearMarkedClips; exportMarkedClipsButton.onclick = exportMarkedClips;
 document.getElementById("toggleVegasHistory").onclick = toggleVegasExportHistory;
 document.getElementById("detectionQueueToggle").onclick = toggleDetectionQueue;
-projectSelector.onchange = () => { activeProjectId = Number(projectSelector.value); currentSource = ""; activeId = null; exportSelection.clear(); render(); loadData(); };
+projectSelector.onchange = async () => { activeProjectId = Number(projectSelector.value); currentSource = ""; activeId = null; exportSelection.clear(); await fetch(`/api/projects/${activeProjectId}/activate`, {method:"POST"}); render(); loadData(); };
 addTagButton.onclick = addTagFromInput; detectEvents.onclick = detectCurrentVideo;
 tagInput.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); addTagFromInput(); } });
 start.addEventListener("input", () => { player.currentTime = Number(start.value); renderTimeline(); });
@@ -1019,7 +1086,7 @@ document.getElementById("save").onclick = () => save(false); document.getElement
 document.getElementById("newProjectTop").onclick = createProject; document.getElementById("archiveProjectTop").onclick = archiveProject; document.getElementById("deleteProjectTop").onclick = deleteProject; document.getElementById("scanFoldersTop").onclick = scanProjectFolders; document.getElementById("saveProject").onclick = () => saveProjectSettings(false); document.getElementById("addProjectFolder").onclick = () => browseFolder("projectInputFolders", true);
 document.querySelectorAll(".browse-folder").forEach(button => { button.onclick = () => browseFolder(button.dataset.folderTarget, button.dataset.folderAppend === "true"); });
 function showEditor(){ app.classList.remove("project-mode", "settings-mode"); syncRailButtons(); }
-document.getElementById("showLeft").onclick = showEditor; document.getElementById("showRight").onclick = showEditor; showProject.onclick = () => { app.classList.remove("settings-mode"); app.classList.add("project-mode"); syncRailButtons(); renderProjectView(); renderProjectInspector(); };
+document.getElementById("showLeft").onclick = showEditor; document.getElementById("showRight").onclick = showEditor; showProject.onclick = () => { app.classList.remove("settings-mode"); app.classList.add("project-mode"); syncRailButtons(); renderProjectView(); renderProjectInspector(); autoRefreshProjectRenders(); };
 showSettings.onclick = () => { app.classList.remove("project-mode"); app.classList.add("settings-mode"); syncRailButtons(); renderSettingsView(); };
 document.addEventListener("keydown", async event => {
   const target = event.target, isTyping = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable;

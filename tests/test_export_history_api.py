@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from bf_highlight.db import add_highlight, connect, set_review, upsert_video
+from bf_highlight.db import add_highlight, connect, save_app_settings, set_review, upsert_video
+from bf_highlight.export import export_vegas
 from bf_highlight.review.app import create_app
 
 
@@ -29,6 +30,36 @@ def _export_profile(root: Path):
     clip_id = add_highlight(db, video_id, 4.0, 9.0, category="KILL", status="candidate", tags="kill")
     db.close()
     return config, clip_id
+
+
+def test_export_settings_merge_global_project_and_batch_override_precedence(tmp_path):
+    config, clip_id = _export_profile(tmp_path)
+    db = connect(Path(config["paths"]["database"]))
+    try:
+        save_app_settings(db, {"vegas_width":1920,"vegas_height":1080,"vegas_fps":60})
+    finally:
+        db.close()
+    logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+    prepared = tmp_path / "prepared.json"
+    prepared.write_text(json.dumps({"clips": []}), encoding="utf-8")
+    project = {"name":"Acceptance","settings":{"vegas_width":720,"vegas_fps":30}}
+    batch = {"vegas_width":None,"vegas_height":1280,"vegas_fps":None}
+    try:
+        with patch("bf_highlight.review.app.prepare_vegas_media", return_value=prepared), patch("bf_highlight.review.app.export_vegas", wraps=export_vegas) as exporter:
+            with TestClient(create_app(config)) as client:
+                assert client.post("/api/projects/1", json=project).status_code == 200
+                preflight = client.post("/api/projects/1/export/preflight", json={"highlight_ids":[clip_id],"settings":batch}).json()
+                assert preflight["ok"]
+                assert preflight["settings"] == {"vegas_width":720,"vegas_height":1280,"vegas_fps":30.0}
+                assert exporter.call_args.kwargs["project_settings"] == preflight["settings"]
+                changed = client.post("/api/projects/1/export/vegas", json={"highlight_ids":[clip_id],"preflight_token":preflight["preflight_token"],"settings":{"vegas_width":1080}})
+                assert changed.status_code == 400
+                client.delete(f"/api/projects/1/export/preflight/{preflight['preflight_token']}")
+    finally:
+        for handler in list(logger.handlers):
+            if getattr(handler, "baseFilename", None) == str(tmp_path / "logs" / "detection.log"):
+                logger.removeHandler(handler)
+                handler.close()
 
 
 def test_failed_vegas_launch_is_audited_and_does_not_mark_clip_used(tmp_path):

@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS projects (
   file_filters TEXT NOT NULL DEFAULT '.mp4, .mkv, .mov, .m4v',
   vegas_project_path TEXT NOT NULL DEFAULT '',
   render_dirs TEXT NOT NULL DEFAULT '',
+  settings_json TEXT NOT NULL DEFAULT '{}',
   archived INTEGER NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -145,6 +146,7 @@ def migrate(conn: sqlite3.Connection) -> None:
         "archived": "ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
         "vegas_project_path": "ALTER TABLE projects ADD COLUMN vegas_project_path TEXT NOT NULL DEFAULT ''",
         "render_dirs": "ALTER TABLE projects ADD COLUMN render_dirs TEXT NOT NULL DEFAULT ''",
+        "settings_json": "ALTER TABLE projects ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'",
     }
     for column, statement in project_migrations.items():
         if column not in project_columns:
@@ -287,6 +289,10 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
     "final_render_max_depth": 2,
     "preview_volume": 1.0,
     "ui_scale": 1.0,
+    "last_active_project_id": 1,
+    "vegas_width": 1080,
+    "vegas_height": 1920,
+    "vegas_fps": 60.0,
 }
 
 
@@ -306,6 +312,9 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
         if key == "auto_detect_on_scan":
             if not isinstance(value, bool):
                 raise ValueError("auto_detect_on_scan must be boolean")
+        elif key == "last_active_project_id":
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError("last_active_project_id must be a positive whole number")
         else:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"{key} must be numeric")
@@ -314,12 +323,15 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
                 "final_render_max_depth": (0, 6),
                 "preview_volume": (0, 1),
                 "ui_scale": (0.8, 1.5),
+                "vegas_width": (320, 7680),
+                "vegas_height": (320, 7680),
+                "vegas_fps": (1, 240),
             }
             lower, upper = bounds[key]
             if not lower <= value <= upper:
                 raise ValueError(f"{key} must be between {lower} and {upper}")
-            if key == "final_render_max_depth" and int(value) != value:
-                raise ValueError("final_render_max_depth must be a whole number")
+            if key in {"final_render_max_depth", "vegas_width", "vegas_height"} and int(value) != value:
+                raise ValueError(f"{key} must be a whole number")
         settings[key] = value
         conn.execute(
             "INSERT INTO app_settings(key, value_json, updated_at) VALUES(?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=CURRENT_TIMESTAMP",
@@ -327,6 +339,31 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
         )
     conn.commit()
     return settings
+
+
+def validate_project_settings(values: dict[str, Any]) -> dict[str, Any]:
+    allowed = {
+        "final_render_stability_seconds": (1, 60),
+        "final_render_max_depth": (0, 6),
+        "vegas_width": (320, 7680),
+        "vegas_height": (320, 7680),
+        "vegas_fps": (1, 240),
+    }
+    normalized: dict[str, Any] = {}
+    for key, value in values.items():
+        if key not in allowed:
+            raise ValueError(f"Unsupported project setting: {key}")
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{key} must be numeric or null to inherit the global setting")
+        lower, upper = allowed[key]
+        if not lower <= value <= upper:
+            raise ValueError(f"{key} must be between {lower} and {upper}")
+        if key in {"final_render_max_depth", "vegas_width", "vegas_height"} and int(value) != value:
+            raise ValueError(f"{key} must be a whole number")
+        normalized[key] = int(value) if key in {"final_render_max_depth", "vegas_width", "vegas_height"} else float(value)
+    return normalized
 
 
 def replace_highlights(conn: sqlite3.Connection, video_id: int, highlights: list[dict[str, Any]]) -> None:

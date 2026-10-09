@@ -11,6 +11,35 @@ from bf_highlight.review.app import create_app
 
 
 class FinalRenderTests(unittest.TestCase):
+    def test_project_render_overrides_inherit_global_settings_and_apply_to_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            captured = {}
+            try:
+                with patch("bf_highlight.review.app.scan_final_renders", side_effect=lambda db, scan_config, project_id: captured.update(scan_config["final_renders"]) or {"seen": 0, "checking": 0, "ready": 0, "failed": 0}):
+                    with TestClient(create_app(config)) as client:
+                        body = {"name":"BlockFront", "settings":{"final_render_stability_seconds":5, "final_render_max_depth":4, "vegas_width":720, "vegas_height":1280, "vegas_fps":30}}
+                        self.assertEqual(200, client.post("/api/projects/1", json=body).status_code)
+                        project = next(project for project in client.get("/api/projects").json() if project["id"] == 1)
+                        self.assertEqual(body["settings"], project["settings"])
+                        client.post("/api/projects/1/final-renders/refresh")
+                        self.assertEqual({"stability_seconds":5.0, "max_depth":4}, captured)
+                        body["settings"] = {"final_render_max_depth":99}
+                        self.assertEqual(400, client.post("/api/projects/1", json=body).status_code)
+                        body["settings"] = {"final_render_stability_seconds":None,"final_render_max_depth":None,"vegas_width":None,"vegas_height":None,"vegas_fps":None}
+                        client.post("/api/projects/1", json=body)
+                        project = next(project for project in client.get("/api/projects").json() if project["id"] == 1)
+                        self.assertEqual({}, project["settings"])
+                        client.post("/api/projects/1/final-renders/refresh")
+                        self.assertEqual({"stability_seconds":2.0, "max_depth":2}, captured)
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
     def test_arbitrary_stable_renders_are_candidates_and_registered_sources_are_excluded(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
