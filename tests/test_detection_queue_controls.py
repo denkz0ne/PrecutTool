@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from bf_highlight.db import connect, upsert_video
+from bf_highlight.db import add_highlight, connect, replace_events, upsert_video
 from bf_highlight.review.app import create_app
 
 
@@ -101,6 +101,58 @@ class DetectionQueueControlTests(unittest.TestCase):
                             self.assertEqual(["active"], detected)
             finally:
                 release.set()
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
+    def test_first_completed_video_is_reviewable_while_next_video_is_analyzing(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            second_started, release_second, second_finished = Event(), Event(), Event()
+            ids = []
+
+            def progressive_detection(db, _config, video_id, **kwargs):
+                if video_id == ids[0]:
+                    replace_events(db, video_id, [{"timestamp": 12.25, "event_type": "kill", "confidence": 0.95, "signals": {"fixture": "synthetic"}}])
+                    add_highlight(db, video_id, 7.25, 16.25, category="KILL")
+                    return {"events": 1, "clips": 1}
+                second_started.set()
+                release_second.wait(timeout=5)
+                second_finished.set()
+                return {"events": 0, "clips": 0}
+
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
+                    with patch("bf_highlight.review.app.detect_video_events", side_effect=progressive_detection):
+                        with TestClient(create_app(config)) as client:
+                            headers = {"Authorization": "Bearer test-only-token"}
+                            db = connect(Path(config["paths"]["database"]))
+                            ids.extend(upsert_video(db, {"path": str(root / f"{n}.mp4"), "sha256": f"progressive-{n}", "size_bytes": 1, "duration": 30, "fps": 30, "width": 320, "height": 180, "video_codec": "h264", "audio_codec": "aac", "audio_channels": 2}) for n in (1, 2))
+                            db.close()
+                            for video_id in ids:
+                                self.assertEqual(200, client.post(f"/api/videos/{video_id}/detect", headers=headers).status_code)
+                            self.assertTrue(second_started.wait(timeout=2))
+                            try:
+                                videos = {row["id"]: row for row in client.get("/api/videos", headers=headers).json()}
+                                clips = client.get("/api/highlights", headers=headers).json()
+                                self.assertEqual(1, videos[ids[0]]["event_count"])
+                                self.assertEqual(1, videos[ids[0]]["clip_count"])
+                                self.assertEqual(0, videos[ids[1]]["event_count"])
+                                self.assertEqual(ids[0], clips[0]["video_id"])
+                                self.assertNotEqual("complete", client.get("/api/detections", headers=headers).json()[str(ids[1])]["state"])
+                            finally:
+                                release_second.set()
+                                self.assertTrue(second_finished.wait(timeout=2))
+                                for _ in range(40):
+                                    if client.get("/api/detections", headers=headers).json()[str(ids[1])]["state"] == "complete":
+                                        break
+                                    time.sleep(.025)
+                                time.sleep(.1)
+            finally:
+                release_second.set()
                 for handler in list(logger.handlers):
                     if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
                         logger.removeHandler(handler)

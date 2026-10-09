@@ -953,32 +953,35 @@ def create_app(config: dict) -> FastAPI:
     @app.get("/api/highlights")
     def highlights():
         db = conn()
-        rows = db.execute(
-            """
-            SELECT h.*, v.path, v.id AS video_id
-                   , v.project_id AS project_id
-            FROM highlights h JOIN videos v ON v.id = h.video_id
-            ORDER BY v.path, h.start
-            """
-        ).fetchall()
-        return [
-            {
-                "id": row["id"],
-                "video_id": row["video_id"],
-                "project_id": row["project_id"],
-                "source": row["path"],
-                "start": row["start"],
-                "end": row["end"],
-                "category": row["category"],
-                "status": row["status"],
-                "tags": row["tags"],
-                "notes": row["notes"],
-                "confidence": row["confidence"],
-                "approved": None if row["approved"] is None else bool(row["approved"]),
-                "kills": json.loads(row["kills_json"]),
-            }
-            for row in rows
-        ]
+        try:
+            rows = db.execute(
+                """
+                SELECT h.*, v.path, v.id AS video_id
+                       , v.project_id AS project_id
+                FROM highlights h JOIN videos v ON v.id = h.video_id
+                ORDER BY v.path, h.start
+                """
+            ).fetchall()
+            return [
+                {
+                    "id": row["id"],
+                    "video_id": row["video_id"],
+                    "project_id": row["project_id"],
+                    "source": row["path"],
+                    "start": row["start"],
+                    "end": row["end"],
+                    "category": row["category"],
+                    "status": row["status"],
+                    "tags": row["tags"],
+                    "notes": row["notes"],
+                    "confidence": row["confidence"],
+                    "approved": None if row["approved"] is None else bool(row["approved"]),
+                    "kills": json.loads(row["kills_json"]),
+                }
+                for row in rows
+            ]
+        finally:
+            db.close()
 
     @app.get("/api/videos")
     def videos():
