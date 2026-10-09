@@ -1,0 +1,30 @@
+# Open decisions & technical verification ledger
+
+This file lists **unresolved** decisions, not assumptions to be implemented as settled requirements. Agent must update with tested results and ask the user only when a meaningful decision cannot be deferred.
+
+| ID | Topic | Current safe direction | Resolution owner |
+| --- | --- | --- | --- |
+| D-01 | `Redetect` handling of manually edited events/clips | Run into a separate proposed revision, show diff, do not overwrite human edits. Precise merge strategy to be decided later. | User, after UI preview |
+| D-02 | Existing detector architecture and actual video HUD observations | Audit source and collect permissioned test clips; preserve old detector until replacement is better. | Agent |
+| D-03 | Default pre/post event padding | Preserve existing values unless user changes them; spec's 5s/4s is illustrative, not authorized migration. | Agent then user |
+| D-04 | Dedup vs true successive kills | Validate gameplay UI animations, notification identity and event overlays using test recordings. | Agent |
+| D-05 | Which existing states/tags/hotkeys must be preserved | Audit local app and document full compatibility map. | Agent |
+| D-06 | Direct VEGAS project timeline/marker implementation | Measure current functioning exporter, verify VEGAS Pro scripting/interchange capabilities. No direct `.veg` writer assumptions. | Agent |
+| D-07 | VEGAS name conventions, project naming defaults | User-adjustable templates; select initial defaults based on current exporter. | Agent then user |
+| D-08 | Export output media policy | Prefer non-destructive references/current working behavior; expose alternative only if supported. | Agent |
+| D-09 | Final render identification when mixed with raw MP4 media | Use manifest/registered source identity + suggested candidates, allow manual confirm. | Agent then user |
+| D-10 | More event classes (streak, multikill, grenade) | Profile extensibility; do not promise full detector support without fixtures. | User later |
+| D-11 | Electron versus Tauri | Electron initial preference, decision after stack/backend/media packaging audit. | Agent |
+| D-12 | Packaging format and auto-updates | Installer minimum, portable preferably; auto-updates future unless simple and safe. | Agent then user |
+| D-13 | Publication to Instagram/YouTube | Future milestone, not part of first EXE release. Prepare metadata pipeline but no unverified automatic uploads. | User later |
+| D-14 | Associated multiple `.veg` files | Data model should allow future support; review exact desired grouping after first prototype. | Agent then user |
+
+## UX questions to validate from a working prototype
+
+- Should Reviewed DONE videos be hidden by default or visible as a collapsed group?
+- When starting Review, prefer next NEW automatically, or resume last DRAFT? Proposed: resume last active, option to jump to next new.
+- Should clip `Candidate`/`Selected` selection be a status field or a separate sort/grouping filter? Spec uses existing statuses and separate batch export checkboxes.
+- What if a source video's original file is moved? Proposed: `Relink` and project-level folder remapping.
+- How much confidence/recognition debug should appear in normal Review? Proposed: basic confidence chip only, full detector evidence under Diagnostics.
+
+No change to legacy data and no destructive choice should be made from these open questions.
