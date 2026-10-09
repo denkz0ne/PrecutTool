@@ -19,6 +19,7 @@ This file lists **unresolved** decisions, not assumptions to be implemented as s
 | D-13 | Publication to Instagram/YouTube | Future milestone, not part of first EXE release. Prepare metadata pipeline but no unverified automatic uploads. | User later |
 | D-14 | Associated multiple `.veg` files | Data model should allow future support; review exact desired grouping after first prototype. | Agent then user |
 | D-15 | BlockFront match-to-video association (issue #11) | Schedule after P7 release. Cache matches idempotently; compare in UTC; never silently assign when recording time is uncertain or multiple matches overlap; preserve confirmed metadata when API history expires. User issue permits configurable padding, while timestamp confidence thresholds and default padding remain to be chosen during that phase. | Agent after P7, then user for defaults |
+| D-16 | PrecutTool product license | No root `LICENSE` exists. Third-party license notices are now available in Settings, but they do not grant a license for PrecutTool itself. Do not add an open-source or proprietary license without the owner's choice; this must be resolved before publishing a release. | User |
 
 ## UX questions to validate from a working prototype
 
