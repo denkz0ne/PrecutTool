@@ -21,6 +21,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from ..config import ROOT, project_path
+from .. import __version__
 from ..db import add_activity_log, add_highlight, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_vegas_export_target, set_video_review_status, upsert_video
 from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
@@ -514,7 +515,7 @@ def create_app(config: dict) -> FastAPI:
         vegas = shutil.which("vegas210.exe") or str(Path(r"C:\Program Files\VEGAS\VEGAS Pro 21.0\vegas210.exe"))
         return {
             "product": "PrecutTool",
-            "version": "0.1.0-dev",
+            "version": os.environ.get("PRECUTTOOL_VERSION", __version__),
             "python": platform.python_version(),
             "platform": platform.platform(),
             "ffmpeg_available": (Path(ffmpeg).is_file() or bool(shutil.which(ffmpeg))) if ffmpeg else bool(shutil.which("ffmpeg")),
