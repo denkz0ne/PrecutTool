@@ -9,16 +9,20 @@ PrecutTool packages `ffmpeg.exe` and `ffprobe.exe` from this pinned BtbN LGPL re
 - FFmpeg source revision reported by the binaries: `n9.0.2-22-g46d8f462ee`
 - Archive license notice: `LICENSE.txt` (LGPL v3)
 - Files copied into the app: `ffmpeg.exe`, `ffprobe.exe`, and `LICENSE.txt` only
+- BtbN build workflow: [run 37462055680](https://github.com/BtbN/FFmpeg-Builds/actions/runs/37462055680), job `112270343585` (`win64, lgpl 9.0`, success)
+- BtbN build-script revision used by that run: `9acad4a9ef1583096af7836cc1e9c8cbcb4d3950`
+- FFmpeg source line in the build log: `release/9.0`; executable reports source revision `n9.0.2-22-g46d8f462ee`
+- Matching BtbN shared-library asset exists for the same FFmpeg revision: `ffmpeg-n9.0.2-22-g46d8f462ee-win64-lgpl-shared-9.0.zip` (SHA-256 `c6a4d770f93248d62a3ea55b8fa42855f5a6adc078e5db370a51fc7f2487114e`); it has not been substituted or runtime-validated
 
 `scripts/Prepare-FFmpeg.ps1` downloads this exact archive, checks the SHA-256, extracts the tools and license notice, and checks the executable version. The desktop package points its runtime configuration at these bundled binaries. Reproducibility does not imply that the upstream archive is itself the corresponding-source offer for every linked component.
 
-The upstream `ffmpeg -buildconf` was inspected for this pinned build. It enables version 3 but contains neither `--enable-gpl` nor `--enable-nonfree`; the build does not advertise `libx264`. For H.264 export, PrecutTool prefers `libx264` only when an externally configured build provides it; the bundled build uses Windows Media Foundation (`h264_mf`).
+The upstream `ffmpeg -buildconf` and `ffmpeg -L` were inspected for this pinned build. The binary is static, enables version 3, and reports LGPL v3 or later; its configuration contains neither `--enable-gpl` nor `--enable-nonfree` and disables `libx264`/`libx265`. The build enables many optional external libraries (including dav1d, AOM, libvpx, SVT-AV1, OpenH264, libxml2, libass and others). `LICENSE.txt` is the FFmpeg LGPLv3 text; it is not a complete inventory of the external libraries' licenses or sources. For H.264 export, PrecutTool prefers `libx264` only when an externally configured build provides it; the bundled build uses Windows Media Foundation (`h264_mf`).
 
 ## Release source-offer checklist
 
 This record is not a legal opinion and does not claim that source-distribution obligations are complete. Before redistributing the binary in a public PrecutTool release:
 
-1. Identify and preserve the exact FFmpeg source tree for `g46d8f462ee`, the BtbN build scripts/revision used for the asset, and source or notices for every linked library in `-buildconf`.
+1. Identify and preserve the exact FFmpeg source tree for `g46d8f462ee`, the BtbN build scripts/revision `9acad4a9ef1583096af7836cc1e9c8cbcb4d3950`, and corresponding source or notices for every linked library in `-buildconf`.
 2. Determine the applicable source offer and redistribution terms for the actual executable distribution model; verify corresponding-source coverage and any required written offer duration/availability.
 3. Publish the applicable source bundle or stable source-offer link alongside the Windows assets, with the license and build configuration records.
 4. Include an About/license notice in the application and a notice/link next to the GitHub release download.
