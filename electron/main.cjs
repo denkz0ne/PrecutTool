@@ -1,10 +1,11 @@
-const { app, BrowserWindow, session, shell } = require('electron');
-const { spawn } = require('node:child_process');
+const { app, BrowserWindow, dialog, shell } = require('electron');
+const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const yaml = require('yaml');
+const { loadLegacySource } = require('./migration.cjs');
 
 let backend = null;
 let authToken = null;
@@ -29,13 +30,36 @@ async function prepareConfig(port) {
   fs.mkdirSync(configDir, { recursive: true });
   fs.mkdirSync(dataDir, { recursive: true });
   const userConfigPath = path.join(configDir, 'pipeline.yaml');
+  const databasePath = path.join(dataDir, 'precuttool.sqlite');
   const examplePath = app.isPackaged
     ? path.join(process.resourcesPath, 'pipeline.example.yaml')
     : path.join(app.getAppPath(), 'config', 'pipeline.example.yaml');
-  if (!fs.existsSync(userConfigPath)) fs.copyFileSync(examplePath, userConfigPath);
-  const config = yaml.parse(fs.readFileSync(userConfigPath, 'utf8')) || {};
+  let config;
+  if (fs.existsSync(userConfigPath)) {
+    config = yaml.parse(fs.readFileSync(userConfigPath, 'utf8')) || {};
+  } else {
+    config = yaml.parse(fs.readFileSync(examplePath, 'utf8')) || {};
+    if (!fs.existsSync(databasePath)) {
+      const legacy = await chooseLegacySource();
+      if (legacy) {
+        if (!fs.existsSync(legacy.databasePath)) {
+          throw new Error('The selected legacy configuration points to a database that does not exist. No data was copied.');
+        }
+        const counts = migrateLegacyDatabase(legacy.databasePath, databasePath);
+        config = legacy.config || config;
+        await dialog.showMessageBox({
+          type: 'info',
+          title: 'PrecutTool projects copied',
+          message: 'Your previous projects were copied into this app profile.',
+          detail: `${counts.projects} projects, ${counts.videos} videos, ${counts.events} events and ${counts.highlights} clips were copied. The original database was left in place.`,
+          buttons: ['Continue'],
+        });
+      }
+    }
+    fs.writeFileSync(userConfigPath, yaml.stringify(config), 'utf8');
+  }
   config.paths = config.paths || {};
-  config.paths.database = path.join(dataDir, 'precuttool.sqlite');
+  config.paths.database = databasePath;
   config.paths.export_json = path.join(dataDir, 'highlights.json');
   config.paths.vegas_json = path.join(dataDir, 'vegas_approved_highlights.json');
   config.paths.sources = config.paths.sources || [];
@@ -43,6 +67,58 @@ async function prepareConfig(port) {
   const runtimeConfig = path.join(configDir, 'runtime.yaml');
   fs.writeFileSync(runtimeConfig, yaml.stringify(config), 'utf8');
   return { runtimeConfig, appData, port };
+}
+
+async function chooseLegacySource() {
+  if (process.env.PRECUTTOOL_SKIP_LEGACY_IMPORT_PROMPT === '1') return null;
+  const answer = await dialog.showMessageBox({
+    type: 'question',
+    title: 'Import existing PrecutTool projects?',
+    message: 'Do you want to continue with projects from your previous installation?',
+    detail: 'PrecutTool copies the selected SQLite database into this app profile and leaves the original database untouched. You can choose the old pipeline.yaml file or the SQLite database directly.',
+    buttons: ['Choose previous files', 'Start with an empty profile'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (answer.response !== 0) return null;
+
+  const selection = await dialog.showOpenDialog({
+    title: 'Select previous PrecutTool settings or database',
+    properties: ['openFile'],
+    filters: [
+      { name: 'PrecutTool settings or database', extensions: ['yaml', 'yml', 'sqlite', 'sqlite3', 'db'] },
+      { name: 'All files', extensions: ['*'] },
+    ],
+  });
+  if (selection.canceled || selection.filePaths.length === 0) return null;
+  return loadLegacySource(selection.filePaths[0]);
+}
+
+function migrateLegacyDatabase(sourcePath, destinationPath) {
+  const args = ['migrate-db', '--source', sourcePath, '--destination', destinationPath];
+  let result;
+  if (app.isPackaged) {
+    const executable = path.join(process.resourcesPath, 'server', 'PrecutToolServer.exe');
+    result = spawnSync(executable, args, { encoding: 'utf8', windowsHide: true, timeout: 120000 });
+  } else {
+    const cwd = app.getAppPath();
+    result = spawnSync('py', ['-3.12', '-m', 'bf_highlight.cli', ...args], {
+      cwd,
+      env: { ...process.env, PYTHONPATH: path.join(cwd, 'src') },
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 120000,
+    });
+  }
+  if (result.error || result.status !== 0) {
+    const detail = result.error?.message || result.stderr?.trim() || 'The migration helper failed.';
+    throw new Error(`No legacy data was imported. ${detail}`);
+  }
+  try {
+    return JSON.parse(result.stdout.trim());
+  } catch {
+    throw new Error('The migration helper returned an invalid verification report.');
+  }
 }
 
 function startBackend(runtimeConfig, port) {
@@ -123,6 +199,7 @@ function stopBackend() {
 
 app.whenReady().then(start).catch(error => {
   console.error(error);
+  dialog.showErrorBox('PrecutTool could not start safely', error.message);
   stopBackend();
   app.quit();
 });

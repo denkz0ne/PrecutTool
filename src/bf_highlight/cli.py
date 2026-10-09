@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -127,6 +128,18 @@ def command_review(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_migrate_db(args: argparse.Namespace) -> int:
+    from .migration import migrate_legacy_database
+
+    try:
+        counts = migrate_legacy_database(args.source, args.destination)
+    except (OSError, ValueError) as exc:
+        print(f"Database migration failed: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(counts, sort_keys=True))
+    return 0
+
+
 def command_vegas(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     conn = connect(database_path(config))
@@ -173,6 +186,10 @@ def build_parser() -> argparse.ArgumentParser:
     vegas.add_argument("--output", required=True, help="Output .veg path.")
     vegas.add_argument("--launch", action="store_true", help="Try launching VEGAS with the bridge script.")
     vegas.set_defaults(func=command_vegas)
+    migrate = sub.add_parser("migrate-db", help="Safely copy and migrate an existing PrecutTool SQLite database.")
+    migrate.add_argument("--source", required=True, help="Existing legacy SQLite database.")
+    migrate.add_argument("--destination", required=True, help="New per-user database destination; must not exist.")
+    migrate.set_defaults(func=command_migrate_db)
     return parser
 
 
