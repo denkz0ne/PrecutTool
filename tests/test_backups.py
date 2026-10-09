@@ -37,7 +37,7 @@ class DatabaseBackupTests(unittest.TestCase):
                 self.assertEqual(2, original.execute("SELECT COUNT(*) FROM projects").fetchone()[0])
             finally:
                 original.close()
-            self.assertEqual(root / "data" / "backups", backup.parent)
+            self.assertTrue(os.path.samefile(root / "data" / "backups", backup.parent))
 
     def test_authenticated_api_downloads_a_verified_snapshot(self):
         with TemporaryDirectory() as tmp:
