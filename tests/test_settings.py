@@ -1,8 +1,13 @@
 import tempfile
 import unittest
+import logging
+import os
 from pathlib import Path
+from unittest.mock import patch
+from fastapi.testclient import TestClient
 
 from bf_highlight.db import connect, get_app_settings, save_app_settings
+from bf_highlight.review.app import create_app
 
 
 class SettingsTests(unittest.TestCase):
@@ -35,6 +40,24 @@ class SettingsTests(unittest.TestCase):
                         save_app_settings(db, values)
             finally:
                 db.close()
+
+    def test_desktop_token_protects_local_api_and_sets_security_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
+                    with TestClient(create_app(config)) as client:
+                        self.assertEqual(401, client.get("/api/settings").status_code)
+                        response = client.get("/api/settings", headers={"Authorization": "Bearer test-only-token"})
+                        self.assertEqual(200, response.status_code)
+                        self.assertIn("Content-Security-Policy", response.headers)
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
 
 
 if __name__ == "__main__":

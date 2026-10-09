@@ -2,7 +2,7 @@
 
 **PrecutTool** je lokálna desktopová aplikácia pre Windows, ktorá zrýchľuje cestu od dlhých herných záznamov cez detekciu udalostí a ručný výber highlightov až po strih v **VEGAS Pro** a kontrolu finálnych renderov.
 
-> **Stav repozitára (2026-10-09):** Do vetvy `chore/import-legacy-source` bol po audite skopírovaný zdrojový kód existujúcej aplikácie ako migračný baseline. Lokálne projekty, databáza, nahrávky, exporty a osobná konfigurácia zostávajú mimo verejného repozitára. Zdroj ešte nie je prepracovaný na cieľovú desktopovú aplikáciu.
+> **Stav repozitára (2026-10-09):** Migrovaný baseline sa postupne prerába pre desktopovú aplikáciu. Záloha zdrojového stavu je vo vetve `chore/import-legacy-source`; lokálne projekty, databázy, nahrávky, exporty a osobná konfigurácia zostávajú mimo verejného repozitára. Windows balenie je vo vývoji a zatiaľ nejde o finálny release.
 
 ## Cieľový workflow
 
@@ -47,6 +47,17 @@ Cieľová distribúcia je **samostatná Windows EXE desktopová aplikácia** (in
 ### Poznámka k aktuálnej fáze
 
 Dokumenty sú schválením smeru vývoja, **nie dôkazom aktuálneho správania kódu**. Všetky technológie, existujúce formáty exportu a migračné možnosti sa musia overiť auditom aktuálnej lokálnej aplikácie. Nevykonávať deštruktívne migrácie, neprepisovať existujúce používateľské projekty.
+
+### Windows desktop build (vývojový)
+
+Build potrebuje Node.js/npm a Python 3.12. Príkaz vytvorí inštalátor NSIS aj portable EXE:
+
+```powershell
+npm ci
+npm run build:win
+```
+
+Výstupy sú v `dist/`. Aplikácia ukladá nastavenia a SQLite databázu do vlastného priečinka v `%APPDATA%\PrecutTool`; automatická migrácia dát z pôvodnej inštalácie zatiaľ nie je implementovaná. Na skenovanie a prípravu videí treba lokálne dostupné `ffmpeg` a `ffprobe`; na OCR je potrebný Tesseract. Tieto systémové nástroje zatiaľ nie sú súčasťou EXE. VEGAS Pro je potrebný pre roundtrip exportu.
 
 ### Spustenie migrovaného baseline na vývoj
 

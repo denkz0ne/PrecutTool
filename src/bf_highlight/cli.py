@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .config import load_config, project_path
+from .config import ROOT, load_config, project_path
 from .db import connect, replace_events, replace_highlights, upsert_video
 from .detection import scan_video
 from .engagement import make_highlights
@@ -133,7 +133,7 @@ def command_vegas(args: argparse.Namespace) -> int:
     vegas_json = project_path(config, config["paths"]["vegas_json"])
     count = export_vegas(conn, vegas_json)
     output = Path(args.output).resolve()
-    bridge = Path(config["_root"]) / "scripts" / "BuildBlockFrontProject.cs"
+    bridge = ROOT / "scripts" / "BuildBlockFrontProject.cs"
     print(f"Approved clips exported: {count}")
     print(f"VEGAS input JSON: {vegas_json}")
     print(f"VEGAS bridge script: {bridge}")

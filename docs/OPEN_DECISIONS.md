@@ -14,8 +14,8 @@ This file lists **unresolved** decisions, not assumptions to be implemented as s
 | D-08 | Export output media policy | Prefer non-destructive references/current working behavior; expose alternative only if supported. | Agent |
 | D-09 | Final render identification when mixed with raw MP4 media | Implemented initial safe workflow: scan only linked VEGAS/render folders after file stability, exclude registered raw inputs, persist candidates, and require user confirmation before classifying a render as final. Missing/moved relinking, folder reveal, thumbnail caching and release-level playback coverage remain. | Agent |
 | D-10 | More event classes (streak, multikill, grenade) | Profile extensibility; do not promise full detector support without fixtures. | User later |
-| D-11 | Electron versus Tauri | Electron initial preference, decision after stack/backend/media packaging audit. | Agent |
-| D-12 | Packaging format and auto-updates | Installer minimum, portable preferably; auto-updates future unless simple and safe. | Agent then user |
+| D-11 | Electron versus Tauri | Electron selected for the first Windows shell. Local smoke verified the embedded app window and bundled authenticated backend; media/VEGAS acceptance still gates release. | Agent |
+| D-12 | Packaging format and auto-updates | NSIS installer and portable EXE both build with distinct filenames. Auto-updates remain future work; signing, clean-profile and upgrade/uninstall verification remain open. | Agent |
 | D-13 | Publication to Instagram/YouTube | Future milestone, not part of first EXE release. Prepare metadata pipeline but no unverified automatic uploads. | User later |
 | D-14 | Associated multiple `.veg` files | Data model should allow future support; review exact desired grouping after first prototype. | Agent then user |
 

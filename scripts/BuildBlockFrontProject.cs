@@ -165,8 +165,9 @@ public class EntryPoint
                 vegas.Project.Regions.Add(new Region(timelineStart, length, label));
                 foreach (VegasMarker marker in clip.EventMarkers)
                 {
-                    vegas.Project.Markers.Add(new Marker(Timecode.FromSeconds(marker.TimelineTime), marker.Type));
-                    log.WriteLine("event_marker type={0} source_time={1:0.000000} timeline_time={2:0.000000}", marker.Type, marker.SourceTime, marker.TimelineTime);
+                    string markerLabel = MarkerLabel(marker.Type);
+                    vegas.Project.Markers.Add(new Marker(Timecode.FromSeconds(marker.TimelineTime), markerLabel));
+                    log.WriteLine("event_marker type={0} source_time={1:0.000000} timeline_time={2:0.000000}", markerLabel, marker.SourceTime, marker.TimelineTime);
                 }
                 log.WriteLine("source={0}", clip.Source);
                 log.WriteLine("source_in={0:0.000} source_out={1:0.000}", clip.SourceIn, clip.SourceOut);
@@ -184,7 +185,59 @@ public class EntryPoint
             {
                 throw new ApplicationException("VEGAS Project.SaveProject returned false for: " + outputPath);
             }
+            double projectFps = payload.Project != null && payload.Project.Fps > 0.0 ? payload.Project.Fps : 60.0;
+            VerifySavedMarkers(vegas, outputPath, payload, projectFps, log);
             log.WriteLine("tracks={0} groups={1} regions={2}", vegas.Project.Tracks.Count, vegas.Project.TrackEventGroups.Count, vegas.Project.Regions.Count);
+        }
+    }
+
+    private static string MarkerLabel(string type)
+    {
+        switch ((type ?? "").Trim().ToLowerInvariant())
+        {
+            case "kill": return "Kill";
+            case "headshot": return "Headshot";
+            case "no_scope": return "No-scope";
+            case "death": return "Death";
+            case "first_blood": return "First Blood";
+            default: return String.IsNullOrEmpty(type) ? "Event" : type.Trim();
+        }
+    }
+
+    private static void VerifySavedMarkers(Vegas vegas, string outputPath, VegasPayload payload, double fps, StreamWriter log)
+    {
+        List<VegasMarker> expected = new List<VegasMarker>();
+        foreach (VegasClip clip in payload.Clips)
+        {
+            if (clip.EventMarkers != null) expected.AddRange(clip.EventMarkers);
+        }
+        vegas.OpenFile(outputPath);
+        List<Marker> actual = new List<Marker>();
+        foreach (Marker marker in vegas.Project.Markers) actual.Add(marker);
+        if (actual.Count != expected.Count)
+        {
+            throw new ApplicationException(String.Format("Saved VEGAS project has {0} event markers; expected {1}.", actual.Count, expected.Count));
+        }
+        double tolerance = (fps > 0.0 ? 0.5 / fps : 0.01) + 0.000001;
+        foreach (VegasMarker item in expected)
+        {
+            string label = MarkerLabel(item.Type);
+            int matchIndex = -1;
+            for (int i = 0; i < actual.Count; i++)
+            {
+                double actualTime = actual[i].Position.Nanos / 10000000.0;
+                if (actual[i].Label == label && Math.Abs(actualTime - item.TimelineTime) <= tolerance)
+                {
+                    matchIndex = i;
+                    log.WriteLine("verified_marker label={0} source_time={1:0.000000} timeline_time={2:0.000000}", label, item.SourceTime, actualTime);
+                    break;
+                }
+            }
+            if (matchIndex < 0)
+            {
+                throw new ApplicationException(String.Format("Saved VEGAS project is missing marker {0} at {1:0.000000}s.", label, item.TimelineTime));
+            }
+            actual.RemoveAt(matchIndex);
         }
     }
 

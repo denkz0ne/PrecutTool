@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 from typing import Any
 
 import yaml
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 DEFAULT_CONFIG = ROOT / "config" / "pipeline.yaml"
 
 
@@ -15,7 +16,7 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle) or {}
     data["_config_path"] = str(config_path)
-    data["_root"] = str(ROOT)
+    data["_root"] = str(config_path.resolve().parent.parent) if path else str(ROOT)
     return data
 
 

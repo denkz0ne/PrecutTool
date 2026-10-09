@@ -6,12 +6,14 @@
 logs/
 cache/
 .cache/
+work/
 tmp/
 temp/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
+.venv*/
 venv/
 node_modules/
 dist/
@@ -45,6 +47,7 @@ coverage/
 *.exe
 *.msi
 *.msix
+*.spec
 *.pfx
 *.p12
 *.key

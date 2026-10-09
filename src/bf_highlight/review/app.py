@@ -5,6 +5,7 @@ import logging
 import os
 import platform
 import queue
+import secrets
 import shutil
 import subprocess
 import sqlite3
@@ -256,6 +257,17 @@ def create_app(config: dict) -> FastAPI:
     app = FastAPI(title="PrecutTool")
     templates = Jinja2Templates(directory=str(ROOT / "src" / "bf_highlight" / "review" / "templates"))
     db_path = project_path(config, config["paths"]["database"])
+    desktop_token = os.environ.get("PRECUTTOOL_AUTH_TOKEN", "")
+
+    @app.middleware("http")
+    async def local_desktop_auth(request: Request, call_next):
+        if desktop_token and not secrets.compare_digest(request.headers.get("authorization", ""), "Bearer " + desktop_token):
+            return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+        response = await call_next(request)
+        if desktop_token:
+            response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
     def conn():
         return connect(db_path)
@@ -651,7 +663,7 @@ def create_app(config: dict) -> FastAPI:
         project_name = project["name"] if project and project["name"] else "Vegas_Project"
         export_dir = project["export_dir"] if project and project["export_dir"] else "exports"
         veg_path = default_veg_output_path(Path(config["_root"]), project_name, export_dir)
-        bridge = Path(config["_root"]) / "scripts" / "BuildBlockFrontProject.cs"
+        bridge = ROOT / "scripts" / "BuildBlockFrontProject.cs"
         launched = False
         command: list[str] = []
         prepared_path = output_path
