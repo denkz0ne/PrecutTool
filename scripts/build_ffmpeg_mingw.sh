@@ -45,6 +45,7 @@ configure_args=(
 )
 
 cd "${source_dir}"
+export revision="n9.0.2"
 ./configure "${configure_args[@]}"
 make -j"$(nproc)"
 make install
@@ -56,6 +57,7 @@ cat > "${package_dir}/BUILD-CONFIG.txt" <<EOF
 FFmpeg source commit: ${commit}
 Source archive SHA-256: ${source_sha256}
 Source archive: ${source_url}
+Upstream version identity: n9.0.2-22-g46d8f462ee (revision=n9.0.2, --extra-version=22-g46d8f462ee)
 Build script: scripts/build_ffmpeg_mingw.sh from the PrecutTool source repository
 Configure arguments: ${configure_args[*]}
 Build command: make -j\$(nproc) && make install
