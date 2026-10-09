@@ -7,6 +7,9 @@ PrecutTool packages `ffmpeg.exe` and `ffprobe.exe` from this pinned BtbN LGPL re
 - Download: <https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-06-13-06/ffmpeg-n9.0.2-22-g46d8f462ee-win64-lgpl-9.0.zip>
 - SHA-256: `a697c415abec5f10f1a62cd276ae2123350973a3454d58a3041c4176606fb173`
 - FFmpeg source revision reported by the binaries: `n9.0.2-22-g46d8f462ee`
+- Exact FFmpeg source commit: `46d8f462eeb87ee1f704d8c44a0ee24fca471ad1`
+- Exact upstream source archive: <https://github.com/FFmpeg/FFmpeg/archive/46d8f462eeb87ee1f704d8c44a0ee24fca471ad1.tar.gz>
+- Verified source archive SHA-256: `56999ad7cdcfbe520e989e38ac763341fab71b367ef8c20434117f8d1b7204a9` (17,330,308 bytes)
 - Archive license notice: `LICENSE.txt` (LGPL v3)
 - Files copied into the app: `ffmpeg.exe`, `ffprobe.exe`, and `LICENSE.txt` only
 - BtbN build workflow: [run 37462055680](https://github.com/BtbN/FFmpeg-Builds/actions/runs/37462055680), job `112270343585` (`win64, lgpl 9.0`, success)
@@ -22,7 +25,7 @@ The upstream `ffmpeg -buildconf` and `ffmpeg -L` were inspected for this pinned 
 
 This record is not a legal opinion and does not claim that source-distribution obligations are complete. Before redistributing the binary in a public PrecutTool release:
 
-1. Identify and preserve the exact FFmpeg source tree for `g46d8f462ee`, the BtbN build scripts/revision `9acad4a9ef1583096af7836cc1e9c8cbcb4d3950`, and corresponding source or notices for every linked library in `-buildconf`.
+1. Preserve the exact FFmpeg source tree at `46d8f462eeb87ee1f704d8c44a0ee24fca471ad1`, the BtbN build scripts/revision `9acad4a9ef1583096af7836cc1e9c8cbcb4d3950`, and corresponding source or notices for every linked library in `-buildconf`.
 2. Determine the applicable source offer and redistribution terms for the actual executable distribution model; verify corresponding-source coverage and any required written offer duration/availability.
 3. Publish the applicable source bundle or stable source-offer link alongside the Windows assets, with the license and build configuration records.
 4. Include an About/license notice in the application and a notice/link next to the GitHub release download.
