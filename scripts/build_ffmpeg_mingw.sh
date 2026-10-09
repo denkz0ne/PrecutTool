@@ -36,6 +36,7 @@ configure_args=(
   --disable-ffplay
   --enable-d3d11va
   --enable-mediafoundation
+  --extra-version=22-g46d8f462ee
   --enable-static
   --disable-shared
   --prefix="${prefix}"
