@@ -11,6 +11,7 @@ import numpy as np
 
 
 _score_reader: Any = None
+DETECTOR_VERSION = "blockfront-score-hud-2"
 
 
 class DetectionCancelled(Exception):
@@ -73,6 +74,36 @@ def classify_score_event(value: str) -> dict[str, Any] | None:
             return None
         tags.append("score")
     return {"event_type": event_type, "tags": list(dict.fromkeys(tags)), "text": text}
+
+
+def classify_score_events(value: str) -> list[dict[str, Any]]:
+    """Return independently addressable events from one OCR reward-stack observation."""
+    text = normalize_score_text(value)
+    if not text:
+        return []
+    bot_kills = len(re.findall(r"\bBOT\s+KILL\b", text))
+    kill_count = len(re.findall(r"\bKILL(?:S)?\b", text))
+    real_kill = kill_count > bot_kills
+    legacy = classify_score_event(value)
+    result: list[dict[str, Any]] = []
+    if real_kill:
+        result.append({"event_type": "kill", "tags": ["kill"], "text": text})
+    if re.search(r"HE(?:AD|[A-Z]D)\s*SHOT(?:S)?\b", text) or re.search(r"\bHS\b", text):
+        result.append({"event_type": "headshot", "tags": ["headshot"], "text": text})
+    if re.search(r"\bNO\s* SCOPE\b|\bNOSCOPE\b", text):
+        result.append({"event_type": "no_scope", "tags": ["no_scope"], "text": text})
+    if re.search(r"\bDEATH\b", text):
+        result.append({"event_type": "death", "tags": ["death"], "text": text})
+    if re.search(r"\bFIRST\s+BLOOD\b", text):
+        result.append({"event_type": "first_blood", "tags": ["first blood"], "text": text})
+    if result:
+        return result
+    # Retain legacy non-highlight score observations for compatibility, except assist-only/bot-only.
+    if legacy and legacy["event_type"] != "bot_kill":
+        retained_tags = [tag for tag in legacy["tags"] if tag not in {"assist", "bot"}]
+        if retained_tags:
+            return [{**legacy, "tags": retained_tags}]
+    return []
 
 
 def read_score_text(image: np.ndarray) -> str:
@@ -256,20 +287,21 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
         if is_reward_change:
             last_ocr_timestamp = timestamp
             ocr_attempts += 1
-        event = classify_score_event(text)
-        if event and event["text"] != previous_text:
+        classified = classify_score_events(text)
+        if classified and classified[0]["text"] != previous_text:
             confidence = min(0.98, 0.65 + min(score_delta, 35.0) / 100.0)
-            raw_events.append({
-                "video_id": video_id,
-                "timestamp": timestamp,
-                "event_type": event["event_type"],
-                "confidence": confidence,
-                "signals": {"score_hud_delta": round(score_delta, 3), "score_text": event["text"], "tags": event["tags"]},
-            })
-            if diagnostic:
-                diagnostic(f"event t={timestamp:.3f} type={event['event_type']} tags={','.join(event['tags'])} delta={score_delta:.6f} text={event['text']}")
+            for event in classified:
+                raw_events.append({
+                    "video_id": video_id,
+                    "timestamp": timestamp,
+                    "event_type": event["event_type"],
+                    "confidence": confidence,
+                    "signals": {"detector_version": DETECTOR_VERSION, "score_hud_delta": round(score_delta, 3), "score_text": event["text"], "tags": event["tags"]},
+                })
+                if diagnostic:
+                    diagnostic(f"event t={timestamp:.3f} type={event['event_type']} tags={','.join(event['tags'])} delta={score_delta:.6f} text={event['text']}")
         if text:
-            previous_text = event["text"] if event else text
+            previous_text = classified[0]["text"] if classified else text
         elif is_reward_change:
             # A cleared reward area lets the same reward text count again later.
             previous_text = ""
@@ -284,13 +316,10 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
 
 
 def dedupe_events(events: list[dict[str, Any]], min_gap: float = 1.5) -> list[dict[str, Any]]:
-    if not events:
-        return []
-    events = sorted(events, key=lambda item: item["timestamp"])
-    kept: list[dict[str, Any]] = []
-    for event in events:
-        if not kept or event["timestamp"] - kept[-1]["timestamp"] >= min_gap:
-            kept.append(event)
-        elif event["confidence"] > kept[-1]["confidence"]:
-            kept[-1] = event
-    return kept
+    # Time proximity alone cannot distinguish repeated OCR observations from two kills.
+    unique: dict[tuple[float, str, str], dict[str, Any]] = {}
+    for event in sorted(events, key=lambda item: item["timestamp"]):
+        key = (round(float(event["timestamp"]), 3), str(event["event_type"]), str(event.get("signals", {}).get("score_text", "")))
+        if key not in unique or float(event["confidence"]) > float(unique[key]["confidence"]):
+            unique[key] = event
+    return sorted(unique.values(), key=lambda item: item["timestamp"])

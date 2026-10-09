@@ -1,6 +1,6 @@
 import unittest
 
-from bf_highlight.detection import classify_score_event
+from bf_highlight.detection import classify_score_event, classify_score_events, dedupe_events
 
 
 class ScoreDetectionTests(unittest.TestCase):
@@ -38,3 +38,19 @@ class ScoreDetectionTests(unittest.TestCase):
         event = classify_score_event("+1 Assist +1 Capture +1 Defend")
         self.assertEqual("score_event", event["event_type"])
         self.assertEqual(["assist", "capture", "defend"], event["tags"])
+
+    def test_atomic_classification_ignores_bot_and_assist_but_keeps_real_events(self):
+        self.assertEqual([], classify_score_events("+50 BOT KILL +1 ASSIST"))
+        events = classify_score_events("+50 BOT KILL +1 ASSIST +100 KILL +50 HEADSHOT +25 FIRST BLOOD")
+        self.assertEqual(["kill", "headshot", "first_blood"], [item["event_type"] for item in events])
+
+    def test_no_scope_is_an_atomic_event(self):
+        events = classify_score_events("+50 NO-SCOPE KILL")
+        self.assertEqual(["kill", "no_scope"], [item["event_type"] for item in events])
+
+    def test_dedupe_does_not_suppress_distinct_adjacent_kills(self):
+        events = [
+            {"timestamp": 10.0, "event_type": "kill", "confidence": 0.8, "signals": {"score_text": "+100 KILL"}},
+            {"timestamp": 10.4, "event_type": "kill", "confidence": 0.8, "signals": {"score_text": "+100 KILL"}},
+        ]
+        self.assertEqual([10.0, 10.4], [event["timestamp"] for event in dedupe_events(events, min_gap=0.75)])

@@ -4,19 +4,29 @@ from bf_highlight.engagement import make_highlights
 
 
 class EngagementTests(unittest.TestCase):
-    def test_every_kill_creates_its_own_fixed_preroll_and_postroll_clip(self):
+    def test_ignored_bot_kill_does_not_create_clip_and_real_event_keeps_legacy_padding(self):
         config = {}
         events = [
             {"video_id": 1, "timestamp": 2.0, "event_type": "bot_kill", "confidence": 0.7, "signals": {"tags": ["kill", "bot"]}},
             {"video_id": 1, "timestamp": 25.5, "event_type": "kill", "confidence": 0.9, "signals": {"tags": ["kill", "headshot"]}},
         ]
         highlights = make_highlights(1, 60.0, events, config)
-        self.assertEqual(2, len(highlights))
-        self.assertEqual((0.0, 5.0), (highlights[0]["start"], highlights[0]["end"]))
-        self.assertEqual((15.5, 28.5), (highlights[1]["start"], highlights[1]["end"]))
+        self.assertEqual(1, len(highlights))
+        self.assertEqual((15.5, 28.5), (highlights[0]["start"], highlights[0]["end"]))
         self.assertEqual("draft", highlights[0]["status"])
-        self.assertEqual("kill, bot", highlights[0]["tags"])
-        self.assertEqual("kill, headshot", highlights[1]["tags"])
+        self.assertEqual("kill, headshot", highlights[0]["tags"])
+
+    def test_overlapping_windows_merge_and_keep_all_event_markers(self):
+        events = [
+            {"timestamp": 20.0, "event_type": "kill", "confidence": 0.8, "signals": {"tags": ["kill"]}},
+            {"timestamp": 31.0, "event_type": "headshot", "confidence": 0.9, "signals": {"tags": ["headshot"]}},
+            {"timestamp": 42.0, "event_type": "kill", "confidence": 0.7, "signals": {"tags": ["kill"]}},
+        ]
+        highlights = make_highlights(1, 60.0, events, {})
+        self.assertEqual(1, len(highlights))
+        self.assertEqual((10.0, 45.0), (highlights[0]["start"], highlights[0]["end"]))
+        self.assertEqual([20.0, 31.0, 42.0], [marker["time"] for marker in highlights[0]["kills"]])
+        self.assertEqual("kill, headshot", highlights[0]["tags"])
 
     def test_kill_postroll_is_clamped_to_video_end(self):
         highlights = make_highlights(1, 30.0, [{"video_id": 1, "timestamp": 29.0, "event_type": "kill", "confidence": 0.8, "signals": {"tags": ["kill"]}}], {})
