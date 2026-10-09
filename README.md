@@ -34,6 +34,9 @@ Nový projekt → názov + priečinky → ručný Scan folders
 - [Kompletné produktové a technické zadanie](docs/PRECUTTOOL_SPEC.md)
 - [Etapy implementácie a testovacie kritériá](docs/IMPLEMENTATION_PLAN.md)
 - [Pokyny pre kódovacieho agenta](AGENTS.md)
+- [Otvorené rozhodnutia](docs/OPEN_DECISIONS.md)
+- [Priebežný stav implementácie](docs/PROGRESS.md)
+- [GitHub Issues – úlohy P0 až P8](https://github.com/denkz0ne/PrecutTool/issues)
 
 ## Plánované funkčné časti
 
