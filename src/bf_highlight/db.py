@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS projects (
   export_dir TEXT NOT NULL DEFAULT 'data',
   vegas_json TEXT NOT NULL DEFAULT 'data/vegas_approved_highlights.json',
   file_filters TEXT NOT NULL DEFAULT '.mp4, .mkv, .mov, .m4v',
+  vegas_project_path TEXT NOT NULL DEFAULT '',
+  render_dirs TEXT NOT NULL DEFAULT '',
   archived INTEGER NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -87,6 +89,21 @@ CREATE TABLE IF NOT EXISTS detection_jobs (
   error TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS final_renders (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  mtime_ns INTEGER NOT NULL DEFAULT 0,
+  duration REAL NOT NULL DEFAULT 0,
+  width INTEGER NOT NULL DEFAULT 0,
+  height INTEGER NOT NULL DEFAULT 0,
+  video_codec TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'checking',
+  last_seen_at REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(project_id, path)
+);
 """
 
 
@@ -107,6 +124,8 @@ def migrate(conn: sqlite3.Connection) -> None:
         "vegas_json": "ALTER TABLE projects ADD COLUMN vegas_json TEXT NOT NULL DEFAULT 'data/vegas_approved_highlights.json'",
         "file_filters": "ALTER TABLE projects ADD COLUMN file_filters TEXT NOT NULL DEFAULT '.mp4, .mkv, .mov, .m4v'",
         "archived": "ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+        "vegas_project_path": "ALTER TABLE projects ADD COLUMN vegas_project_path TEXT NOT NULL DEFAULT ''",
+        "render_dirs": "ALTER TABLE projects ADD COLUMN render_dirs TEXT NOT NULL DEFAULT ''",
     }
     for column, statement in project_migrations.items():
         if column not in project_columns:

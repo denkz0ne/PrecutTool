@@ -18,7 +18,7 @@ review = ["fastapi"]
 ocr = ["pytesseract", "rapidfuzz"]
 watch = ["watchdog"]
 analysis = ["scipy"]
-dev = ["pytest"]
+dev = ["pytest", "httpx"]
 
 [project.scripts]
 bf-highlight = "bf_highlight.cli:main"

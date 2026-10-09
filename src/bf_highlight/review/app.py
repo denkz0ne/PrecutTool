@@ -20,6 +20,7 @@ from ..db import add_activity_log, add_highlight, connect, delete_highlight, del
 from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
 from ..export import export_master, export_vegas
+from ..final_renders import list_final_renders, scan_final_renders
 from ..ffmpeg import iter_videos
 from ..ingest import media_info
 from ..media_delete import assert_video_delete_allowed, send_to_recycle_bin
@@ -58,6 +59,8 @@ class ProjectUpdate(BaseModel):
     export_dir: str = "data"
     vegas_json: str = "data/vegas_approved_highlights.json"
     file_filters: str = ".mp4, .mkv, .mov, .m4v"
+    vegas_project_path: str = ""
+    render_dirs: str = ""
 
 
 class ProjectScanRequest(BaseModel):
@@ -396,6 +399,8 @@ def create_app(config: dict) -> FastAPI:
                 "export_dir": row["export_dir"],
                 "vegas_json": row["vegas_json"],
                 "file_filters": row["file_filters"],
+                "vegas_project_path": row["vegas_project_path"],
+                "render_dirs": row["render_dirs"],
                 "video_count": row["video_count"],
                 "clip_count": row["clip_count"],
                 "selected_seconds": row["selected_seconds"],
@@ -453,7 +458,7 @@ def create_app(config: dict) -> FastAPI:
             cursor = db.execute(
                 """
                 UPDATE projects
-                SET name = ?, input_dir = ?, work_dir = ?, export_dir = ?, vegas_json = ?, file_filters = ?
+                SET name = ?, input_dir = ?, work_dir = ?, export_dir = ?, vegas_json = ?, file_filters = ?, vegas_project_path = ?, render_dirs = ?
                 WHERE id = ?
                 """,
                 (
@@ -463,6 +468,8 @@ def create_app(config: dict) -> FastAPI:
                     update.export_dir.strip() or "data",
                     update.vegas_json.strip() or "data/vegas_approved_highlights.json",
                     update.file_filters.strip() or ".mp4, .mkv, .mov, .m4v",
+                    update.vegas_project_path.strip(),
+                    update.render_dirs.strip(),
                     project_id,
                 ),
             )
@@ -515,6 +522,55 @@ def create_app(config: dict) -> FastAPI:
                 queued += 1
         export_master(db, project_path(config, config["paths"]["export_json"]))
         return JSONResponse({"ok": True, **result, "detection_queued": queued})
+
+    @app.get("/api/projects/{project_id}/final-renders")
+    def project_final_renders(project_id: int):
+        db = conn()
+        try:
+            if not db.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+                raise HTTPException(status_code=404, detail="Project not found")
+            return list_final_renders(db, project_id)
+        finally:
+            db.close()
+
+    @app.post("/api/projects/{project_id}/final-renders/refresh")
+    def refresh_project_final_renders(project_id: int):
+        db = conn()
+        try:
+            result = scan_final_renders(db, config, project_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        finally:
+            db.close()
+        return JSONResponse({"ok": True, **result})
+
+    @app.post("/api/final-renders/{render_id}/state")
+    def set_final_render_state(render_id: int, state: str):
+        if state not in {"confirmed", "rejected"}:
+            raise HTTPException(status_code=400, detail="State must be confirmed or rejected.")
+        db = conn()
+        try:
+            cursor = db.execute("UPDATE final_renders SET state=? WHERE id=? AND state IN ('candidate', 'confirmed', 'rejected')", (state, render_id))
+            db.commit()
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Final render candidate not found.")
+        finally:
+            db.close()
+        return JSONResponse({"ok": True, "state": state})
+
+    @app.get("/final-renders/{render_id}/media")
+    def final_render_media(render_id: int):
+        db = conn()
+        try:
+            row = db.execute("SELECT path, state FROM final_renders WHERE id=?", (render_id,)).fetchone()
+            if not row or row["state"] not in {"candidate", "confirmed"}:
+                raise HTTPException(status_code=404, detail="Final render is unavailable.")
+            path = Path(row["path"])
+            if not path.is_file():
+                raise HTTPException(status_code=404, detail="Final render file is missing.")
+            return FileResponse(path)
+        finally:
+            db.close()
 
     @app.post("/api/projects/{project_id}/export/vegas")
     def export_project_for_vegas(project_id: int, request: VegasExportRequest):

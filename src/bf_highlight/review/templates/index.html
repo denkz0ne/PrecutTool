@@ -103,6 +103,9 @@
     .project-grid { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 10px; }
     .stat-box { background: #101b2d; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
     .stat-box strong { display: block; font-size: 24px; margin-bottom: 4px; }
+    .final-renders { display: grid; gap: 10px; background: #101b2d; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+    .final-render-card { display: grid; gap: 8px; border-top: 1px solid var(--line); padding: 12px 0; }
+    .final-render-card video { max-height: 68vh; }
     .workarea { min-width: 0; display: grid; grid-template-rows: 58px auto 112px 1fr; background: #08111f; overflow: hidden; }
     .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 14px; border-bottom: 1px solid var(--line); background: #101b2d; }
     .toolbar-left, .toolbar-right { display: flex; gap: 8px; align-items: center; }
@@ -245,6 +248,8 @@
       <label class="field"><span>Work folder</span><div class="folder-row"><input id="projectWorkFolder" type="text"><button type="button" class="browse-folder" data-folder-target="projectWorkFolder">Browse</button></div></label>
       <label class="field"><span>Export folder</span><div class="folder-row"><input id="projectExportFolder" type="text"><button type="button" class="browse-folder" data-folder-target="projectExportFolder">Browse</button></div></label>
       <label class="field"><span>VEGAS JSON</span><input id="projectVegasJson" type="text" value="data/vegas_approved_highlights.json"></label>
+      <label class="field"><span>VEGAS project (.veg)</span><div class="folder-row"><input id="projectVegasProject" type="text" placeholder="Optional linked project file"><button type="button" class="browse-folder" data-folder-target="projectVegasProject">Browse</button></div></label>
+      <label class="field"><span>Render folders</span><div class="folder-row"><textarea id="projectRenderDirs" placeholder="One folder per line"></textarea><button type="button" class="browse-folder" data-folder-target="projectRenderDirs" data-folder-append="true">Browse</button></div></label>
       <label class="field"><span>File filters</span><input id="projectFileFilters" type="text" value=".mp4, .mkv"></label>
       <div class="actions"><button id="saveProject" class="primary">Save project</button><button id="addProjectFolder">Add folder</button></div>
       <div class="statusline" id="projectStatusLine"></div>
@@ -253,7 +258,7 @@
   </aside>
 </main>
 <script>
-let videos = [], items = [], projects = [], activityLogs = [], detectionStates = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
+let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], detectionStates = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
 const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject");
 async function loadData() {
@@ -267,6 +272,8 @@ async function loadData() {
   items = await hr.json(); videos = await vr.json(); activityLogs = ar && ar.ok ? await ar.json() : []; detectionStates = dr && dr.ok ? await dr.json() : {};
   projects = pr && pr.ok ? await pr.json() : fallbackProjects();
   if (!projects.some(project => Number(project.id) === Number(activeProjectId)) && projects.length) activeProjectId = Number(projects[0].id);
+  const fr = await fetch(`/api/projects/${activeProjectId}/final-renders`).catch(() => null);
+  finalRenders = fr && fr.ok ? await fr.json() : [];
   exportSelection = new Set([...exportSelection].filter(id => projectItems().some(clip => clip.id === id)));
   if (currentSource && !projectVideos().some(video => video.source === currentSource)) currentSource = "";
   if (!currentSource && projectVideos().length) currentSource = projectVideos()[0].source;
@@ -485,8 +492,13 @@ function renderProjectView(){
     </div>
     <div class="stat-box"><span class="panel-subtitle">${formatTime(project.selected_seconds || 0)} selected time. Use Clips to mark and export clips for VEGAS.</span></div>
     <div class="clip-list">${selectedClips.map(clip => `<button class="clip-row" data-project-clip="${clip.id}"><span class="row-title">${escapeHtml(labelFor(clip))}</span><span class="row-meta"><span>${escapeHtml(fileName(clip.source))}</span><span>${Number(clip.start).toFixed(2)} - ${Number(clip.end).toFixed(2)}s</span>${clip.tags ? `<span>${escapeHtml(clip.tags)}</span>` : ""}</span></button>`).join("") || `<div class="row-meta">No selected clips yet.</div>`}</div>
+    <section class="final-renders"><div class="panel-head"><h3 class="panel-title">Final renders</h3><button id="refreshFinalRenders">Refresh</button></div>
+      ${finalRenders.map(render => `<article class="final-render-card"><div class="row-title">${escapeHtml(fileName(render.path))}</div><div class="row-meta">${render.state === "checking" ? "Waiting for file to finish writing" : render.state === "failed" ? "Could not read this video" : `${formatTime(render.duration)} · ${render.width}×${render.height} · ${escapeHtml(render.video_codec)}`} · ${escapeHtml(render.state)}</div>${["candidate", "confirmed"].includes(render.state) ? `<video controls preload="metadata" src="/final-renders/${render.id}/media"></video>` : ""}${render.state === "candidate" ? `<div class="actions"><button data-confirm-render="${render.id}" class="primary">Confirm final render</button><button data-reject-render="${render.id}">Not a final render</button></div>` : render.state === "confirmed" ? `<button data-reject-render="${render.id}">Unmark</button>` : ""}</article>`).join("") || `<div class="row-meta">No render candidates yet. Link a VEGAS project or render folder in Project settings, then refresh.</div>`}
+    </section>
   `;
   projectView.querySelectorAll("[data-project-clip]").forEach(button => button.onclick = () => selectClipFromLibrary(button.dataset.projectClip));
+  const refresh = document.getElementById("refreshFinalRenders"); if (refresh) refresh.onclick = refreshFinalRenderList;
+  projectView.querySelectorAll("[data-confirm-render], [data-reject-render]").forEach(button => button.onclick = () => changeFinalRenderState(button.dataset.confirmRender || button.dataset.rejectRender, button.hasAttribute("data-confirm-render") ? "confirmed" : "rejected"));
 }
 function renderProjectInspector(){
   const project = activeProject();
@@ -496,6 +508,8 @@ function renderProjectInspector(){
   projectExportFolder.value = project.export_dir || "data";
   projectVegasJson.value = project.vegas_json || "data/vegas_approved_highlights.json";
   projectFileFilters.value = project.file_filters || ".mp4, .mkv";
+  document.getElementById("projectVegasProject").value = project.vegas_project_path || "";
+  document.getElementById("projectRenderDirs").value = project.render_dirs || "";
 }
 function renderTimeline(){
   renderTimeRuler();
@@ -674,7 +688,23 @@ function projectPayload(){
     export_dir: projectExportFolder.value.trim() || "data",
     vegas_json: projectVegasJson.value.trim() || "data/vegas_approved_highlights.json",
     file_filters: projectFileFilters.value.trim() || ".mp4, .mkv, .mov, .m4v",
+    vegas_project_path: document.getElementById("projectVegasProject").value.trim(),
+    render_dirs: document.getElementById("projectRenderDirs").value.trim(),
   };
+}
+async function refreshFinalRenderList(){
+  projectStatusLine.textContent = "Checking linked VEGAS folders for stable video files...";
+  await saveProjectSettings(true);
+  const response = await fetch(`/api/projects/${activeProjectId}/final-renders/refresh`, {method:"POST"});
+  const result = await response.json();
+  if (!response.ok) { projectStatusLine.textContent = result.detail || "Could not scan render folders"; return; }
+  projectStatusLine.textContent = `Render scan: ${result.ready} ready, ${result.checking} still stabilizing, ${result.failed} unreadable.`;
+  await loadData();
+}
+async function changeFinalRenderState(id, state){
+  const response = await fetch(`/api/final-renders/${id}/state?state=${state}`, {method:"POST"});
+  if (!response.ok) { projectStatusLine.textContent = await response.text(); return; }
+  await loadData();
 }
 function projectInputFolderLines(){
   return projectInputFolders.value.split(/\r?\n/).map(folder => folder.trim()).filter(Boolean);
