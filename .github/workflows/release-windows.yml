@@ -49,7 +49,7 @@ jobs:
       - name: Run release checks
         shell: pwsh
         run: |
-          py -3.12 -m pip install -e ".[dev]"
+          py -3.12 -m pip install -e ".[dev,ocr,watch,analysis]"
           py -3.12 -m pytest -q
           npm run test:desktop
           npm audit --omit=dev --audit-level=moderate

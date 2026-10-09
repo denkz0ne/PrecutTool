@@ -28,7 +28,7 @@ jobs:
           python-version: '3.12'
       - run: npm ci
       - name: Install Python test dependencies
-        run: py -3.12 -m pip install -e ".[dev]"
+        run: py -3.12 -m pip install -e ".[dev,ocr,watch,analysis]"
       - name: Run Python suite
         run: py -3.12 -m pytest -q
       - name: Run desktop checks
