@@ -2,7 +2,7 @@
 
 **PrecutTool** je lokálna desktopová aplikácia pre Windows, ktorá zrýchľuje cestu od dlhých herných záznamov cez detekciu udalostí a ručný výber highlightov až po strih v **VEGAS Pro** a kontrolu finálnych renderov.
 
-> **Stav repozitára:** Nový projektový repozitár. Obsahuje produktové zadanie a plán migrácie existujúcej aplikácie; samotný existujúci zdrojový kód zatiaľ nemusí byť v repozitári. Agent má najprv vykonať audit lokálnej aplikácie, až potom začať s migráciou a implementáciou. Toto nie je potvrdenie, že požiadavky už sú naprogramované.
+> **Stav repozitára (2026-10-09):** Do vetvy `chore/import-legacy-source` bol po audite skopírovaný zdrojový kód existujúcej aplikácie ako migračný baseline. Lokálne projekty, databáza, nahrávky, exporty a osobná konfigurácia zostávajú mimo verejného repozitára. Zdroj ešte nie je prepracovaný na cieľovú desktopovú aplikáciu.
 
 ## Cieľový workflow
 
@@ -47,6 +47,19 @@ Cieľová distribúcia je **samostatná Windows EXE desktopová aplikácia** (in
 ### Poznámka k aktuálnej fáze
 
 Dokumenty sú schválením smeru vývoja, **nie dôkazom aktuálneho správania kódu**. Všetky technológie, existujúce formáty exportu a migračné možnosti sa musia overiť auditom aktuálnej lokálnej aplikácie. Nevykonávať deštruktívne migrácie, neprepisovať existujúce používateľské projekty.
+
+### Spustenie migrovaného baseline na vývoj
+
+Toto je dočasný Python/browser baseline, nie finálna EXE aplikácia. Vo Windows PowerShelli:
+
+```powershell
+py -3.12 -m pip install -e ".[dev,ocr,watch,analysis]"
+Copy-Item config\pipeline.example.yaml config\pipeline.yaml
+# Doplň lokálne cesty k FFmpeg/ffprobe a zdrojovým priečinkom do pipeline.yaml.
+.\start_blockfront_review.cmd --no-browser
+```
+
+Audit, obmedzenia migrácie a rollback sú v [docs/BASELINE_AUDIT.md](docs/BASELINE_AUDIT.md). Historické poznámky pôvodnej aplikácie sú v `docs/legacy/`.
 
 ## Repozitár
 

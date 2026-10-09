@@ -1,0 +1,324 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+
+CLIP_STATUSES = {"draft", "candidate", "selected", "used"}
+VIDEO_REVIEW_STATUSES = {"new", "in_progress", "done"}
+
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS projects (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  input_dir TEXT NOT NULL DEFAULT '',
+  work_dir TEXT NOT NULL DEFAULT '',
+  export_dir TEXT NOT NULL DEFAULT 'data',
+  vegas_json TEXT NOT NULL DEFAULT 'data/vegas_approved_highlights.json',
+  file_filters TEXT NOT NULL DEFAULT '.mp4, .mkv, .mov, .m4v',
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS videos (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL DEFAULT 1 REFERENCES projects(id) ON DELETE CASCADE,
+  path TEXT NOT NULL UNIQUE,
+  sha256 TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  duration REAL NOT NULL,
+  fps REAL NOT NULL,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  video_codec TEXT NOT NULL,
+  audio_codec TEXT NOT NULL,
+  audio_channels INTEGER,
+  review_status TEXT NOT NULL DEFAULT 'new',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_videos_hash_size ON videos(sha256, size_bytes);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY,
+  video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  timestamp REAL NOT NULL,
+  event_type TEXT NOT NULL,
+  confidence REAL NOT NULL,
+  signals_json TEXT NOT NULL,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS highlights (
+  id INTEGER PRIMARY KEY,
+  video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  start REAL NOT NULL,
+  end REAL NOT NULL,
+  category TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  tags TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  confidence REAL NOT NULL,
+  approved INTEGER,
+  kills_json TEXT NOT NULL,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS activity_logs (
+  id INTEGER PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  message TEXT NOT NULL
+);
+"""
+
+
+def connect(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    migrate(conn)
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    default_project_id(conn)
+    project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+    project_migrations = {
+        "export_dir": "ALTER TABLE projects ADD COLUMN export_dir TEXT NOT NULL DEFAULT 'data'",
+        "vegas_json": "ALTER TABLE projects ADD COLUMN vegas_json TEXT NOT NULL DEFAULT 'data/vegas_approved_highlights.json'",
+        "file_filters": "ALTER TABLE projects ADD COLUMN file_filters TEXT NOT NULL DEFAULT '.mp4, .mkv, .mov, .m4v'",
+        "archived": "ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    }
+    for column, statement in project_migrations.items():
+        if column not in project_columns:
+            conn.execute(statement)
+    highlight_columns = {row["name"] for row in conn.execute("PRAGMA table_info(highlights)").fetchall()}
+    highlight_migrations = {
+        "status": "ALTER TABLE highlights ADD COLUMN status TEXT NOT NULL DEFAULT 'draft'",
+        "tags": "ALTER TABLE highlights ADD COLUMN tags TEXT NOT NULL DEFAULT ''",
+        "notes": "ALTER TABLE highlights ADD COLUMN notes TEXT NOT NULL DEFAULT ''",
+    }
+    for column, statement in highlight_migrations.items():
+        if column not in highlight_columns:
+            conn.execute(statement)
+    video_columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)").fetchall()}
+    video_migrations = {
+        "review_status": "ALTER TABLE videos ADD COLUMN review_status TEXT NOT NULL DEFAULT 'new'",
+        "project_id": "ALTER TABLE videos ADD COLUMN project_id INTEGER NOT NULL DEFAULT 1 REFERENCES projects(id) ON DELETE CASCADE",
+    }
+    for column, statement in video_migrations.items():
+        if column not in video_columns:
+            conn.execute(statement)
+    conn.execute("UPDATE highlights SET status = 'selected' WHERE approved = 1 AND status IN ('candidate', 'manual')")
+    conn.execute("UPDATE highlights SET status = 'draft' WHERE status IN ('manual', 'rejected', 'exported', 'reserve')")
+    conn.execute("UPDATE highlights SET status = 'draft' WHERE status NOT IN ('draft', 'candidate', 'selected', 'used')")
+    conn.execute("UPDATE videos SET review_status = 'new' WHERE review_status NOT IN ('new', 'in_progress', 'done')")
+    conn.commit()
+
+
+def default_project_id(conn: sqlite3.Connection) -> int:
+    conn.execute(
+        """
+        INSERT INTO projects(id, name, input_dir, work_dir)
+        VALUES(1, 'BlockFront', '', '')
+        ON CONFLICT(id) DO NOTHING
+        """
+    )
+    conn.commit()
+    return 1
+
+
+def add_activity_log(conn: sqlite3.Connection, message: str) -> None:
+    value = message.strip()
+    if not value:
+        return
+    created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn.execute("INSERT INTO activity_logs(created_at, message) VALUES(?, ?)", (created_at, value))
+    conn.execute(
+        "DELETE FROM activity_logs WHERE id NOT IN (SELECT id FROM activity_logs ORDER BY id DESC LIMIT 100)"
+    )
+    conn.commit()
+
+
+def recent_activity_logs(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT created_at, message FROM activity_logs ORDER BY id ASC LIMIT 100").fetchall()
+
+
+def upsert_video(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
+    existing = conn.execute("SELECT id FROM videos WHERE sha256 = ? AND size_bytes = ?", (row["sha256"], row["size_bytes"])).fetchone()
+    if existing:
+        return int(existing["id"])
+    conn.execute(
+        """
+        INSERT INTO videos(project_id, path, sha256, size_bytes, duration, fps, width, height, video_codec, audio_codec, audio_channels)
+        VALUES(:project_id, :path, :sha256, :size_bytes, :duration, :fps, :width, :height, :video_codec, :audio_codec, :audio_channels)
+        ON CONFLICT(path) DO UPDATE SET
+          project_id=excluded.project_id,
+          sha256=excluded.sha256,
+          size_bytes=excluded.size_bytes,
+          duration=excluded.duration,
+          fps=excluded.fps,
+          width=excluded.width,
+          height=excluded.height,
+          video_codec=excluded.video_codec,
+          audio_codec=excluded.audio_codec,
+          audio_channels=excluded.audio_channels
+        """,
+        {**row, "project_id": row.get("project_id", default_project_id(conn))},
+    )
+    conn.commit()
+    return int(conn.execute("SELECT id FROM videos WHERE path = ?", (row["path"],)).fetchone()["id"])
+
+
+def replace_events(conn: sqlite3.Connection, video_id: int, events: list[dict[str, Any]]) -> None:
+    conn.execute("DELETE FROM events WHERE video_id = ?", (video_id,))
+    conn.executemany(
+        "INSERT INTO events(video_id, timestamp, event_type, confidence, signals_json) VALUES(?, ?, ?, ?, ?)",
+        [(video_id, e["timestamp"], e["event_type"], e["confidence"], json.dumps(e["signals"], ensure_ascii=False)) for e in events],
+    )
+    conn.commit()
+
+
+def replace_highlights(conn: sqlite3.Connection, video_id: int, highlights: list[dict[str, Any]]) -> None:
+    conn.execute("DELETE FROM highlights WHERE video_id = ?", (video_id,))
+    conn.executemany(
+        """
+        INSERT INTO highlights(video_id, start, end, category, status, tags, notes, confidence, approved, kills_json)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            (
+                video_id,
+                h["start"],
+                h["end"],
+                h["category"],
+                h.get("status", "draft"),
+                h.get("tags", "auto"),
+                h.get("notes", ""),
+                h["confidence"],
+                None,
+                json.dumps(h["kills"], ensure_ascii=False),
+            )
+            for h in highlights
+        ],
+    )
+    conn.commit()
+
+
+def replace_detected_highlights(conn: sqlite3.Connection, video_id: int, highlights: list[dict[str, Any]]) -> None:
+    """Replace only clips created by the score-HUD detector for one video."""
+    conn.execute("DELETE FROM highlights WHERE video_id = ? AND notes LIKE 'AUTO_SCORE:%'", (video_id,))
+    conn.executemany(
+        """
+        INSERT INTO highlights(video_id, start, end, category, status, tags, notes, confidence, kills_json, approved)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        """,
+        [
+            (
+                video_id,
+                h["start"],
+                h["end"],
+                h["category"],
+                h.get("status", "draft"),
+                h.get("tags", "kill"),
+                h.get("notes", "AUTO_SCORE:"),
+                h["confidence"],
+                json.dumps(h.get("kills", [])),
+            )
+            for h in highlights
+        ],
+    )
+    conn.commit()
+
+
+def set_review(
+    conn: sqlite3.Connection,
+    highlight_id: int,
+    approved: bool | None,
+    start: float,
+    end: float,
+    category: str | None = None,
+    status: str | None = None,
+    tags: str | None = None,
+    notes: str | None = None,
+) -> None:
+    if status is not None and status not in CLIP_STATUSES:
+        raise ValueError(f"Unsupported clip status: {status}")
+    value = None if approved is None else int(approved)
+    if category is None:
+        row = conn.execute("SELECT category, status, tags, notes FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
+        category = row["category"] if row else "HIGHLIGHT"
+        status = status if status is not None else (row["status"] if row else "draft")
+        tags = tags if tags is not None else (row["tags"] if row else "")
+        notes = notes if notes is not None else (row["notes"] if row else "")
+    else:
+        row = conn.execute("SELECT status, tags, notes FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
+        status = status if status is not None else (row["status"] if row else "draft")
+        tags = tags if tags is not None else (row["tags"] if row else "")
+        notes = notes if notes is not None else (row["notes"] if row else "")
+    conn.execute(
+        """
+        UPDATE highlights
+        SET approved = ?, start = ?, end = ?, category = ?, status = ?, tags = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+        """,
+        (value, start, end, category, status, tags, notes, highlight_id),
+    )
+    conn.commit()
+
+
+def add_highlight(conn: sqlite3.Connection, video_id: int, start: float, end: float, category: str = "HIGHLIGHT", status: str = "draft", tags: str = "", notes: str = "") -> int:
+    if status not in CLIP_STATUSES:
+        raise ValueError(f"Unsupported clip status: {status}")
+    cursor = conn.execute(
+        """
+        INSERT INTO highlights(video_id, start, end, category, status, tags, notes, confidence, approved, kills_json)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (video_id, start, end, category, status, tags, notes, 1.0, None, "[]"),
+    )
+    conn.commit()
+    return int(cursor.lastrowid)
+
+
+def delete_highlight(conn: sqlite3.Connection, highlight_id: int) -> None:
+    conn.execute("DELETE FROM highlights WHERE id = ?", (highlight_id,))
+    conn.commit()
+
+
+def delete_video_record(conn: sqlite3.Connection, video_id: int) -> None:
+    conn.execute("DELETE FROM events WHERE video_id = ?", (video_id,))
+    conn.execute("DELETE FROM highlights WHERE video_id = ?", (video_id,))
+    conn.execute("DELETE FROM videos WHERE id = ?", (video_id,))
+    conn.commit()
+
+
+def set_video_review_status(conn: sqlite3.Connection, video_id: int, review_status: str) -> None:
+    if review_status not in VIDEO_REVIEW_STATUSES:
+        raise ValueError(f"Unsupported video review status: {review_status}")
+    cursor = conn.execute("UPDATE videos SET review_status = ? WHERE id = ?", (review_status, video_id))
+    if cursor.rowcount == 0:
+        raise ValueError("Video not found")
+    conn.commit()
+
+
+def mark_highlights_used(conn: sqlite3.Connection, highlight_ids: list[int], project_id: int | None = None) -> int:
+    """Mark only the exported highlights as used, optionally within one project."""
+    ids = sorted({int(highlight_id) for highlight_id in highlight_ids if int(highlight_id) > 0})
+    if not ids:
+        return 0
+    placeholders = ", ".join("?" for _ in ids)
+    project_filter = "" if project_id is None else " AND video_id IN (SELECT id FROM videos WHERE project_id = ?)"
+    params: tuple[int, ...] = (*ids,) if project_id is None else (*ids, project_id)
+    cursor = conn.execute(
+        f"""
+        UPDATE highlights
+        SET status = 'used', approved = 1, updated_at = CURRENT_TIMESTAMP
+        WHERE id IN ({placeholders}){project_filter}
+        """,
+        params,
+    )
+    conn.commit()
+    return int(cursor.rowcount)

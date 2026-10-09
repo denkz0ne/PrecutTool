@@ -4,8 +4,8 @@ Status as of **2026-10-09**. The new GitHub repository was created empty; docume
 
 | Phase | Status | Evidence | Next action |
 | --- | --- | --- | --- |
-| 0. Audit and source migration | **NOT STARTED** | Public repo initialized with requirements | Find running local source; baseline, backup, import via Git CLI |
-| 1. Detector event accuracy and merging | **NOT STARTED** | Spec only | Fixtures, taxonomy, merge tests |
+| 0. Audit and source migration | **COMPLETE** | `docs/BASELINE_AUDIT.md`; source hash manifest; 47 tests + 104 subtests; migrated app HTTP 200/media 206; VEGAS 21 snapshot reported Complete | Preserve legacy source; proceed to detector phase |
+| 1. Detector event accuracy and merging | **NOT STARTED** | Legacy detector/database/export audited; no P1 code changes yet | Add occurrence/merge regression coverage before changing detector logic |
 | 2. Incremental scan/auto detection/redetect | **NOT STARTED** | Spec only | Implement job queue and safe proposed redetect |
 | 3. UI/Review workflow redesign | **NOT STARTED** | Spec only | Prototype source queue/inspector/DONE states |
 | 4. VEGAS export and marker fidelity | **NOT STARTED** | Spec only | Audit working exporter; validate real Vegas project |

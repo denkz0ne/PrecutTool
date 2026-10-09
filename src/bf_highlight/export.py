@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+
+VEGAS_CROSSFADE_SECONDS = 1.0
+
+
+def export_master(conn: sqlite3.Connection, output_path: Path) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    videos = conn.execute("SELECT * FROM videos ORDER BY path").fetchall()
+    payload: dict[str, Any] = {"sources": []}
+    for video in videos:
+        highlights = conn.execute(
+            "SELECT * FROM highlights WHERE video_id = ? ORDER BY start",
+            (video["id"],),
+        ).fetchall()
+        payload["sources"].append({
+            "id": video["id"],
+            "source": video["path"],
+            "duration": video["duration"],
+            "fps": video["fps"],
+            "resolution": [video["width"], video["height"]],
+            "video_codec": video["video_codec"],
+            "audio_codec": video["audio_codec"],
+            "highlights": [
+                {
+                    "id": h["id"],
+                    "start": h["start"],
+                    "end": h["end"],
+                    "category": h["category"],
+                    "status": h["status"],
+                    "tags": h["tags"],
+                    "notes": h["notes"],
+                    "confidence": h["confidence"],
+                    "approved": None if h["approved"] is None else bool(h["approved"]),
+                    "kills": json.loads(h["kills_json"]),
+                }
+                for h in highlights
+            ],
+        })
+    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def export_vegas(
+    conn: sqlite3.Connection,
+    output_path: Path,
+    project_id: int | None = None,
+    highlight_ids: list[int] | None = None,
+) -> int:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    project_filter = "AND v.project_id = ?" if project_id is not None else ""
+    explicit_ids = sorted({int(highlight_id) for highlight_id in highlight_ids or [] if int(highlight_id) > 0})
+    if highlight_ids is None:
+        selection_filter = "h.status = 'selected' AND v.review_status = 'done'"
+        params: tuple[int, ...] = (project_id,) if project_id is not None else ()
+    elif explicit_ids:
+        selection_filter = f"h.id IN ({', '.join('?' for _ in explicit_ids)})"
+        params = (*explicit_ids, *((project_id,) if project_id is not None else ()))
+    else:
+        selection_filter = "1 = 0"
+        params = (project_id,) if project_id is not None else ()
+    rows = conn.execute(
+        f"""
+        SELECT h.*, v.path, v.fps, v.width, v.height, v.audio_channels
+        FROM highlights h
+        JOIN videos v ON v.id = h.video_id
+        WHERE {selection_filter}
+          {project_filter}
+        ORDER BY v.path, h.start
+        """,
+        params,
+    ).fetchall()
+    timeline = 0.0
+    clips = []
+    project_payload = {"width": 1080, "height": 1920, "fps": 60.0, "layout": "vertical_blur_square"}
+    for row in rows:
+        duration = float(row["end"]) - float(row["start"])
+        clips.append({
+            "source": row["path"],
+            "source_in": float(row["start"]),
+            "source_out": float(row["end"]),
+            "timeline_start": round(timeline, 3),
+            "timeline_end": round(timeline + duration, 3),
+            "category": row["category"] if row["category"] else "HIGHLIGHT",
+            "status": row["status"],
+            "tags": row["tags"],
+            "notes": row["notes"],
+            "confidence": row["confidence"],
+            "source_width": int(row["width"]),
+            "source_height": int(row["height"]),
+            "source_fps": float(row["fps"]),
+            "audio_channels": row["audio_channels"],
+            "layout": project_payload["layout"],
+            "kills": json.loads(row["kills_json"]),
+        })
+        # Overlap adjacent clips so VEGAS creates a one-second crossfade on
+        # the linked foreground, background, and audio tracks.
+        timeline += max(0.0, duration - VEGAS_CROSSFADE_SECONDS)
+    output_path.write_text(json.dumps({"project": project_payload, "clips": clips}, ensure_ascii=False, indent=2), encoding="utf-8")
+    return len(clips)

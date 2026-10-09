@@ -1,0 +1,715 @@
+from __future__ import annotations
+
+import json
+import logging
+import os
+import queue
+import subprocess
+import sqlite3
+import threading
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+
+from ..config import ROOT, project_path
+from ..db import add_activity_log, add_highlight, connect, delete_highlight, delete_video_record, mark_highlights_used, recent_activity_logs, replace_detected_highlights, replace_events, set_review, set_video_review_status, upsert_video
+from ..detection import DetectionCancelled, scan_video
+from ..engagement import make_highlights
+from ..export import export_master, export_vegas
+from ..ffmpeg import iter_videos
+from ..ingest import media_info
+from ..media_delete import assert_video_delete_allowed, send_to_recycle_bin
+from ..vegas_prepare import prepare_vegas_media
+from ..vegas_bridge import default_veg_output_path, launch_vegas_bridge
+
+
+class ReviewUpdate(BaseModel):
+    approved: bool | None = None
+    start: float
+    end: float
+    category: str | None = None
+    status: str | None = None
+    tags: str | None = None
+    notes: str | None = None
+
+
+class HighlightCreate(BaseModel):
+    source: str
+    start: float
+    end: float
+    category: str = "HIGHLIGHT"
+    status: str = "draft"
+    tags: str = ""
+    notes: str = ""
+
+
+class VideoReviewUpdate(BaseModel):
+    review_status: str
+
+
+class ProjectUpdate(BaseModel):
+    name: str
+    input_dir: str = ""
+    work_dir: str = ""
+    export_dir: str = "data"
+    vegas_json: str = "data/vegas_approved_highlights.json"
+    file_filters: str = ".mp4, .mkv, .mov, .m4v"
+
+
+class ProjectScanRequest(BaseModel):
+    input_folders: list[str] | None = None
+
+
+class VegasExportRequest(BaseModel):
+    highlight_ids: list[int]
+
+
+class ActivityLogCreate(BaseModel):
+    message: str
+
+
+def choose_folder() -> Path | None:
+    if os.name != "nt":
+        raise RuntimeError("Folder picker is only available on Windows.")
+
+    script = """
+Add-Type -AssemblyName System.Windows.Forms
+$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+$dialog.Description = 'Select folder'
+$dialog.ShowNewFolderButton = $false
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+    [Console]::Out.Write($dialog.SelectedPath)
+}
+"""
+    try:
+        completed = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-STA", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"Folder picker could not start: {exc}") from exc
+    if completed.returncode:
+        detail = completed.stderr.strip() or "Windows folder picker failed."
+        raise RuntimeError(detail)
+    selected = completed.stdout.strip()
+    return Path(selected) if selected else None
+
+
+def browse_folder_payload() -> dict[str, str]:
+    folder = choose_folder()
+    return {"path": str(folder) if folder else ""}
+
+
+def split_folder_lines(value: str | None) -> list[str]:
+    return [line.strip() for line in str(value or "").splitlines() if line.strip()]
+
+
+def clean_folder_list(values: list[str] | None) -> list[str]:
+    folders: list[str] = []
+    for value in values or []:
+        folders.extend(split_folder_lines(value))
+    return folders
+
+
+def ignored_video(path: Path, config: dict) -> bool:
+    ignored = {name.lower() for name in config["paths"].get("ignore_dirs", [])}
+    return any(part.lower() in ignored for part in path.parts)
+
+
+def split_file_filters(value: str | None) -> set[str]:
+    filters = {part.strip().lower() for part in (value or "").split(",") if part.strip()}
+    return {item if item.startswith(".") else f".{item}" for item in filters}
+
+
+def project_scan_sources(conn, config: dict, project_id: int, input_folders: list[str] | None = None) -> list[Path]:
+    project = conn.execute("SELECT input_dir FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if not project:
+        raise ValueError("Project not found")
+    folders = clean_folder_list(input_folders) or split_folder_lines(project["input_dir"])
+    # Preserve the legacy BlockFront source only for the original project.
+    # Every later project must explicitly own its input folders.
+    if not folders and project_id == 1:
+        folders = clean_folder_list(config["paths"].get("sources", []))
+    if not folders:
+        raise ValueError("No input folders configured.")
+    return [Path(folder) for folder in folders]
+
+
+def video_source_roots(conn, config: dict, video_id: int) -> list[Path]:
+    video = conn.execute("SELECT project_id FROM videos WHERE id = ?", (video_id,)).fetchone()
+    if not video:
+        raise ValueError("Video is not in the media library.")
+    return project_scan_sources(conn, config, int(video["project_id"]))
+
+
+def scan_project_media(conn, config: dict, project_id: int, input_folders: list[str] | None = None) -> dict[str, int]:
+    ffprobe = Path(config["paths"]["ffprobe"])
+    project = conn.execute("SELECT file_filters FROM projects WHERE id = ?", (project_id,)).fetchone()
+    allowed_extensions = split_file_filters(project["file_filters"] if project else "")
+    result = {"seen": 0, "added": 0, "existing": 0, "missing_sources": 0}
+    for source in project_scan_sources(conn, config, project_id, input_folders):
+        if not source.exists():
+            result["missing_sources"] += 1
+            continue
+        for video in iter_videos(source):
+            if ignored_video(video, config):
+                continue
+            if allowed_extensions and video.suffix.lower() not in allowed_extensions:
+                continue
+            result["seen"] += 1
+            resolved = str(video.resolve())
+            before = conn.execute("SELECT id FROM videos WHERE path = ?", (resolved,)).fetchone()
+            if before is not None:
+                result["existing"] += 1
+                continue
+            info = media_info(ffprobe, video)
+            upsert_video(conn, {**info, "project_id": project_id})
+            result["added"] += 1
+    return result
+
+
+def detect_video_events(conn, config: dict, video_id: int, cancelled=None, process_started=None, diagnostic=None) -> dict[str, int]:
+    video = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+    if not video:
+        raise ValueError("Video not found")
+    events = scan_video(
+        Path(video["path"]),
+        int(video["id"]),
+        config,
+        float(video["duration"]),
+        int(video["width"]),
+        int(video["height"]),
+        str(video["video_codec"]),
+        cancelled=cancelled,
+        process_started=process_started,
+        diagnostic=diagnostic,
+    )
+    highlights = make_highlights(int(video["id"]), float(video["duration"]), events, config)
+    replace_events(conn, int(video["id"]), events)
+    replace_detected_highlights(conn, int(video["id"]), highlights)
+    export_master(conn, project_path(config, config["paths"]["export_json"]))
+    return {"events": len(events), "clips": len(highlights)}
+
+
+def next_project_name(conn) -> str:
+    base = "New project"
+    existing = {row["name"] for row in conn.execute("SELECT name FROM projects").fetchall()}
+    if base not in existing:
+        return base
+    index = 2
+    while f"{base} {index}" in existing:
+        index += 1
+    return f"{base} {index}"
+
+
+def project_export_defaults(project_id: int) -> tuple[str, str]:
+    folder = f"project_{project_id}"
+    return (f"exports/{folder}", f"data/projects/{folder}/vegas_selected.json")
+
+
+def create_app(config: dict) -> FastAPI:
+    app = FastAPI(title="BlockFront Highlight Review")
+    templates = Jinja2Templates(directory=str(ROOT / "src" / "bf_highlight" / "review" / "templates"))
+    db_path = project_path(config, config["paths"]["database"])
+
+    def conn():
+        return connect(db_path)
+
+    detection_jobs: queue.Queue[int] = queue.Queue()
+    detection_states: dict[int, str] = {}
+    detection_cancellations: set[int] = set()
+    detection_processes: dict[int, subprocess.Popen] = {}
+    detection_state_lock = threading.Lock()
+    detection_log_path = Path(config["_root"]) / "logs" / "detection.log"
+    detection_log_path.parent.mkdir(parents=True, exist_ok=True)
+    detection_logger = logging.getLogger(f"bf-highlight-detection-{db_path}")
+    detection_logger.setLevel(logging.INFO)
+    if not any(getattr(handler, "baseFilename", "") == str(detection_log_path) for handler in detection_logger.handlers):
+        handler = logging.FileHandler(detection_log_path, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        detection_logger.addHandler(handler)
+
+    def video_name(video_id: int) -> str:
+        db = conn()
+        try:
+            row = db.execute("SELECT path FROM videos WHERE id = ?", (video_id,)).fetchone()
+            return Path(row["path"]).name if row else f"video #{video_id}"
+        finally:
+            db.close()
+
+    def log_detection(message: str) -> None:
+        db = conn()
+        try:
+            add_activity_log(db, message)
+        finally:
+            db.close()
+
+    def detection_snapshot() -> dict[str, dict[str, int | str]]:
+        with detection_state_lock:
+            waiting = [video_id for video_id in detection_jobs.queue if detection_states.get(video_id) == "queued"]
+            return {
+                str(video_id): {
+                    "state": state,
+                    "position": waiting.index(video_id) + 1 if state == "queued" and video_id in waiting else 0,
+                }
+                for video_id, state in detection_states.items()
+            }
+
+    def register_detection_process(video_id: int, process: subprocess.Popen) -> None:
+        with detection_state_lock:
+            detection_processes[video_id] = process
+            if video_id in detection_cancellations and process.poll() is None:
+                process.terminate()
+
+    def run_detection_queue() -> None:
+        while True:
+            video_id = detection_jobs.get()
+            name = video_name(video_id)
+            with detection_state_lock:
+                if video_id in detection_cancellations:
+                    detection_cancellations.discard(video_id)
+                    detection_states.pop(video_id, None)
+                    detection_jobs.task_done()
+                    log_detection(f"Detection removed from queue: {name}")
+                    detection_logger.info("queue skip video_id=%s name=%s reason=cancelled", video_id, name)
+                    continue
+                detection_states[video_id] = "detecting"
+            log_detection(f"Detection started: {name}")
+            detection_logger.info("scan start video_id=%s name=%s", video_id, name)
+            db = conn()
+            try:
+                video = db.execute("SELECT duration, width, height, video_codec FROM videos WHERE id = ?", (video_id,)).fetchone()
+                if video:
+                    detection_logger.info("scan media video_id=%s duration=%.3f resolution=%sx%s codec=%s", video_id, video["duration"], video["width"], video["height"], video["video_codec"])
+                result = detect_video_events(
+                    db,
+                    config,
+                    video_id,
+                    cancelled=lambda: video_id in detection_cancellations,
+                    process_started=lambda process: register_detection_process(video_id, process),
+                    diagnostic=lambda message: detection_logger.info("scan video_id=%s %s", video_id, message),
+                )
+                with detection_state_lock:
+                    detection_states[video_id] = "complete"
+                log_detection(f"Detection complete: {name} | {result['events']} events, {result['clips']} draft clips")
+                detection_logger.info("scan complete video_id=%s events=%s clips=%s", video_id, result["events"], result["clips"])
+            except DetectionCancelled:
+                with detection_state_lock:
+                    detection_cancellations.discard(video_id)
+                    detection_states.pop(video_id, None)
+                log_detection(f"Detection cancelled: {name}")
+                detection_logger.info("scan cancelled video_id=%s name=%s", video_id, name)
+            except Exception as exc:
+                with detection_state_lock:
+                    detection_states[video_id] = "failed"
+                log_detection(f"Detection failed: {name} | {exc}")
+                detection_logger.exception("scan failed video_id=%s name=%s", video_id, name)
+            finally:
+                with detection_state_lock:
+                    detection_processes.pop(video_id, None)
+                db.close()
+                detection_jobs.task_done()
+
+    threading.Thread(target=run_detection_queue, name="bf-detection-queue", daemon=True).start()
+
+    @app.get("/", response_class=HTMLResponse)
+    def index(request: Request):
+        return templates.TemplateResponse("index.html", {"request": request})
+
+    @app.get("/api/projects")
+    def projects():
+        db = conn()
+        rows = db.execute(
+            """
+            SELECT p.*,
+                   COUNT(DISTINCT v.id) AS video_count,
+                   COUNT(h.id) AS clip_count,
+                   COALESCE(SUM(CASE WHEN h.status = 'selected' THEN h.end - h.start ELSE 0 END), 0) AS selected_seconds,
+                   SUM(CASE WHEN v.review_status = 'done' THEN 1 ELSE 0 END) AS done_videos
+            FROM projects p
+            LEFT JOIN videos v ON v.project_id = p.id
+            LEFT JOIN highlights h ON h.video_id = v.id
+            WHERE p.archived = 0
+            GROUP BY p.id
+            ORDER BY p.name
+            """
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "input_dir": row["input_dir"],
+                "work_dir": row["work_dir"],
+                "export_dir": row["export_dir"],
+                "vegas_json": row["vegas_json"],
+                "file_filters": row["file_filters"],
+                "video_count": row["video_count"],
+                "clip_count": row["clip_count"],
+                "selected_seconds": row["selected_seconds"],
+                "done_videos": row["done_videos"] or 0,
+            }
+            for row in rows
+        ]
+
+    @app.get("/api/activity")
+    def activity():
+        db = conn()
+        return [dict(row) for row in recent_activity_logs(db)]
+
+    @app.get("/api/detections")
+    def detections():
+        return detection_snapshot()
+
+    @app.post("/api/activity")
+    def add_activity(entry: ActivityLogCreate):
+        db = conn()
+        add_activity_log(db, entry.message)
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/system/browse-folder")
+    def browse_folder():
+        try:
+            return JSONResponse(browse_folder_payload())
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @app.post("/api/projects")
+    def create_project():
+        db = conn()
+        name = next_project_name(db)
+        cursor = db.execute(
+            "INSERT INTO projects(name, input_dir, work_dir) VALUES(?, '', '')",
+            (name,),
+        )
+        project_id = int(cursor.lastrowid)
+        export_dir, vegas_json = project_export_defaults(project_id)
+        db.execute(
+            "UPDATE projects SET export_dir = ?, vegas_json = ? WHERE id = ?",
+            (export_dir, vegas_json, project_id),
+        )
+        db.commit()
+        return JSONResponse({"ok": True, "id": project_id, "name": name})
+
+    @app.post("/api/projects/{project_id}")
+    def update_project(project_id: int, update: ProjectUpdate):
+        db = conn()
+        name = update.name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="Project name is required.")
+        try:
+            cursor = db.execute(
+                """
+                UPDATE projects
+                SET name = ?, input_dir = ?, work_dir = ?, export_dir = ?, vegas_json = ?, file_filters = ?
+                WHERE id = ?
+                """,
+                (
+                    name,
+                    update.input_dir.strip(),
+                    update.work_dir.strip(),
+                    update.export_dir.strip() or "data",
+                    update.vegas_json.strip() or "data/vegas_approved_highlights.json",
+                    update.file_filters.strip() or ".mp4, .mkv, .mov, .m4v",
+                    project_id,
+                ),
+            )
+            db.commit()
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=400, detail="Project name already exists.") from exc
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/projects/{project_id}/archive")
+    def archive_project(project_id: int):
+        if project_id == 1:
+            raise HTTPException(status_code=400, detail="Default project cannot be archived.")
+        db = conn()
+        cursor = db.execute("UPDATE projects SET archived = 1 WHERE id = ?", (project_id,))
+        db.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return JSONResponse({"ok": True})
+
+    @app.delete("/api/projects/{project_id}")
+    def delete_project(project_id: int):
+        if project_id == 1:
+            raise HTTPException(status_code=400, detail="Default project cannot be deleted.")
+        db = conn()
+        video_count = db.execute("SELECT COUNT(*) AS count FROM videos WHERE project_id = ?", (project_id,)).fetchone()["count"]
+        if video_count:
+            raise HTTPException(status_code=400, detail="Project has videos. Delete or move videos before deleting the project.")
+        cursor = db.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+        db.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/projects/{project_id}/scan")
+    def scan_project(project_id: int, request: ProjectScanRequest):
+        db = conn()
+        try:
+            result = scan_project_media(db, config, project_id, request.input_folders)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        export_master(db, project_path(config, config["paths"]["export_json"]))
+        return JSONResponse({"ok": True, **result})
+
+    @app.post("/api/projects/{project_id}/export/vegas")
+    def export_project_for_vegas(project_id: int, request: VegasExportRequest):
+        db = conn()
+        exists = db.execute("SELECT id FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Project not found")
+        highlight_ids = sorted({highlight_id for highlight_id in request.highlight_ids if highlight_id > 0})
+        if not highlight_ids:
+            raise HTTPException(status_code=400, detail="Select at least one clip to export.")
+        placeholders = ", ".join("?" for _ in highlight_ids)
+        matching = db.execute(
+            f"""
+            SELECT h.id
+            FROM highlights h
+            JOIN videos v ON v.id = h.video_id
+            WHERE v.project_id = ? AND h.id IN ({placeholders})
+            """,
+            (project_id, *highlight_ids),
+        ).fetchall()
+        if {int(row["id"]) for row in matching} != set(highlight_ids):
+            raise HTTPException(status_code=400, detail="One or more selected clips are not in this project.")
+        project = db.execute("SELECT name, export_dir, vegas_json FROM projects WHERE id = ?", (project_id,)).fetchone()
+        output_path = project_path(config, project["vegas_json"] if project and project["vegas_json"] else config["paths"]["vegas_json"])
+        count = export_vegas(db, output_path, project_id=project_id, highlight_ids=highlight_ids)
+        project_name = project["name"] if project and project["name"] else "Vegas_Project"
+        export_dir = project["export_dir"] if project and project["export_dir"] else "exports"
+        veg_path = default_veg_output_path(Path(config["_root"]), project_name, export_dir)
+        bridge = Path(config["_root"]) / "scripts" / "BuildBlockFrontProject.cs"
+        launched = False
+        command: list[str] = []
+        prepared_path = output_path
+        if count > 0:
+            try:
+                prepared_path = prepare_vegas_media(Path(config["paths"]["ffmpeg"]), output_path, output_path.parent / "vegas_media")
+                veg_path = veg_path.with_name(f"{veg_path.stem}_{prepared_path.parent.name[:8]}.veg")
+                command = launch_vegas_bridge(prepared_path, veg_path, bridge, wait=True)
+                launched = True
+            except subprocess.CalledProcessError as exc:
+                return JSONResponse({"ok": False, "clips": count, "path": str(output_path), "veg_path": str(veg_path), "launched": False, "error": f"Video preparation failed: {(exc.stderr or str(exc))[-2000:]}"}, status_code=500)
+            except (OSError, RuntimeError) as exc:
+                return JSONResponse({"ok": False, "clips": count, "path": str(output_path), "veg_path": str(veg_path), "launched": False, "error": str(exc)}, status_code=500)
+        marked_used = mark_highlights_used(db, highlight_ids, project_id=project_id) if launched else 0
+        export_master(db, project_path(config, config["paths"]["export_json"]))
+        if launched:
+            add_activity_log(db, f"Exported {marked_used} clip(s) to VEGAS for project {project['name']}.")
+        return JSONResponse({"ok": True, "clips": count, "marked_used": marked_used, "path": str(output_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "launched": launched, "command": command})
+
+    @app.get("/api/highlights")
+    def highlights():
+        db = conn()
+        rows = db.execute(
+            """
+            SELECT h.*, v.path, v.id AS video_id
+                   , v.project_id AS project_id
+            FROM highlights h JOIN videos v ON v.id = h.video_id
+            ORDER BY v.path, h.start
+            """
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "video_id": row["video_id"],
+                "project_id": row["project_id"],
+                "source": row["path"],
+                "start": row["start"],
+                "end": row["end"],
+                "category": row["category"],
+                "status": row["status"],
+                "tags": row["tags"],
+                "notes": row["notes"],
+                "confidence": row["confidence"],
+                "approved": None if row["approved"] is None else bool(row["approved"]),
+                "kills": json.loads(row["kills_json"]),
+            }
+            for row in rows
+        ]
+
+    @app.get("/api/videos")
+    def videos():
+        db = conn()
+        rows = db.execute(
+            """
+            SELECT v.*, COUNT(h.id) AS clip_count
+            FROM videos v
+            LEFT JOIN highlights h ON h.video_id = v.id
+            GROUP BY v.id
+            ORDER BY v.path
+            """
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "project_id": row["project_id"],
+                "source": row["path"],
+                "duration": row["duration"],
+                "fps": row["fps"],
+                "width": row["width"],
+                "height": row["height"],
+                "video_codec": row["video_codec"],
+                "audio_codec": row["audio_codec"],
+                "clip_count": row["clip_count"],
+                "review_status": row["review_status"],
+            }
+            for row in rows
+        ]
+
+    @app.get("/media/{highlight_id}")
+    def media(highlight_id: int):
+        db = conn()
+        row = db.execute(
+            "SELECT v.path FROM highlights h JOIN videos v ON v.id = h.video_id WHERE h.id = ?",
+            (highlight_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Highlight not found")
+        path = Path(row["path"])
+        if not path.exists():
+            raise HTTPException(status_code=404, detail=f"Source file missing: {path}")
+        return FileResponse(path)
+
+    @app.get("/media/video/{video_id}")
+    def media_video(video_id: int):
+        db = conn()
+        row = db.execute("SELECT path FROM videos WHERE id = ?", (video_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Video not found")
+        path = Path(row["path"])
+        if not path.exists():
+            raise HTTPException(status_code=404, detail=f"Source file missing: {path}")
+        return FileResponse(path)
+
+    @app.post("/api/highlights/{highlight_id}")
+    def update(highlight_id: int, update: ReviewUpdate):
+        if update.end <= update.start:
+            raise HTTPException(status_code=400, detail="End must be greater than start.")
+        db = conn()
+        exists = db.execute("SELECT id FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Highlight not found")
+        category = update.category.strip() if update.category else None
+        status = update.status.strip() if update.status else None
+        tags = update.tags.strip() if update.tags else ""
+        notes = update.notes.strip() if update.notes else ""
+        try:
+            set_review(db, highlight_id, update.approved, update.start, update.end, category, status, tags, notes)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        export_master(db, project_path(config, config["paths"]["export_json"]))
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/highlights")
+    def create_highlight(create: HighlightCreate):
+        if create.end <= create.start:
+            raise HTTPException(status_code=400, detail="End must be greater than start.")
+        db = conn()
+        video = db.execute("SELECT id FROM videos WHERE path = ?", (create.source,)).fetchone()
+        if not video:
+            raise HTTPException(status_code=404, detail="Source video not found")
+        category = create.category.strip() if create.category else "HIGHLIGHT"
+        status = create.status.strip() if create.status else "draft"
+        tags = create.tags.strip() if create.tags else ""
+        notes = create.notes.strip() if create.notes else ""
+        try:
+            highlight_id = add_highlight(db, int(video["id"]), create.start, create.end, category, status, tags, notes)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        export_master(db, project_path(config, config["paths"]["export_json"]))
+        return JSONResponse({"ok": True, "id": highlight_id})
+
+    @app.delete("/api/highlights/{highlight_id}")
+    def remove_highlight(highlight_id: int):
+        db = conn()
+        exists = db.execute("SELECT id FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Highlight not found")
+        delete_highlight(db, highlight_id)
+        export_master(db, project_path(config, config["paths"]["export_json"]))
+        return JSONResponse({"ok": True})
+
+    @app.delete("/api/videos/{video_id}")
+    def remove_video(video_id: int):
+        db = conn()
+        try:
+            source_roots = video_source_roots(db, config, video_id)
+            path = assert_video_delete_allowed(db, video_id, source_roots)
+            send_to_recycle_bin(path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        delete_video_record(db, video_id)
+        export_master(db, project_path(config, config["paths"]["export_json"]))
+        return JSONResponse({"ok": True, "deleted": str(path)})
+
+    @app.post("/api/videos/{video_id}/review")
+    def update_video_review(video_id: int, update: VideoReviewUpdate):
+        db = conn()
+        try:
+            set_video_review_status(db, video_id, update.review_status)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        export_master(db, project_path(config, config["paths"]["export_json"]))
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/videos/{video_id}/detect")
+    def detect(video_id: int):
+        db = conn()
+        try:
+            row = db.execute("SELECT path FROM videos WHERE id = ?", (video_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Video not found")
+        finally:
+            db.close()
+        with detection_state_lock:
+            state = detection_states.get(video_id)
+            if state in {"queued", "detecting"}:
+                waiting = list(detection_jobs.queue)
+                snapshot = {
+                    "state": state,
+                    "position": waiting.index(video_id) + 1 if state == "queued" and video_id in waiting else 0,
+                }
+                return JSONResponse({"ok": True, "already_queued": True, **snapshot})
+            detection_states[video_id] = "queued"
+            queued_before = detection_jobs.qsize()
+            detection_jobs.put(video_id)
+        log_detection(f"Detection queued ({queued_before + 1}): {Path(row['path']).name}")
+        detection_logger.info("queue add video_id=%s name=%s position=%s", video_id, Path(row["path"]).name, queued_before + 1)
+        return JSONResponse({"ok": True, "state": "queued", "position": queued_before + 1})
+
+    @app.delete("/api/videos/{video_id}/detect")
+    def cancel_detect(video_id: int):
+        name = video_name(video_id)
+        with detection_state_lock:
+            state = detection_states.get(video_id)
+            if state not in {"queued", "detecting"}:
+                return JSONResponse({"ok": True, "cancelled": False})
+            detection_cancellations.add(video_id)
+            if state == "queued":
+                detection_states.pop(video_id, None)
+            else:
+                detection_states[video_id] = "cancelling"
+            process = detection_processes.get(video_id)
+        if process and process.poll() is None:
+            process.terminate()
+        log_detection(f"Detection cancellation requested: {name}")
+        detection_logger.info("cancel requested video_id=%s name=%s prior_state=%s", video_id, name, state)
+        return JSONResponse({"ok": True, "cancelled": True, "state": "cancelling" if state == "detecting" else "removed"})
+
+    return app

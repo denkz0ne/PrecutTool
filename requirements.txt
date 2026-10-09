@@ -1,0 +1,12 @@
+numpy
+opencv-python
+Pillow
+PyYAML
+Jinja2
+uvicorn
+fastapi
+pytesseract
+rapidfuzz
+watchdog
+scipy
+pytest

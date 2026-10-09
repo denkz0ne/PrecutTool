@@ -1,0 +1,35 @@
+paths:
+  ffmpeg: ffmpeg
+  ffprobe: ffprobe
+  database: data/blockfront_highlights.sqlite
+  export_json: data/highlights.json
+  vegas_json: data/vegas_approved_highlights.json
+  sources: []
+  ignore_dirs:
+    - Clips
+
+scan:
+  sample_fps: 2
+  score_sample_fps: 2
+  analysis_width: 480
+  max_backtrack_seconds: 20
+  merge_gap_seconds: 7
+  min_postroll_seconds: 2
+  max_postroll_seconds: 8
+
+roi:
+  killfeed: [0.62, 0.03, 0.35, 0.22]
+  hitmarker: [0.45, 0.38, 0.10, 0.16]
+  weapon_hud: [0.70, 0.78, 0.28, 0.18]
+  scope_ads: [0.30, 0.20, 0.40, 0.55]
+  score_hud: [0.70, 0.17, 0.29, 0.38]
+
+detection:
+  score_text_delta_min: 0.0004
+  score_text_delta_max: 1.0
+  score_ocr_min_gap_seconds: 2.0
+  score_event_min_gap_seconds: 0.75
+
+review:
+  host: "127.0.0.1"
+  port: 8765

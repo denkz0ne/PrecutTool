@@ -1,0 +1,129 @@
+import unittest
+from pathlib import Path
+
+
+class ReviewTemplateTests(unittest.TestCase):
+    def test_keyboard_shortcuts_are_present(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+
+        expected_snippets = [
+            'event.code === "Space"',
+            'case "a":',
+            'case "s":',
+            'case "q":',
+            'case "w":',
+            'case "x":',
+            'case "c":',
+            'case "n":',
+            'case "p":',
+            'event.key === "ArrowLeft"',
+            'event.key === "ArrowRight"',
+            "startArrowHold",
+            "finishArrowHold",
+            "scrubTimeline",
+            "isScrubbingTimeline",
+            "workStart",
+            "workEnd",
+            "renderTimeRuler",
+            "clipDrag",
+            "beginClipDrag",
+            "commitWorkBoundary",
+            "manualTogglePlay",
+            "clipEndStopArmed",
+            ".media-panel { grid-column: 2;",
+            ".workarea { grid-column: 3;",
+            ".inspector-panel { grid-column: 4;",
+            "syncRailButtons",
+            'showLeft.classList.toggle("active"',
+            'showRight.classList.toggle("active"',
+            'id="showProject"',
+            'id="projectView"',
+            'id="projectSelector"',
+            'id="projectToolbar"',
+            'id="clipToolbar"',
+            'id="projectInspector"',
+            'id="clipInspector"',
+            'id="projectName"',
+            'id="projectInputFolders"',
+            'data-folder-target="projectInputFolders"',
+            'id="projectExportFolder"',
+            'data-folder-target="projectWorkFolder"',
+            'data-folder-target="projectExportFolder"',
+            "browseFolder",
+            "/api/system/browse-folder",
+            "saveProjectSettings",
+            "scanProjectFolders",
+            "/api/projects/${projectId}",
+            "/api/projects/${projectId}/scan",
+            'New project',
+            'Archive project',
+            'Delete project',
+            'Scan folders',
+            'id="mediaModeVideos"',
+            'id="mediaModeClips"',
+            'id="clipExportActions"',
+            '.clip-export-actions[hidden] { display: none; }',
+            '.clip-status-filters button.active',
+            'id="clipStatusFilters"',
+            'id="exportMarkedClips"',
+            'Deselect',
+            'exportSelection',
+            'event.ctrlKey || event.metaKey',
+            'toggleExportSelection',
+            'exportMarkedClips',
+            'data-clip-status-filter',
+            ".app.project-mode .project-view",
+            ".app.project-mode #projectToolbar",
+            ".app.project-mode #projectInspector",
+            'showLeft = document.getElementById("showLeft")',
+            'showRight = document.getElementById("showRight")',
+            'grid-template-rows: 58px auto 112px 1fr',
+            'class="work-spacer"',
+            "renderProjectView",
+            "renderTagBadges",
+            "addTagFromInput",
+            "selectClipFromLibrary",
+            "playClip",
+            "data-play-clip",
+            "Play this clip",
+            "clip-navigator-row",
+            "clip-navigator-select",
+            "clip-navigator-header",
+            "formatClipTime",
+            "Clips in this video",
+            "clip-export-one",
+            "data-export-clip",
+            "Export selected clip to VEGAS",
+            "exportSelectedClip",
+            "exportClipsToVegas",
+            'id="detectEvents"',
+            'id="sourceMeta"',
+            'formatVideoMeta',
+            'sourceMeta.textContent',
+            'const nextVideo = orderedVideos[currentIndex + 1] || orderedVideos[currentIndex - 1] || null;',
+            'player.removeAttribute("src"); player.load();',
+            'await new Promise(resolve => setTimeout(resolve, 400));',
+            "detectCurrentVideo",
+            "refreshDetectionState",
+            "completedNow",
+            "await loadData(); return;",
+            "/api/videos/${video.id}/detect",
+            "workStart = 0; workEnd = durationLimit();",
+            "player.currentTime = Number(clip.start);",
+            "player.currentTime = Number(clip.end);",
+        ]
+        for snippet in expected_snippets:
+            with self.subTest(snippet=snippet):
+                self.assertIn(snippet, html)
+        self.assertNotIn("Start -1s", html)
+        self.assertNotIn('id="prevClip"', html)
+        self.assertNotIn('id="nextClip"', html)
+        self.assertIn('id="markDoneTop"', html)
+        self.assertNotIn('id="collapseLeft"', html)
+        self.assertNotIn('id="collapseRight"', html)
+        self.assertNotIn('id="focusMode"', html)
+        self.assertNotIn('class="transport"', html)
+
+
+if __name__ == "__main__":
+    unittest.main()

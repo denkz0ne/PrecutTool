@@ -66,3 +66,8 @@ test-output/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Legacy app runtime data and personal configuration
+data/
+config/pipeline.yaml
+assets/blockfront/

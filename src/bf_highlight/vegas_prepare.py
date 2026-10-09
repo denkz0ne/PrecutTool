@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from .ffmpeg import probe_media
+
+
+def _clip_name(index: int) -> str:
+    return f"clip_{index:04d}.mp4"
+
+
+def prepare_vegas_media(ffmpeg: Path, json_path: Path, output_dir: Path) -> Path:
+    payload: dict[str, Any] = json.loads(json_path.read_text(encoding="utf-8"))
+    output_dir = output_dir.resolve() / uuid4().hex
+    output_dir.mkdir(parents=True, exist_ok=False)
+    prepared = {"project": payload.get("project") or {}, "clips": []}
+    timeline = 0.0
+    for index, clip in enumerate(payload.get("clips") or [], 1):
+        source = Path(str(clip["source"]))
+        source_in = float(clip["source_in"])
+        duration = max(0.0, float(clip["source_out"]) - source_in)
+        target = output_dir / _clip_name(index)
+        if duration <= 0:
+            continue
+        info = probe_media(ffmpeg.with_name("ffprobe" + ffmpeg.suffix), source)
+        video = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), {})
+        decoder = ["-hwaccel", "cuda", "-c:v", "av1_cuvid"] if video.get("codec_name") == "av1" else []
+        command = [
+            str(ffmpeg),
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            *decoder,
+            "-ss",
+            f"{source_in:.6f}",
+            "-i",
+            str(source),
+            "-t",
+            f"{duration:.6f}",
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-profile:v",
+            "high",
+            "-movflags",
+            "+faststart",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            str(target),
+        ]
+        try:
+            subprocess.run(command, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if not target.exists() or not target.stat().st_size:
+                raise RuntimeError(f"No video was produced for {source.name}")
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+        new_clip = dict(clip)
+        new_clip["source"] = str(target)
+        new_clip["source_in"] = 0.0
+        new_clip["source_out"] = round(duration, 6)
+        new_clip["timeline_start"] = round(timeline, 3)
+        new_clip["timeline_end"] = round(timeline + duration, 3)
+        new_clip["source_width"] = int(clip.get("source_width") or 1920)
+        new_clip["source_height"] = int(clip.get("source_height") or 1080)
+        new_clip["source_fps"] = float(clip.get("source_fps") or payload.get("project", {}).get("fps") or 60.0)
+        prepared["clips"].append(new_clip)
+        timeline += duration
+    prepared_path = output_dir / "prepared.json"
+    prepared_path.write_text(json.dumps(prepared, ensure_ascii=False, indent=2), encoding="utf-8")
+    return prepared_path
