@@ -104,6 +104,11 @@ CREATE TABLE IF NOT EXISTS final_renders (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(project_id, path)
 );
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -260,6 +265,54 @@ def recover_detection_jobs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     conn.execute("UPDATE detection_jobs SET state='queued', error='', updated_at=CURRENT_TIMESTAMP WHERE state='detecting'")
     conn.commit()
     return [dict(row) for row in conn.execute("SELECT video_id, mode, state, error FROM detection_jobs WHERE state='queued' ORDER BY updated_at, video_id")]
+
+
+DEFAULT_APP_SETTINGS: dict[str, Any] = {
+    "auto_detect_on_scan": True,
+    "final_render_stability_seconds": 2.0,
+    "final_render_max_depth": 2,
+    "preview_volume": 1.0,
+    "ui_scale": 1.0,
+}
+
+
+def get_app_settings(conn: sqlite3.Connection) -> dict[str, Any]:
+    values = dict(DEFAULT_APP_SETTINGS)
+    for row in conn.execute("SELECT key, value_json FROM app_settings"):
+        if row["key"] in values:
+            values[row["key"]] = json.loads(row["value_json"])
+    return values
+
+
+def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[str, Any]:
+    settings = get_app_settings(conn)
+    for key, value in values.items():
+        if key not in DEFAULT_APP_SETTINGS:
+            raise ValueError(f"Unsupported setting: {key}")
+        if key == "auto_detect_on_scan":
+            if not isinstance(value, bool):
+                raise ValueError("auto_detect_on_scan must be boolean")
+        else:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{key} must be numeric")
+            bounds = {
+                "final_render_stability_seconds": (1, 60),
+                "final_render_max_depth": (0, 6),
+                "preview_volume": (0, 1),
+                "ui_scale": (0.8, 1.5),
+            }
+            lower, upper = bounds[key]
+            if not lower <= value <= upper:
+                raise ValueError(f"{key} must be between {lower} and {upper}")
+            if key == "final_render_max_depth" and int(value) != value:
+                raise ValueError("final_render_max_depth must be a whole number")
+        settings[key] = value
+        conn.execute(
+            "INSERT INTO app_settings(key, value_json, updated_at) VALUES(?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=CURRENT_TIMESTAMP",
+            (key, json.dumps(value)),
+        )
+    conn.commit()
+    return settings
 
 
 def replace_highlights(conn: sqlite3.Connection, video_id: int, highlights: list[dict[str, Any]]) -> None:

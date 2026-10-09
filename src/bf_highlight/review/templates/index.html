@@ -93,6 +93,14 @@
     .app.project-mode .workarea { grid-template-rows: 58px minmax(0, 1fr); }
     .app.project-mode .viewer, .app.project-mode .timeline, .app.project-mode .work-spacer { display: none; }
     .app.project-mode .project-view { display: grid; gap: 14px; align-content: start; }
+    .settings-view { display: none; min-height: 0; overflow: auto; padding: 16px; background: #08111f; }
+    .app.settings-mode .settings-view { display: grid; gap: 14px; align-content: start; }
+    .app.settings-mode .workarea { grid-template-rows: 58px minmax(0, 1fr); }
+    .app.settings-mode .project-view, .app.settings-mode .viewer, .app.settings-mode .timeline, .app.settings-mode .work-spacer, .app.settings-mode #clipToolbar, .app.settings-mode #projectToolbar, .app.settings-mode #projectInspector, .app.settings-mode #clipInspector { display: none !important; }
+    .app.settings-mode #settingsToolbar { display: flex; }
+    .settings-section { display: grid; gap: 10px; background: #101b2d; border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+    .settings-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .settings-diagnostics { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); }
     #projectToolbar, #projectInspector { display: none; }
     .toolbar-mode { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .app.project-mode #clipToolbar, .app.project-mode #clipInspector { display: none; }
@@ -183,6 +191,7 @@
     <div class="rail-nav">
       <button class="rail-button active" id="showLeft"><span class="rail-icon">M</span><span>Media</span></button>
       <button class="rail-button" id="showProject"><span class="rail-icon">P</span><span>Project</span></button>
+      <button class="rail-button" id="showSettings"><span class="rail-icon">S</span><span>Settings</span></button>
       <button class="rail-button" id="showRight"><span class="rail-icon">I</span><span>Inspector</span></button>
     </div>
   </nav>
@@ -213,8 +222,10 @@
         <div class="source-title" id="projectToolbarTitle">Project</div>
         <div class="project-actions"><button id="newProjectTop" class="primary">New project</button><button id="archiveProjectTop">Archive project</button><button id="deleteProjectTop" class="danger">Delete project</button><button id="scanFoldersTop">Scan folders</button></div>
       </div>
+      <div class="toolbar-mode" id="settingsToolbar" style="display:none"><div class="source-title">Settings & diagnostics</div></div>
     </div>
     <div class="project-view" id="projectView"></div>
+    <div class="settings-view" id="settingsView"></div>
     <div class="viewer"><video id="player" controls></video></div>
     <div class="timeline">
       <div class="timeline-head"><span>Timeline</span><span><span id="timecode" class="timecode">00:00:00.000</span> · <span id="clipCount">0 clips</span></span></div>
@@ -258,18 +269,22 @@
   </aside>
 </main>
 <script>
-let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], detectionStates = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
+let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], detectionStates = {}, appSettings = {}, diagnostics = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
-const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject");
+const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), settingsView = document.getElementById("settingsView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject"), showSettings = document.getElementById("showSettings");
 async function loadData() {
-  const [hr, vr, pr, ar, dr] = await Promise.all([
+  const [hr, vr, pr, ar, dr, sr, xr] = await Promise.all([
     fetch("/api/highlights"),
     fetch("/api/videos"),
     fetch("/api/projects").catch(() => null),
     fetch("/api/activity").catch(() => null),
     fetch("/api/detections").catch(() => null),
+    fetch("/api/settings").catch(() => null),
+    fetch("/api/diagnostics").catch(() => null),
   ]);
   items = await hr.json(); videos = await vr.json(); activityLogs = ar && ar.ok ? await ar.json() : []; detectionStates = dr && dr.ok ? await dr.json() : {};
+  appSettings = sr && sr.ok ? await sr.json() : {}; diagnostics = xr && xr.ok ? await xr.json() : {};
+  player.volume = Number(appSettings.preview_volume ?? 1);
   projects = pr && pr.ok ? await pr.json() : fallbackProjects();
   if (!projects.some(project => Number(project.id) === Number(activeProjectId)) && projects.length) activeProjectId = Number(projects[0].id);
   const fr = await fetch(`/api/projects/${activeProjectId}/final-renders`).catch(() => null);
@@ -334,7 +349,7 @@ function fallbackProjects(){
   return [{ id: 1, name: "BlockFront", input_dir: "Local media library", work_dir: "", export_dir: "data", vegas_json: "data/vegas_approved_highlights.json", file_filters: ".mp4, .mkv, .mov, .m4v", video_count: videos.length, clip_count: items.length, selected_seconds: selectedSeconds, done_videos: videos.filter(video => video.review_status === "done").length }];
 }
 function activeProject(){ return projects.find(project => Number(project.id) === Number(activeProjectId)) || projects[0] || fallbackProjects()[0]; }
-function render(){ renderProjectSelector(); renderVideoList(); renderClipList(); renderEditor(); renderTimeline(); renderProjectView(); renderProjectInspector(); const selected = projectItems().filter(item => item.status === "selected").length, done = projectVideos().filter(video => video.review_status === "done").length; libraryStats.textContent = `${projectVideos().length} videos | ${projectItems().length} clips | ${selected} selected | ${done} done`; }
+function render(){ renderProjectSelector(); renderVideoList(); renderClipList(); renderEditor(); renderTimeline(); renderProjectView(); renderProjectInspector(); renderSettingsView(); const selected = projectItems().filter(item => item.status === "selected").length, done = projectVideos().filter(video => video.review_status === "done").length; libraryStats.textContent = `${projectVideos().length} videos | ${projectItems().length} clips | ${selected} selected | ${done} done`; }
 function renderActivityLogs(){
   const rows = activityLogs.map(row => `<div class="activity-row"><span class="activity-time">${escapeHtml(row.created_at)}</span><span class="activity-message">${escapeHtml(row.message)}</span></div>`).join("");
   clipActivityLog.innerHTML = rows; projectActivityLog.innerHTML = rows;
@@ -355,6 +370,7 @@ function syncRailButtons(){
   showLeft.classList.toggle("active", true);
   showRight.classList.toggle("active", true);
   showProject.classList.toggle("active", app.classList.contains("project-mode"));
+  showSettings.classList.toggle("active", app.classList.contains("settings-mode"));
   inspectorTitle.textContent = app.classList.contains("project-mode") ? "Project settings" : "Inspector";
   inspectorSubtitle.textContent = app.classList.contains("project-mode") ? "Project metadata" : "Clip metadata";
 }
@@ -497,6 +513,7 @@ function renderProjectView(){
     </section>
   `;
   projectView.querySelectorAll("[data-project-clip]").forEach(button => button.onclick = () => selectClipFromLibrary(button.dataset.projectClip));
+  projectView.querySelectorAll("video").forEach(video => video.volume = Number(appSettings.preview_volume ?? 1));
   const refresh = document.getElementById("refreshFinalRenders"); if (refresh) refresh.onclick = refreshFinalRenderList;
   projectView.querySelectorAll("[data-confirm-render], [data-reject-render]").forEach(button => button.onclick = () => changeFinalRenderState(button.dataset.confirmRender || button.dataset.rejectRender, button.hasAttribute("data-confirm-render") ? "confirmed" : "rejected"));
 }
@@ -510,6 +527,34 @@ function renderProjectInspector(){
   projectFileFilters.value = project.file_filters || ".mp4, .mkv";
   document.getElementById("projectVegasProject").value = project.vegas_project_path || "";
   document.getElementById("projectRenderDirs").value = project.render_dirs || "";
+}
+function renderSettingsView(){
+  if (!settingsView || !app.classList.contains("settings-mode") || settingsView.contains(document.activeElement)) return;
+  const s = appSettings;
+  settingsView.innerHTML = `<h2 class="panel-title">Settings</h2>
+    <section class="settings-section"><h3>Scan & detection</h3><label class="settings-row"><input id="settingAutoDetect" type="checkbox" ${s.auto_detect_on_scan ? "checked" : ""}> Detect new videos after I start a folder scan</label><p class="panel-subtitle">Folder scans remain manual. This toggle only controls whether newly discovered videos enter the detector queue.</p></section>
+    <section class="settings-section"><h3>Final renders</h3><label class="field"><span>File stability wait (seconds)</span><input id="settingRenderStability" type="number" min="1" max="60" step="1" value="${Number(s.final_render_stability_seconds ?? 2)}"></label><label class="field"><span>Maximum folder depth</span><input id="settingRenderDepth" type="number" min="0" max="6" step="1" value="${Number(s.final_render_max_depth ?? 2)}"></label></section>
+    <section class="settings-section"><h3>Playback & display</h3><label class="field"><span>Preview volume</span><input id="settingPreviewVolume" type="range" min="0" max="1" step="0.05" value="${Number(s.preview_volume ?? 1)}"></label><label class="field"><span>Interface scale</span><input id="settingUiScale" type="number" min="0.8" max="1.5" step="0.05" value="${Number(s.ui_scale ?? 1)}"></label></section>
+    <div class="actions"><button id="saveGlobalSettings" class="primary">Save settings</button><span id="settingsStatus" class="statusline"></span></div>
+    <section class="settings-section"><h3>Diagnostics</h3><button id="refreshDiagnostics">Refresh diagnostics</button><div class="settings-diagnostics" id="diagnosticsText"></div></section>`;
+  document.documentElement.style.zoom = String(Number(s.ui_scale ?? 1));
+  settingsView.querySelector("#saveGlobalSettings").onclick = saveGlobalSettings;
+  settingsView.querySelector("#refreshDiagnostics").onclick = refreshDiagnostics;
+  settingsView.querySelector("#diagnosticsText").textContent = JSON.stringify(diagnostics, null, 2);
+}
+async function saveGlobalSettings(){
+  const values = {auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value)};
+  const response = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({settings:values})});
+  const result = await response.json();
+  if (!response.ok) { document.getElementById("settingsStatus").textContent = result.detail || "Could not save settings"; return; }
+  appSettings = result; player.volume = Number(result.preview_volume); document.documentElement.style.zoom = String(Number(result.ui_scale));
+  await loadData();
+  settingsView.querySelector("#settingsStatus").textContent = "Settings saved";
+}
+async function refreshDiagnostics(){
+  const response = await fetch("/api/diagnostics");
+  if (response.ok) diagnostics = await response.json();
+  const output = document.getElementById("diagnosticsText"); if (output) output.textContent = JSON.stringify(diagnostics, null, 2);
 }
 function renderTimeline(){
   renderTimeRuler();
@@ -852,8 +897,9 @@ document.addEventListener("pointerup", event => { if (activeHandle) { setHandle(
 document.getElementById("save").onclick = () => save(false); document.getElementById("saveTop").onclick = () => save(true); document.getElementById("delete").onclick = deleteCurrent; document.getElementById("add").onclick = () => addNew(false); document.getElementById("addTop").onclick = () => addNew(false); markDoneTop.onclick = toggleVideoDone; deleteVideoTop.onclick = deleteCurrentVideo;
 document.getElementById("newProjectTop").onclick = createProject; document.getElementById("archiveProjectTop").onclick = archiveProject; document.getElementById("deleteProjectTop").onclick = deleteProject; document.getElementById("scanFoldersTop").onclick = scanProjectFolders; document.getElementById("saveProject").onclick = () => saveProjectSettings(false); document.getElementById("addProjectFolder").onclick = () => browseFolder("projectInputFolders", true);
 document.querySelectorAll(".browse-folder").forEach(button => { button.onclick = () => browseFolder(button.dataset.folderTarget, button.dataset.folderAppend === "true"); });
-function showEditor(){ app.classList.remove("project-mode"); syncRailButtons(); }
-document.getElementById("showLeft").onclick = showEditor; document.getElementById("showRight").onclick = showEditor; showProject.onclick = () => { app.classList.add("project-mode"); syncRailButtons(); renderProjectView(); renderProjectInspector(); };
+function showEditor(){ app.classList.remove("project-mode", "settings-mode"); syncRailButtons(); }
+document.getElementById("showLeft").onclick = showEditor; document.getElementById("showRight").onclick = showEditor; showProject.onclick = () => { app.classList.remove("settings-mode"); app.classList.add("project-mode"); syncRailButtons(); renderProjectView(); renderProjectInspector(); };
+showSettings.onclick = () => { app.classList.remove("project-mode"); app.classList.add("settings-mode"); syncRailButtons(); renderSettingsView(); };
 document.addEventListener("keydown", async event => {
   const target = event.target, isTyping = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable;
   if (isTyping) return;

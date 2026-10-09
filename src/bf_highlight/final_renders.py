@@ -27,20 +27,23 @@ def render_search_roots(project) -> list[Path]:
     return result
 
 
-def scan_final_renders(conn, config: dict[str, Any], project_id: int, *, now: float | None = None, stable_seconds: float = 2.0) -> dict[str, int]:
+def scan_final_renders(conn, config: dict[str, Any], project_id: int, *, now: float | None = None, stable_seconds: float | None = None, max_depth: int | None = None) -> dict[str, int]:
     project = conn.execute("SELECT vegas_project_path, render_dirs FROM projects WHERE id = ?", (project_id,)).fetchone()
     if project is None:
         raise ValueError("Project not found")
     raw_sources = {str(Path(row[0]).resolve()).casefold() for row in conn.execute("SELECT path FROM videos").fetchall()}
     seen_paths: set[str] = set()
     current_time = time.time() if now is None else now
+    final_settings = config.get("final_renders", {})
+    stable_seconds = float(final_settings.get("stability_seconds", 2.0) if stable_seconds is None else stable_seconds)
+    max_depth = int(final_settings.get("max_depth", 2) if max_depth is None else max_depth)
     result = {"seen": 0, "checking": 0, "ready": 0, "failed": 0}
     for root in render_search_roots(project):
         matches: list[Path] = []
         for directory, subdirectories, filenames in os.walk(root):
             current = Path(directory)
             depth = len(current.relative_to(root).parts)
-            if depth >= 2:
+            if depth >= max_depth:
                 subdirectories[:] = []
             matches.extend(current / name for name in filenames if Path(name).suffix.lower() in VIDEO_EXTENSIONS)
         for path in sorted(matches):

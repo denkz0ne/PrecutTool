@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import platform
 import queue
+import shutil
 import subprocess
 import sqlite3
 import threading
@@ -16,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from ..config import ROOT, project_path
-from ..db import add_activity_log, add_highlight, connect, delete_highlight, delete_video_record, latest_detection_proposal, mark_highlights_used, recent_activity_logs, recover_detection_jobs, replace_detected_highlights, replace_events, save_detection_proposal, set_detection_job, set_review, set_video_review_status, upsert_video
+from ..db import add_activity_log, add_highlight, connect, delete_highlight, delete_video_record, get_app_settings, latest_detection_proposal, mark_highlights_used, recent_activity_logs, recover_detection_jobs, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_video_review_status, upsert_video
 from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
 from ..export import export_master, export_vegas
@@ -65,6 +67,10 @@ class ProjectUpdate(BaseModel):
 
 class ProjectScanRequest(BaseModel):
     input_folders: list[str] | None = None
+
+
+class SettingsUpdate(BaseModel):
+    settings: dict[str, Any]
 
 
 class VegasExportRequest(BaseModel):
@@ -418,6 +424,47 @@ def create_app(config: dict) -> FastAPI:
     def detections():
         return detection_snapshot()
 
+    @app.get("/api/settings")
+    def read_settings():
+        db = conn()
+        try:
+            return get_app_settings(db)
+        finally:
+            db.close()
+
+    @app.post("/api/settings")
+    def update_settings(update: SettingsUpdate):
+        db = conn()
+        try:
+            settings = save_app_settings(db, update.settings)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            db.close()
+        return settings
+
+    @app.get("/api/diagnostics")
+    def diagnostics():
+        db = conn()
+        try:
+            integrity = db.execute("PRAGMA quick_check").fetchone()[0]
+        finally:
+            db.close()
+        ffmpeg = str(config.get("paths", {}).get("ffmpeg", ""))
+        ffprobe = str(config.get("paths", {}).get("ffprobe", ""))
+        vegas = shutil.which("vegas210.exe") or str(Path(r"C:\Program Files\VEGAS\VEGAS Pro 21.0\vegas210.exe"))
+        return {
+            "product": "PrecutTool",
+            "version": "0.1.0-dev",
+            "python": platform.python_version(),
+            "platform": platform.platform(),
+            "ffmpeg_available": (Path(ffmpeg).is_file() or bool(shutil.which(ffmpeg))) if ffmpeg else bool(shutil.which("ffmpeg")),
+            "ffprobe_available": (Path(ffprobe).is_file() or bool(shutil.which(ffprobe))) if ffprobe else bool(shutil.which("ffprobe")),
+            "vegas_available": Path(vegas).is_file(),
+            "database_integrity": integrity,
+            "queue": detection_snapshot(),
+        }
+
     @app.post("/api/activity")
     def add_activity(entry: ActivityLogCreate):
         db = conn()
@@ -514,12 +561,15 @@ def create_app(config: dict) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+        new_video_ids = result.pop("new_video_ids")
+        settings = get_app_settings(db)
         queued = 0
-        for video_id in result.pop("new_video_ids"):
-            queued_job = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes)
-            if queued_job["queued"]:
-                set_detection_job(db, video_id, "queued", "detect")
-                queued += 1
+        if settings["auto_detect_on_scan"]:
+            for video_id in new_video_ids:
+                queued_job = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes)
+                if queued_job["queued"]:
+                    set_detection_job(db, video_id, "queued", "detect")
+                    queued += 1
         export_master(db, project_path(config, config["paths"]["export_json"]))
         return JSONResponse({"ok": True, **result, "detection_queued": queued})
 
@@ -537,7 +587,9 @@ def create_app(config: dict) -> FastAPI:
     def refresh_project_final_renders(project_id: int):
         db = conn()
         try:
-            result = scan_final_renders(db, config, project_id)
+            settings = get_app_settings(db)
+            render_config = {**config, "final_renders": {"stability_seconds": settings["final_render_stability_seconds"], "max_depth": settings["final_render_max_depth"]}}
+            result = scan_final_renders(db, render_config, project_id)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         finally:
