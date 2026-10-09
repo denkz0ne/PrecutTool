@@ -34,6 +34,7 @@ configure_args=(
   --disable-autodetect
   --disable-debug
   --disable-ffplay
+  --enable-d3d11va
   --enable-mediafoundation
   --enable-static
   --disable-shared
