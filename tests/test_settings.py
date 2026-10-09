@@ -141,6 +141,47 @@ class SettingsTests(unittest.TestCase):
                         logger.removeHandler(handler)
                         handler.close()
 
+    def test_third_party_notices_download_includes_packaged_component_licenses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            resources = root / "resources"
+            expected = {
+                resources / "server" / "_internal" / "fastapi-1.dist-info" / "licenses" / "LICENSE": "FastAPI MIT license fixture",
+                resources / "server" / "_internal" / "onnxruntime" / "ThirdPartyNotices.txt": "ONNX Runtime notice fixture",
+                resources / "ffmpeg" / "LICENSE.txt": "FFmpeg LGPL license fixture",
+                resources / "LICENSES.chromium.html": "Electron and Chromium notices fixture",
+                resources / "licenses" / "yaml" / "yaml-LICENSE.txt": "yaml ISC license fixture",
+                root / "LICENSE.electron.txt": "Electron MIT license fixture",
+                root / "LICENSES.chromium.html": "Chromium notices fixture",
+            }
+            for path, body in expected.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body, encoding="utf-8")
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            headers = {"Authorization": "Bearer test-only-token"}
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token", "PRECUTTOOL_LICENSE_ROOT": str(resources), "PRECUTTOOL_EXECUTABLE_ROOT": str(root)}):
+                    with TestClient(create_app(config)) as client:
+                        response = client.get("/api/system/third-party-notices", headers=headers)
+                        self.assertEqual(200, response.status_code)
+                        self.assertEqual("application/zip", response.headers["content-type"])
+                        with zipfile.ZipFile(BytesIO(response.content)) as archive:
+                            names = set(archive.namelist())
+                            self.assertIn("python/fastapi-1.dist-info/licenses/LICENSE", names)
+                            self.assertIn("python/onnxruntime/ThirdPartyNotices.txt", names)
+                            self.assertIn("ffmpeg/LICENSE.txt", names)
+                            self.assertIn("electron/LICENSE.electron.txt", names)
+                            self.assertIn("electron/LICENSES.chromium.html", names)
+                            self.assertIn("node/yaml/yaml-LICENSE.txt", names)
+                            self.assertIn(b"FFmpeg LGPL license fixture", archive.read("ffmpeg/LICENSE.txt"))
+                        self.assertEqual(401, client.get("/api/system/third-party-notices").status_code)
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
 
 if __name__ == "__main__":
     unittest.main()

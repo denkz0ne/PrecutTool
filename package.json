@@ -38,6 +38,10 @@
       {
         "from": "dist/ffmpeg",
         "to": "ffmpeg"
+      },
+      {
+        "from": "node_modules/yaml/LICENSE",
+        "to": "licenses/yaml/yaml-LICENSE.txt"
       }
     ],
     "win": {

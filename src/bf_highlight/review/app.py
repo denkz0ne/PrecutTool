@@ -604,6 +604,57 @@ def create_app(config: dict) -> FastAPI:
             "queue": detection_snapshot(),
         }
 
+    @app.get("/api/system/third-party-notices")
+    def download_third_party_notices():
+        root = Path(os.environ.get("PRECUTTOOL_LICENSE_ROOT", ROOT)).resolve()
+        executable_root = Path(os.environ.get("PRECUTTOOL_EXECUTABLE_ROOT", root)).resolve()
+        if (root / "server" / "_internal").is_dir():
+            sources = [
+                (root / "server" / "_internal", "python"),
+                (root / "ffmpeg", "ffmpeg"),
+                (root / "licenses" / "yaml", "node/yaml"),
+                (executable_root, "electron"),
+            ]
+        else:
+            sources = [
+                (root / "dist" / "PrecutToolServer" / "_internal", "python"),
+                (root / "dist" / "ffmpeg", "ffmpeg"),
+                (root / "node_modules" / "yaml", "node/yaml"),
+                (root / "node_modules" / "electron", "electron"),
+                (root / "node_modules" / "electron" / "dist", "electron"),
+            ]
+        bundle = io.BytesIO()
+        added: set[str] = set()
+        with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for directory, prefix in sources:
+                if not directory.is_dir():
+                    continue
+                paths = directory.iterdir() if prefix == "electron" else directory.rglob("*")
+                for path in sorted(paths):
+                    if not path.is_file():
+                        continue
+                    basename = path.name.lower()
+                    if not any(token in basename for token in ("license", "licence", "copying", "notice", "thirdparty")):
+                        continue
+                    relative = path.relative_to(directory).as_posix()
+                    arcname = f"{prefix}/{relative}"
+                    if arcname in added:
+                        continue
+                    archive.write(path, arcname)
+                    added.add(arcname)
+            if not added:
+                raise HTTPException(status_code=503, detail="Bundled third-party license files are not available.")
+            archive.writestr(
+                "README.txt",
+                "Third-party license and notice files shipped with PrecutTool.\n"
+                "The matching FFmpeg source offer is distributed beside the Windows release assets.\n",
+            )
+        return Response(
+            content=bundle.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="PrecutTool-third-party-notices.zip"'},
+        )
+
     @app.post("/api/system/diagnostics-bundle")
     def download_diagnostics_bundle():
         snapshot = diagnostics()

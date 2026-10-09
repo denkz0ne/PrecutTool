@@ -39,6 +39,7 @@ class ReviewTemplateTests(unittest.TestCase):
             'id="showProject"',
             'id="showSettings"',
             'id="settingsView"',
+            'id="downloadThirdPartyNotices"',
             'saveGlobalSettings',
             'refreshDiagnostics',
             'downloadDiagnosticsBundle',

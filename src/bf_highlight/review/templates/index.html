@@ -585,12 +585,14 @@ function renderSettingsView(){
     <section class="settings-section"><h3>VEGAS project defaults</h3><label class="field"><span>Canvas width</span><input id="settingVegasWidth" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_width ?? 1080)}"></label><label class="field"><span>Canvas height</span><input id="settingVegasHeight" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_height ?? 1920)}"></label><label class="field"><span>Frame rate</span><input id="settingVegasFps" type="number" min="1" max="240" step="0.001" value="${Number(s.vegas_fps ?? 60)}"></label></section>
     <section class="settings-section"><h3>Playback & display</h3><label class="field"><span>Preview volume</span><input id="settingPreviewVolume" type="range" min="0" max="1" step="0.05" value="${Number(s.preview_volume ?? 1)}"></label><label class="field"><span>Interface scale</span><input id="settingUiScale" type="number" min="0.8" max="1.5" step="0.05" value="${Number(s.ui_scale ?? 1)}"></label></section>
     <div class="actions"><button id="saveGlobalSettings" class="primary">Save settings</button><span id="settingsStatus" class="statusline"></span></div>
-    <section class="settings-section"><h3>Diagnostics & data safety</h3><div class="settings-row"><button id="refreshDiagnostics">Refresh diagnostics</button><button id="downloadDatabaseBackup">Download database backup</button><button id="downloadDiagnosticsBundle">Download redacted diagnostics</button><span id="backupStatus" class="statusline"></span></div><div class="settings-diagnostics" id="diagnosticsText"></div><p class="panel-subtitle">The database backup is a separate SQLite snapshot. The diagnostics bundle contains app/runtime health and queue counts; it excludes project names, media paths, video IDs, raw logs and detection error text.</p></section>`;
+    <section class="settings-section"><h3>Diagnostics & data safety</h3><div class="settings-row"><button id="refreshDiagnostics">Refresh diagnostics</button><button id="downloadDatabaseBackup">Download database backup</button><button id="downloadDiagnosticsBundle">Download redacted diagnostics</button><span id="backupStatus" class="statusline"></span></div><div class="settings-diagnostics" id="diagnosticsText"></div><p class="panel-subtitle">The database backup is a separate SQLite snapshot. The diagnostics bundle contains app/runtime health and queue counts; it excludes project names, media paths, video IDs, raw logs and detection error text.</p></section>
+    <section class="settings-section"><h3>Third-party licenses</h3><div class="settings-row"><button id="downloadThirdPartyNotices">Download third-party notices</button></div><p class="panel-subtitle">PrecutTool uses FFmpeg under LGPL v3. This bundle includes the shipped FFmpeg, Python, Electron/Chromium and YAML license notices. The matching FFmpeg source offer is published beside the Windows release assets.</p></section>`;
   document.documentElement.style.zoom = String(Number(s.ui_scale ?? 1));
   settingsView.querySelector("#saveGlobalSettings").onclick = saveGlobalSettings;
   settingsView.querySelector("#refreshDiagnostics").onclick = refreshDiagnostics;
   settingsView.querySelector("#downloadDatabaseBackup").onclick = downloadDatabaseBackup;
   settingsView.querySelector("#downloadDiagnosticsBundle").onclick = downloadDiagnosticsBundle;
+  settingsView.querySelector("#downloadThirdPartyNotices").onclick = downloadThirdPartyNotices;
   settingsView.querySelector("#diagnosticsText").textContent = JSON.stringify(diagnostics, null, 2);
 }
 async function saveGlobalSettings(){
@@ -627,6 +629,17 @@ async function downloadDiagnosticsBundle(){
   link.href = url; link.download = "PrecutTool-diagnostics.zip"; document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   status.textContent = "Redacted diagnostics downloaded";
+}
+async function downloadThirdPartyNotices(){
+  const status = document.getElementById("backupStatus"); status.textContent = "Preparing third-party license notices...";
+  const response = await fetch("/api/system/third-party-notices");
+  if (!response.ok) { const error = await response.json().catch(() => ({})); status.textContent = error.detail || "Could not create license notices"; return; }
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || "PrecutTool-third-party-notices.zip";
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a"); link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  status.textContent = "Third-party notices downloaded";
 }
 function renderTimeline(){
   renderTimeRuler();

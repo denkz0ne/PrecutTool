@@ -126,7 +126,7 @@ function migrateLegacyDatabase(sourcePath, destinationPath) {
 
 function startBackend(runtimeConfig, port) {
   authToken = crypto.randomBytes(32).toString('hex');
-  const env = { ...process.env, PRECUTTOOL_AUTH_TOKEN: authToken, PRECUTTOOL_PORT: String(port), PRECUTTOOL_VERSION: APP_VERSION };
+  const env = { ...process.env, PRECUTTOOL_AUTH_TOKEN: authToken, PRECUTTOOL_PORT: String(port), PRECUTTOOL_VERSION: APP_VERSION, PRECUTTOOL_LICENSE_ROOT: app.isPackaged ? process.resourcesPath : app.getAppPath(), PRECUTTOOL_EXECUTABLE_ROOT: app.isPackaged ? path.dirname(process.execPath) : app.getAppPath() };
   if (app.isPackaged) {
     const executable = path.join(process.resourcesPath, 'server', 'PrecutToolServer.exe');
     backend = spawn(executable, ['--config', runtimeConfig, 'review'], { env, windowsHide: true, stdio: 'ignore' });
