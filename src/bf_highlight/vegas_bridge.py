@@ -56,7 +56,7 @@ def write_vegas_manifest(json_path: Path) -> Path:
             _b64(project.get("layout") or "vertical_blur_square"),
         ])
     ]
-    for clip in payload.get("clips") or []:
+    for clip_index, clip in enumerate(payload.get("clips") or []):
         rows.append("\t".join([
             "CLIP",
             _b64(clip.get("source")),
@@ -74,6 +74,15 @@ def write_vegas_manifest(json_path: Path) -> Path:
             str(int(clip.get("audio_channels") or 0)),
             _b64(clip.get("layout") or project.get("layout") or "vertical_blur_square"),
         ]))
+        for marker in clip.get("event_markers") or []:
+            rows.append("\t".join([
+                "MARKER",
+                str(clip_index),
+                str(float(marker.get("timeline_time") or 0.0)),
+                str(float(marker.get("source_time") or 0.0)),
+                _b64(marker.get("type") or "event"),
+                str(float(marker.get("confidence") or 0.0)),
+            ]))
     manifest_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
     return manifest_path
 

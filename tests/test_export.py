@@ -6,6 +6,31 @@ from bf_highlight.export import export_vegas
 
 
 class ExportTests(unittest.TestCase):
+    def test_vegas_export_maps_every_event_to_an_individual_timeline_marker(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = connect(root / "test.sqlite")
+            try:
+                video_id = upsert_video(db, {
+                    "path": str(root / "source.mp4"), "sha256": "markers", "size_bytes": 123,
+                    "duration": 100.0, "fps": 60.0, "width": 1920, "height": 1080,
+                    "video_codec": "av1", "audio_codec": "aac", "audio_channels": 2,
+                })
+                set_video_review_status(db, video_id, "done")
+                replace_highlights(db, video_id, [{
+                    "start": 10.0, "end": 20.0, "category": "kill", "status": "selected", "confidence": 0.9,
+                    "kills": [{"time": 11.25, "type": "kill", "confidence": 0.8}, {"time": 11.25, "type": "headshot", "confidence": 0.9}, {"time": 18.5, "type": "death", "confidence": 0.7}],
+                }])
+                output = root / "vegas.json"
+                self.assertEqual(1, export_vegas(db, output))
+                clip = json.loads(output.read_text(encoding="utf-8"))["clips"][0]
+                self.assertEqual([(11.25, 1.25, "kill"), (11.25, 1.25, "headshot"), (18.5, 8.5, "death")], [(m["source_time"], m["timeline_time"], m["type"]) for m in clip["event_markers"]])
+            finally:
+                db.close()
+
     def test_export_vegas_overlaps_adjacent_clips_by_one_second(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path

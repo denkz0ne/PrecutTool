@@ -89,11 +89,13 @@ class ProjectScanTests(unittest.TestCase):
     def test_detection_queue_is_idempotent_and_reports_position(self):
         jobs = queue.Queue()
         states = {}
+        modes = {}
         lock = threading.Lock()
-        self.assertEqual({"queued": True, "position": 1}, enqueue_detection_job(11, jobs, states, lock))
-        self.assertEqual({"queued": True, "position": 2}, enqueue_detection_job(12, jobs, states, lock))
-        self.assertEqual({"queued": False, "position": 1}, enqueue_detection_job(11, jobs, states, lock))
+        self.assertEqual({"queued": True, "position": 1}, enqueue_detection_job(11, jobs, states, lock, mode="proposal", modes=modes))
+        self.assertEqual({"queued": True, "position": 2}, enqueue_detection_job(12, jobs, states, lock, modes=modes))
+        self.assertEqual({"queued": False, "position": 1}, enqueue_detection_job(11, jobs, states, lock, modes=modes))
         self.assertEqual([11, 12], list(jobs.queue))
+        self.assertEqual("proposal", modes[11])
 
     def test_scan_defers_a_video_that_changes_while_being_probed(self):
         with TemporaryDirectory() as tmp:

@@ -4,12 +4,12 @@ This file lists **unresolved** decisions, not assumptions to be implemented as s
 
 | ID | Topic | Current safe direction | Resolution owner |
 | --- | --- | --- | --- |
-| D-01 | `Redetect` handling of manually edited events/clips | Run into a separate proposed revision, show diff, do not overwrite human edits. Precise merge strategy to be decided later. | User, after UI preview |
+| D-01 | `Redetect` handling of manually edited events/clips | Implemented safe default: redetection stores a separate pending proposal with baseline/proposed event and clip data; current events/clips remain untouched. Applying a proposal stays disabled until the user chooses the conflict policy after reviewing the UI. | User, after proposal preview |
 | D-02 | Existing detector architecture and actual video HUD observations | Audit source and collect permissioned test clips; preserve old detector until replacement is better. | Agent |
 | D-03 | Default pre/post event padding | Preserve existing values unless user changes them; spec's 5s/4s is illustrative, not authorized migration. | Agent then user |
 | D-04 | Dedup vs true successive kills | Synthetic tests now prove distinct nearby timestamped observations survive. The detector no longer collapses events by proximity alone; recording-based OCR repeat/animation behavior still needs validation before choosing a stronger dedupe identity. | Agent, with representative recordings |
 | D-05 | Which existing states/tags/hotkeys must be preserved | Audit local app and document full compatibility map. | Agent |
-| D-06 | Direct VEGAS project timeline/marker implementation | Measure current functioning exporter, verify VEGAS Pro scripting/interchange capabilities. No direct `.veg` writer assumptions. | Agent |
+| D-06 | Direct VEGAS project timeline/marker implementation | Current bridge exports each occurrence as a VEGAS project marker and retains clip regions. Official API docs and a local Pro 21 save/reopen test confirmed coincident Kill + Headshot markers survive at 5.000s. Three-marker/two-kill timing, clip source-in shifts, repeated export safety and batch Used/history gates remain open. | Agent |
 | D-07 | VEGAS name conventions, project naming defaults | User-adjustable templates; select initial defaults based on current exporter. | Agent then user |
 | D-08 | Export output media policy | Prefer non-destructive references/current working behavior; expose alternative only if supported. | Agent |
 | D-09 | Final render identification when mixed with raw MP4 media | Use manifest/registered source identity + suggested candidates, allow manual confirm. | Agent then user |

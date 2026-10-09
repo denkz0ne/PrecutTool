@@ -70,6 +70,16 @@ CREATE TABLE IF NOT EXISTS activity_logs (
   created_at TEXT NOT NULL,
   message TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS detection_proposals (
+  id INTEGER PRIMARY KEY,
+  video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  detector_version TEXT NOT NULL,
+  baseline_events_json TEXT NOT NULL,
+  proposed_events_json TEXT NOT NULL,
+  proposed_clips_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -179,6 +189,35 @@ def replace_events(conn: sqlite3.Connection, video_id: int, events: list[dict[st
         [(video_id, e["timestamp"], e["event_type"], e["confidence"], json.dumps(e["signals"], ensure_ascii=False)) for e in events],
     )
     conn.commit()
+
+
+def save_detection_proposal(conn: sqlite3.Connection, video_id: int, detector_version: str, events: list[dict[str, Any]], clips: list[dict[str, Any]]) -> int:
+    baseline = [
+        {"timestamp": row["timestamp"], "event_type": row["event_type"], "confidence": row["confidence"], "signals": json.loads(row["signals_json"])}
+        for row in conn.execute("SELECT timestamp, event_type, confidence, signals_json FROM events WHERE video_id = ? ORDER BY timestamp, id", (video_id,)).fetchall()
+    ]
+    cursor = conn.execute(
+        "INSERT INTO detection_proposals(video_id, detector_version, baseline_events_json, proposed_events_json, proposed_clips_json) VALUES(?, ?, ?, ?, ?)",
+        (video_id, detector_version, json.dumps(baseline, ensure_ascii=False), json.dumps(events, ensure_ascii=False), json.dumps(clips, ensure_ascii=False)),
+    )
+    conn.commit()
+    return int(cursor.lastrowid)
+
+
+def latest_detection_proposal(conn: sqlite3.Connection, video_id: int) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM detection_proposals WHERE video_id = ? ORDER BY id DESC LIMIT 1", (video_id,)).fetchone()
+    if not row:
+        return None
+    return {
+        "id": row["id"],
+        "video_id": row["video_id"],
+        "detector_version": row["detector_version"],
+        "baseline_events": json.loads(row["baseline_events_json"]),
+        "proposed_events": json.loads(row["proposed_events_json"]),
+        "proposed_clips": json.loads(row["proposed_clips_json"]),
+        "status": row["status"],
+        "created_at": row["created_at"],
+    }
 
 
 def replace_highlights(conn: sqlite3.Connection, video_id: int, highlights: list[dict[str, Any]]) -> None:

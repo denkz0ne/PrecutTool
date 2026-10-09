@@ -40,6 +40,15 @@ public class VegasClip
     public double SourceFps { get; set; }
     public int AudioChannels { get; set; }
     public string Layout { get; set; }
+    public List<VegasMarker> EventMarkers { get; set; }
+}
+
+public class VegasMarker
+{
+    public double SourceTime { get; set; }
+    public double TimelineTime { get; set; }
+    public string Type { get; set; }
+    public double Confidence { get; set; }
 }
 
 public class EntryPoint
@@ -154,6 +163,11 @@ public class EntryPoint
 
                 GroupClipEvents(vegas, foregroundEvent, backgroundEvent, audioEvent);
                 vegas.Project.Regions.Add(new Region(timelineStart, length, label));
+                foreach (VegasMarker marker in clip.EventMarkers)
+                {
+                    vegas.Project.Markers.Add(new Marker(Timecode.FromSeconds(marker.TimelineTime), marker.Type));
+                    log.WriteLine("event_marker type={0} source_time={1:0.000000} timeline_time={2:0.000000}", marker.Type, marker.SourceTime, marker.TimelineTime);
+                }
                 log.WriteLine("source={0}", clip.Source);
                 log.WriteLine("source_in={0:0.000} source_out={1:0.000}", clip.SourceIn, clip.SourceOut);
                 log.WriteLine("timeline_start={0:0.000} timeline_end={1:0.000}", clip.TimelineStart, clip.TimelineEnd);
@@ -333,8 +347,23 @@ public class EntryPoint
                     SourceHeight = ParseInt(parts[11], 0),
                     SourceFps = ParseDouble(parts[12], 0.0),
                     AudioChannels = ParseInt(parts[13], 0),
-                    Layout = Decode(parts[14])
+                    Layout = Decode(parts[14]),
+                    EventMarkers = new List<VegasMarker>()
                 });
+            }
+            else if (parts[0] == "MARKER" && parts.Length >= 6)
+            {
+                int clipIndex = ParseInt(parts[1], -1);
+                if (clipIndex >= 0 && clipIndex < payload.Clips.Count)
+                {
+                    payload.Clips[clipIndex].EventMarkers.Add(new VegasMarker
+                    {
+                        TimelineTime = ParseDouble(parts[2], 0.0),
+                        SourceTime = ParseDouble(parts[3], 0.0),
+                        Type = Decode(parts[4]),
+                        Confidence = ParseDouble(parts[5], 0.0)
+                    });
+                }
             }
         }
         return payload;

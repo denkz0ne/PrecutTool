@@ -79,11 +79,21 @@ def export_vegas(
     project_payload = {"width": 1080, "height": 1920, "fps": 60.0, "layout": "vertical_blur_square"}
     for row in rows:
         duration = float(row["end"]) - float(row["start"])
+        timeline_start = round(timeline, 3)
+        markers = []
+        for marker in json.loads(row["kills_json"]):
+            source_time = float(marker.get("time", marker.get("timestamp", 0.0)))
+            markers.append({
+                "source_time": source_time,
+                "timeline_time": round(timeline_start + source_time - float(row["start"]), 6),
+                "type": str(marker.get("type", marker.get("event_type", "event"))),
+                "confidence": float(marker.get("confidence", 0.0)),
+            })
         clips.append({
             "source": row["path"],
             "source_in": float(row["start"]),
             "source_out": float(row["end"]),
-            "timeline_start": round(timeline, 3),
+            "timeline_start": timeline_start,
             "timeline_end": round(timeline + duration, 3),
             "category": row["category"] if row["category"] else "HIGHLIGHT",
             "status": row["status"],
@@ -96,6 +106,7 @@ def export_vegas(
             "audio_channels": row["audio_channels"],
             "layout": project_payload["layout"],
             "kills": json.loads(row["kills_json"]),
+            "event_markers": markers,
         })
         # Overlap adjacent clips so VEGAS creates a one-second crossfade on
         # the linked foreground, background, and audio tracks.

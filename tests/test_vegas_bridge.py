@@ -91,6 +91,7 @@ class VegasBridgeTests(unittest.TestCase):
                     "source_fps": 60.0,
                     "audio_channels": 2,
                     "layout": "vertical_blur_square",
+                    "event_markers": [{"source_time": 1.5, "timeline_time": 0.25, "type": "headshot"}],
                 }],
             }), encoding="utf-8")
 
@@ -101,6 +102,9 @@ class VegasBridgeTests(unittest.TestCase):
             clip_parts = rows[1].split("\t")
             self.assertEqual("CLIP", clip_parts[0])
             self.assertEqual(r"C:\video one.mp4", base64.b64decode(clip_parts[1]).decode("utf-8"))
+            marker_parts = rows[2].split("\t")
+            self.assertEqual(["MARKER", "0", "0.25", "1.5"], marker_parts[:4])
+            self.assertEqual("headshot", base64.b64decode(marker_parts[4]).decode("utf-8"))
 
 
 if __name__ == "__main__":

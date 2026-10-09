@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BlockFront Precut</title>
+  <title>PrecutTool</title>
   <style>
     :root {
       --bg: #07101d;
@@ -176,7 +176,7 @@
 <body>
 <main class="app" id="app">
   <nav class="rail">
-    <div class="brand">BF</div>
+    <div class="brand">PT</div>
     <div class="rail-nav">
       <button class="rail-button active" id="showLeft"><span class="rail-icon">M</span><span>Media</span></button>
       <button class="rail-button" id="showProject"><span class="rail-icon">P</span><span>Project</span></button>
@@ -228,6 +228,7 @@
     </div>
     <div class="inspector-body" id="clipInspector">
       <button id="detectEvents" class="wide">Detect events</button>
+      <div class="statusline" id="proposalPanel" hidden></div>
       <div class="clip-list" id="clipList"></div>
       <label class="field"><span>Name</span><input id="category" type="text"></label>
       <label class="field"><span>Status</span><input id="status" type="hidden"><div class="segmented" id="statusButtons"></div></label>
@@ -252,7 +253,7 @@
   </aside>
 </main>
 <script>
-let videos = [], items = [], projects = [], activityLogs = [], detectionStates = {}, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
+let videos = [], items = [], projects = [], activityLogs = [], detectionStates = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
 const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject");
 async function loadData() {
@@ -271,14 +272,35 @@ async function loadData() {
   if (!currentSource && projectVideos().length) currentSource = projectVideos()[0].source;
   if (activeId && !items.some(item => item.id === activeId)) activeId = null;
   if (!activeId) { const first = sourceItems()[0]; if (first) activeId = first.id; }
-  render(); renderActivityLogs();
+  render(); renderActivityLogs(); await refreshProposal(currentVideo()?.id);
 }
 function activeItem(){ return items.find(item => item.id === activeId) || null; }
 function projectVideos(){ return videos.filter(video => Number(video.project_id || 1) === Number(activeProjectId)); }
 function projectItems(){ return items.filter(item => Number(item.project_id || 1) === Number(activeProjectId)); }
 function currentVideo(){ return projectVideos().find(video => video.source === currentSource) || null; }
 function detectionFor(video){ return video ? detectionStates[String(video.id)] : null; }
-function detectionLabel(detection){ if (!detection) return ""; if (detection.state === "queued") return `Queue (${detection.position || 1})`; if (detection.state === "detecting") return "Detecting"; if (detection.state === "cancelling") return "Stopping"; if (detection.state === "complete") return "Detection complete"; return "Detection failed"; }
+function detectionLabel(detection){ if (!detection) return ""; if (detection.state === "queued") return `Queue (${detection.position || 1})`; if (detection.state === "detecting") return "Detecting"; if (detection.state === "cancelling") return "Stopping"; if (detection.state === "proposal_ready") return "Redetect proposal ready"; if (detection.state === "complete") return "Detection complete"; return "Detection failed"; }
+async function refreshProposal(videoId){
+  const panel = document.getElementById("proposalPanel");
+  if (!videoId) { proposalVideoId = null; currentProposal = null; panel.hidden = true; panel.innerHTML = ""; return; }
+  proposalVideoId = Number(videoId);
+  const requestedVideoId = Number(videoId);
+  try { const response = await fetch(`/api/videos/${videoId}/detection-proposal`); if (proposalVideoId !== requestedVideoId) return; currentProposal = response.ok ? await response.json() : null; }
+  catch { currentProposal = null; }
+  renderProposalPanel();
+}
+function renderProposalPanel(){
+  const panel = document.getElementById("proposalPanel"), video = currentVideo();
+  if (!video || !currentProposal || Number(video.id) !== Number(proposalVideoId) || currentProposal.status !== "pending") { panel.hidden = true; panel.innerHTML = ""; return; }
+  const baseline = currentProposal.baseline_events || [], proposed = currentProposal.proposed_events || [], clips = currentProposal.proposed_clips || [];
+  const currentClips = sourceItems();
+  const baselineList = baseline.map(event => `<li>${formatClipTime(event.timestamp)} · ${escapeHtml(event.event_type)} · ${Math.round(Number(event.confidence || 0) * 100)}%</li>`).join("") || "<li>No stored event markers</li>";
+  const eventList = proposed.map(event => `<li>${formatClipTime(event.timestamp)} · ${escapeHtml(event.event_type)} · ${Math.round(Number(event.confidence || 0) * 100)}%</li>`).join("") || "<li>No proposed events</li>";
+  const currentClipList = currentClips.map(clip => `<li>${formatClipTime(clip.start)}–${formatClipTime(clip.end)} · ${escapeHtml(clip.category)} · ${escapeHtml(clip.status)}</li>`).join("") || "<li>No current clips</li>";
+  const clipList = clips.map(clip => `<li>${formatClipTime(clip.start)}–${formatClipTime(clip.end)} · ${escapeHtml(clip.category)} · ${escapeHtml(clip.tags)}</li>`).join("") || "<li>No proposed clips</li>";
+  panel.hidden = false;
+  panel.innerHTML = `<strong>Redetect proposal · review only</strong><div>Current: ${baseline.length} event(s), ${currentClips.length} clip(s) · Proposed: ${proposed.length} event(s), ${clips.length} clip(s)</div><details><summary>Compare current and proposed events and clips</summary><div>Current event markers</div><ul>${baselineList}</ul><div>Proposed event markers</div><ul>${eventList}</ul><div>Current clip ranges</div><ul>${currentClipList}</ul><div>Proposed clip ranges</div><ul>${clipList}</ul></details><div>Current clips and manual edits have been kept.</div>`;
+}
 function sourceItems(){ return projectItems().filter(item => item.source === currentSource); }
 function fileName(path){ return path ? path.split(/[\\/]/).pop() : ""; }
 function labelFor(item){ return `#${item.id} ${item.status || "draft"} ${item.category || "HIGHLIGHT"}`; }
@@ -444,7 +466,7 @@ function addTagFromInput(){
   tags.value = joinTags([...splitTags(tags.value), value]); tagInput.value = ""; renderTagBadges(); if (activeItem()) save(false);
 }
 function renderEditor(){
-  const video = currentVideo(), clip = activeItem(), clips = sourceItems(), detection = detectionFor(video); sourceTitle.textContent = video ? fileName(video.source) : "No video selected"; sourceMeta.textContent = formatVideoMeta(video); clipCount.textContent = `${clips.length} clips`; markDoneTop.disabled = !video; deleteVideoTop.disabled = !video; detectEvents.disabled = !video || ["queued", "detecting", "cancelling"].includes(detection?.state); detectEvents.textContent = detection ? detectionLabel(detection) : "Detect events"; markDoneTop.textContent = video?.review_status === "done" ? "UnDONE" : "DONE"; if (!video) return;
+  const video = currentVideo(), clip = activeItem(), clips = sourceItems(), detection = detectionFor(video); sourceTitle.textContent = video ? fileName(video.source) : "No video selected"; sourceMeta.textContent = formatVideoMeta(video); clipCount.textContent = `${clips.length} clips`; markDoneTop.disabled = !video; deleteVideoTop.disabled = !video; detectEvents.disabled = !video || ["queued", "detecting", "cancelling"].includes(detection?.state); detectEvents.textContent = detection ? detectionLabel(detection) : video?.event_count ? "Redetect" : "Detect events"; markDoneTop.textContent = video?.review_status === "done" ? "UnDONE" : "DONE"; renderProposalPanel(); if (!video) return;
   if (!player.src || !player.src.includes(`/media/video/${video.id}`)) player.src = `/media/video/${video.id}`;
   setEditorFromClip(clip);
 }
@@ -496,7 +518,7 @@ function renderTimeRuler(){
 }
 function formatShortTime(seconds){ const value = Math.max(0, Math.round(seconds || 0)), m = Math.floor(value / 60), s = (value % 60).toString().padStart(2, "0"); return `${m}:${s}`; }
 function formatClipTime(seconds){ const value = Math.max(0, Number(seconds) || 0), m = Math.floor(value / 60), s = (value % 60).toFixed(2).padStart(5, "0"); return `${m}:${s}`; }
-function selectVideo(source){ currentSource = source; const first = sourceItems()[0]; activeId = first ? first.id : null; if (first) { workStart = Number(first.start); workEnd = Number(first.end); } else { workStart = 0; workEnd = durationLimit(); } clipEndStopArmed = true; render(); player.currentTime = first ? Number(first.start) : 0; renderTimeline(); }
+function selectVideo(source){ currentSource = source; const first = sourceItems()[0]; activeId = first ? first.id : null; if (first) { workStart = Number(first.start); workEnd = Number(first.end); } else { workStart = 0; workEnd = durationLimit(); } clipEndStopArmed = true; render(); refreshProposal(currentVideo()?.id); player.currentTime = first ? Number(first.start) : 0; renderTimeline(); }
 function selectClip(id, seek = false){ const clip = items.find(item => item.id === Number(id)); if (!clip) return; currentSource = clip.source; activeId = clip.id; workStart = Number(clip.start); workEnd = Number(clip.end); clipEndStopArmed = true; showEditor(); render(); if (seek) { player.pause(); player.currentTime = Number(clip.start); } }
 function selectClipFromLibrary(id){ selectClip(id, true); }
 function playClip(id){ selectClip(id, true); clipEndStopArmed = true; requestAnimationFrame(() => player.play().catch(() => {})); }
@@ -558,12 +580,12 @@ async function addNew(markSelected = false){
 async function deleteCurrent(){ const clip = activeItem(); if (!clip) return; const response = await fetch(`/api/highlights/${clip.id}`, {method: "DELETE"}); statusLine.textContent = response.ok ? "Deleted" : await response.text(); activeId = null; await loadData(); }
 async function detectCurrentVideo(){
   const video = currentVideo(); if (!video) return;
-  detectEvents.disabled = true; statusLine.textContent = "Queueing score-event detection...";
+  detectEvents.disabled = true; statusLine.textContent = video.event_count ? "Queueing a safe redetect proposal..." : "Queueing score-event detection...";
   try {
     const response = await fetch(`/api/videos/${video.id}/detect`, { method: "POST" });
     const result = await response.json();
     if (!response.ok) throw new Error(result.detail || "Detection failed");
-    statusLine.textContent = result.state === "detecting" ? "Detection is running" : result.already_queued ? `Detection is already queued${result.position ? ` (#${result.position})` : ""}` : `Detection queued (#${result.position || 1})`;
+    statusLine.textContent = result.state === "detecting" ? "Detection is running" : result.already_queued ? `Detection is already queued${result.position ? ` (#${result.position})` : ""}` : result.mode === "proposal" ? `Redetect proposal queued (#${result.position || 1})` : `Detection queued (#${result.position || 1})`;
     await refreshDetectionState();
   } catch (error) {
     statusLine.textContent = `Detection failed: ${error.message}`;
@@ -582,7 +604,7 @@ async function refreshDetectionState(){
   const previousStates = detectionStates;
   if (detectionsResponse.ok) detectionStates = await detectionsResponse.json();
   if (activityResponse.ok) { activityLogs = await activityResponse.json(); renderActivityLogs(); }
-  const completedNow = Object.entries(detectionStates).some(([videoId, detection]) => detection.state === "complete" && previousStates[videoId]?.state !== "complete");
+  const completedNow = Object.entries(detectionStates).some(([videoId, detection]) => ["complete", "proposal_ready"].includes(detection.state) && previousStates[videoId]?.state !== detection.state);
   if (completedNow) { await loadData(); return; }
   renderVideoList();
   renderEditor();
@@ -599,7 +621,7 @@ async function deleteCurrentVideo(){
   const orderedVideos = projectVideos();
   const currentIndex = orderedVideos.findIndex(item => item.source === video.source);
   const nextVideo = orderedVideos[currentIndex + 1] || orderedVideos[currentIndex - 1] || null;
-  const clipWarning = clips.length ? `\nThis also deletes ${clips.length} clip(s) from BlockFront.` : "";
+  const clipWarning = clips.length ? `\nThis also deletes ${clips.length} clip(s) from PrecutTool.` : "";
   if (!confirm(`Move this source video to Recycle Bin?\n${fileName(video.source)}${clipWarning}`)) return;
   player.pause(); player.removeAttribute("src"); player.load();
   await new Promise(resolve => setTimeout(resolve, 400));
