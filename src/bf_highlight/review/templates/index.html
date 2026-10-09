@@ -227,7 +227,7 @@
       </div>
       <div class="toolbar-mode" id="projectToolbar">
         <div class="source-title" id="projectToolbarTitle">Project</div>
-        <div class="project-actions"><button id="newProjectTop" class="primary">New project</button><button id="archiveProjectTop">Archive project</button><button id="deleteProjectTop" class="danger">Delete project</button><button id="scanFoldersTop">Scan folders</button></div>
+        <div class="project-actions"><button id="newProjectTop" class="primary">New project</button><button id="archiveProjectTop">Archive project</button><button id="deleteProjectTop" class="danger">Delete project</button><button id="scanFoldersTop">Scan folders</button><button id="detectionQueueToggle">Pause detection</button><span class="panel-subtitle" id="detectionQueueLabel">Detection queue ready</span></div>
       </div>
       <div class="toolbar-mode" id="settingsToolbar" style="display:none"><div class="source-title">Settings & diagnostics</div></div>
     </div>
@@ -276,7 +276,7 @@
   </aside>
 </main>
 <script>
-let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionStates = {}, appSettings = {}, diagnostics = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
+let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionQueue = {paused:false, queued:0, active:0}, detectionStates = {}, appSettings = {}, diagnostics = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = 1, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
 const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), settingsView = document.getElementById("settingsView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject"), showSettings = document.getElementById("showSettings");
 async function loadData() {
@@ -304,6 +304,7 @@ async function loadData() {
   if (activeId && !items.some(item => item.id === activeId)) activeId = null;
   if (!activeId) { const first = sourceItems()[0]; if (first) activeId = first.id; }
   render(); renderActivityLogs(); await refreshProposal(currentVideo()?.id);
+  await refreshDetectionQueueStatus();
 }
 function activeItem(){ return items.find(item => item.id === activeId) || null; }
 function projectVideos(){ return videos.filter(video => Number(video.project_id || 1) === Number(activeProjectId)); }
@@ -694,10 +695,25 @@ async function refreshDetectionState(){
   const previousStates = detectionStates;
   if (detectionsResponse.ok) detectionStates = await detectionsResponse.json();
   if (activityResponse.ok) { activityLogs = await activityResponse.json(); renderActivityLogs(); }
+  await refreshDetectionQueueStatus();
   const completedNow = Object.entries(detectionStates).some(([videoId, detection]) => ["complete", "proposal_ready"].includes(detection.state) && previousStates[videoId]?.state !== detection.state);
   if (completedNow) { await loadData(); return; }
   renderVideoList();
   renderEditor();
+}
+async function refreshDetectionQueueStatus(){
+  const response = await fetch("/api/detections/status").catch(() => null);
+  if (response?.ok) detectionQueue = await response.json();
+  const button = document.getElementById("detectionQueueToggle"), label = document.getElementById("detectionQueueLabel");
+  if (button) button.textContent = detectionQueue.paused ? "Resume detection" : "Pause detection";
+  if (label) label.textContent = `${detectionQueue.paused ? "Paused" : "Running"} · ${detectionQueue.queued} waiting · ${detectionQueue.active} active`;
+}
+async function toggleDetectionQueue(){
+  const action = detectionQueue.paused ? "resume" : "pause";
+  const response = await fetch(`/api/detections/${action}`, {method:"POST"});
+  if (!response.ok) { statusLine.textContent = "Could not update detection queue"; return; }
+  await refreshDetectionQueueStatus();
+  statusLine.textContent = detectionQueue.paused ? "Detection queue paused; the active video will finish" : "Detection queue resumed";
 }
 async function toggleVideoDone(){
   const video = currentVideo(); if (!video) return;
@@ -981,6 +997,7 @@ mediaModeClips.onclick = () => { mediaMode = "clips"; videoSearch.placeholder = 
 clipStatusFiltersElement.addEventListener("click", event => { const button = event.target.closest("[data-clip-status-filter]"); if (button) toggleClipStatusFilter(button.dataset.clipStatusFilter); });
 clearExportSelection.onclick = clearMarkedClips; exportMarkedClipsButton.onclick = exportMarkedClips;
 document.getElementById("toggleVegasHistory").onclick = toggleVegasExportHistory;
+document.getElementById("detectionQueueToggle").onclick = toggleDetectionQueue;
 projectSelector.onchange = () => { activeProjectId = Number(projectSelector.value); currentSource = ""; activeId = null; exportSelection.clear(); render(); loadData(); };
 addTagButton.onclick = addTagFromInput; detectEvents.onclick = detectCurrentVideo;
 tagInput.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); addTagFromInput(); } });

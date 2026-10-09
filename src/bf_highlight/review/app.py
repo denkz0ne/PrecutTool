@@ -327,6 +327,9 @@ def create_app(config: dict) -> FastAPI:
     detection_processes: dict[int, subprocess.Popen] = {}
     detection_modes: dict[int, str] = {}
     detection_state_lock = threading.Lock()
+    detection_queue_running = threading.Event()
+    detection_queue_running.set()
+    detection_paused_video: int | None = None
     startup_db = conn()
     try:
         recover_interrupted_vegas_exports(startup_db)
@@ -364,6 +367,8 @@ def create_app(config: dict) -> FastAPI:
     def detection_snapshot() -> dict[str, dict[str, int | str]]:
         with detection_state_lock:
             waiting = [video_id for video_id in detection_jobs.queue if detection_states.get(video_id) == "queued"]
+            if detection_paused_video is not None and detection_paused_video not in waiting:
+                waiting.insert(0, detection_paused_video)
             return {
                 str(video_id): {
                     "state": state,
@@ -379,9 +384,28 @@ def create_app(config: dict) -> FastAPI:
                 process.terminate()
 
     def run_detection_queue() -> None:
+        nonlocal detection_paused_video
         while True:
+            detection_queue_running.wait()
             video_id = detection_jobs.get()
             name = video_name(video_id)
+            with detection_state_lock:
+                paused_item = not detection_queue_running.is_set()
+                if paused_item:
+                    detection_paused_video = video_id
+                else:
+                    detection_states[video_id] = "detecting"
+                    mode = detection_modes.pop(video_id, "detect")
+            if paused_item:
+                while True:
+                    detection_queue_running.wait()
+                    with detection_state_lock:
+                        if not detection_queue_running.is_set():
+                            continue
+                        detection_paused_video = None
+                        detection_states[video_id] = "detecting"
+                        mode = detection_modes.pop(video_id, "detect")
+                        break
             with detection_state_lock:
                 if video_id in detection_cancellations:
                     detection_cancellations.discard(video_id)
@@ -390,8 +414,6 @@ def create_app(config: dict) -> FastAPI:
                     log_detection(f"Detection removed from queue: {name}")
                     detection_logger.info("queue skip video_id=%s name=%s reason=cancelled", video_id, name)
                     continue
-                detection_states[video_id] = "detecting"
-                mode = detection_modes.pop(video_id, "detect")
             log_detection(f"Detection started: {name}")
             detection_logger.info("scan start video_id=%s name=%s", video_id, name)
             db = conn()
@@ -485,6 +507,27 @@ def create_app(config: dict) -> FastAPI:
     @app.get("/api/detections")
     def detections():
         return detection_snapshot()
+
+    @app.get("/api/detections/status")
+    def detection_queue_status():
+        snapshot = detection_snapshot()
+        return {
+            "paused": not detection_queue_running.is_set(),
+            "queued": sum(1 for row in snapshot.values() if row["state"] == "queued"),
+            "active": sum(1 for row in snapshot.values() if row["state"] in {"detecting", "cancelling"}),
+        }
+
+    @app.post("/api/detections/pause")
+    def pause_detection_queue():
+        with detection_state_lock:
+            detection_queue_running.clear()
+        return {"paused": True}
+
+    @app.post("/api/detections/resume")
+    def resume_detection_queue():
+        with detection_state_lock:
+            detection_queue_running.set()
+        return {"paused": False}
 
     @app.get("/api/settings")
     def read_settings():
