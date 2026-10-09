@@ -4,7 +4,9 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from bf_highlight.db import connect
-from bf_highlight.review.app import project_scan_sources, scan_project_media, video_source_roots
+from bf_highlight.review.app import enqueue_detection_job, project_scan_sources, scan_project_media, video_source_roots
+import queue
+import threading
 
 
 class ProjectScanTests(unittest.TestCase):
@@ -72,11 +74,47 @@ class ProjectScanTests(unittest.TestCase):
                 with patch("bf_highlight.review.app.media_info", side_effect=fake_media_info):
                     result = scan_project_media(db, config, 1, [media])
 
-                row = db.execute("SELECT path, project_id FROM videos").fetchone()
+                row = db.execute("SELECT id, path, project_id FROM videos").fetchone()
                 self.assertEqual(1, result["added"])
                 self.assertEqual(1, result["seen"])
                 self.assertEqual(str(video.resolve()), row["path"])
                 self.assertEqual(1, row["project_id"])
+                self.assertEqual([row["id"]], result["new_video_ids"])
+                repeated = scan_project_media(db, config, 1, [media])
+                self.assertEqual(0, repeated["added"])
+                self.assertEqual([], repeated["new_video_ids"])
+            finally:
+                db.close()
+
+    def test_detection_queue_is_idempotent_and_reports_position(self):
+        jobs = queue.Queue()
+        states = {}
+        lock = threading.Lock()
+        self.assertEqual({"queued": True, "position": 1}, enqueue_detection_job(11, jobs, states, lock))
+        self.assertEqual({"queued": True, "position": 2}, enqueue_detection_job(12, jobs, states, lock))
+        self.assertEqual({"queued": False, "position": 1}, enqueue_detection_job(11, jobs, states, lock))
+        self.assertEqual([11, 12], list(jobs.queue))
+
+    def test_scan_defers_a_video_that_changes_while_being_probed(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "media"
+            media.mkdir()
+            video = media / "writing.mp4"
+            video.write_bytes(b"partial")
+            db = connect(root / "test.sqlite")
+            config = {"paths": {"ignore_dirs": [], "ffprobe": "ffprobe.exe"}}
+
+            def fake_media_info(_ffprobe, path):
+                path.write_bytes(b"complete file")
+                return {"path": str(path.resolve()), "sha256": "partial", "size_bytes": 7, "duration": 1.0, "fps": 60, "width": 2, "height": 2, "video_codec": "h264", "audio_codec": "aac", "audio_channels": 2}
+
+            try:
+                with patch("bf_highlight.review.app.media_info", side_effect=fake_media_info):
+                    result = scan_project_media(db, config, 1, [media])
+                self.assertEqual(1, result["deferred"])
+                self.assertEqual(0, result["added"])
+                self.assertEqual(0, db.execute("SELECT COUNT(*) FROM videos").fetchone()[0])
             finally:
                 db.close()
 

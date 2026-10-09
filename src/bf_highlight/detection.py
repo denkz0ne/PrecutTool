@@ -101,8 +101,12 @@ def classify_score_events(value: str) -> list[dict[str, Any]]:
     # Retain legacy non-highlight score observations for compatibility, except assist-only/bot-only.
     if legacy and legacy["event_type"] != "bot_kill":
         retained_tags = [tag for tag in legacy["tags"] if tag not in {"assist", "bot"}]
-        if retained_tags:
+        if retained_tags and retained_tags != ["score"]:
             return [{**legacy, "tags": retained_tags}]
+    if legacy and (legacy["event_type"] == "bot_kill" or "assist" in legacy["tags"]):
+        return []
+    if legacy:
+        return [{"event_type": "unknown", "tags": ["unknown"], "text": text}]
     return []
 
 

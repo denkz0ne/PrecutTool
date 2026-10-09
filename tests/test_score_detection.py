@@ -48,6 +48,10 @@ class ScoreDetectionTests(unittest.TestCase):
         events = classify_score_events("+50 NO-SCOPE KILL")
         self.assertEqual(["kill", "no_scope"], [item["event_type"] for item in events])
 
+    def test_unknown_score_text_is_diagnostic_only(self):
+        events = classify_score_events("+3 MATCH KARMA")
+        self.assertEqual(["unknown"], [item["event_type"] for item in events])
+
     def test_dedupe_does_not_suppress_distinct_adjacent_kills(self):
         events = [
             {"timestamp": 10.0, "event_type": "kill", "confidence": 0.8, "signals": {"score_text": "+100 KILL"}},

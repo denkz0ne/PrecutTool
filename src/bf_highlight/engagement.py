@@ -30,7 +30,7 @@ def make_highlights(video_id: int, duration: float, events: list[dict[str, Any]]
     for event in sorted(events, key=lambda item: item["timestamp"]):
         timestamp = float(event["timestamp"])
         event_type = str(event["event_type"])
-        if event_type in {"bot_kill", "assist"}:
+        if event_type in {"bot_kill", "assist", "unknown"}:
             continue
         default_tag = event_type if event_type in {"kill", "headshot", "no_scope", "death", "first_blood"} else "kill" if "kill" in event_type else "score"
         tags = list(event.get("signals", {}).get("tags") or [default_tag])

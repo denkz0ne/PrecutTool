@@ -7,6 +7,7 @@ import queue
 import subprocess
 import sqlite3
 import threading
+from typing import Any
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -149,11 +150,11 @@ def video_source_roots(conn, config: dict, video_id: int) -> list[Path]:
     return project_scan_sources(conn, config, int(video["project_id"]))
 
 
-def scan_project_media(conn, config: dict, project_id: int, input_folders: list[str] | None = None) -> dict[str, int]:
+def scan_project_media(conn, config: dict, project_id: int, input_folders: list[str] | None = None) -> dict[str, Any]:
     ffprobe = Path(config["paths"]["ffprobe"])
     project = conn.execute("SELECT file_filters FROM projects WHERE id = ?", (project_id,)).fetchone()
     allowed_extensions = split_file_filters(project["file_filters"] if project else "")
-    result = {"seen": 0, "added": 0, "existing": 0, "missing_sources": 0}
+    result: dict[str, Any] = {"seen": 0, "added": 0, "existing": 0, "missing_sources": 0, "deferred": 0, "failed": 0, "new_video_ids": []}
     for source in project_scan_sources(conn, config, project_id, input_folders):
         if not source.exists():
             result["missing_sources"] += 1
@@ -169,10 +170,33 @@ def scan_project_media(conn, config: dict, project_id: int, input_folders: list[
             if before is not None:
                 result["existing"] += 1
                 continue
-            info = media_info(ffprobe, video)
-            upsert_video(conn, {**info, "project_id": project_id})
+            try:
+                before = video.stat()
+                info = media_info(ffprobe, video)
+                after = video.stat()
+            except (OSError, RuntimeError, ValueError):
+                result["failed"] += 1
+                continue
+            if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                result["deferred"] += 1
+                continue
+            video_id = upsert_video(conn, {**info, "project_id": project_id})
             result["added"] += 1
+            result["new_video_ids"].append(video_id)
     return result
+
+
+def enqueue_detection_job(video_id: int, jobs: queue.Queue[int], states: dict[int, str], lock: threading.Lock) -> dict[str, int | bool]:
+    """Queue one video once; repeated manual scans cannot duplicate active work."""
+    with lock:
+        state = states.get(video_id)
+        if state in {"queued", "detecting", "cancelling"}:
+            waiting = list(jobs.queue)
+            return {"queued": False, "position": waiting.index(video_id) + 1 if state == "queued" and video_id in waiting else 0}
+        position = jobs.qsize() + 1
+        states[video_id] = "queued"
+        jobs.put(video_id)
+        return {"queued": True, "position": position}
 
 
 def detect_video_events(conn, config: dict, video_id: int, cancelled=None, process_started=None, diagnostic=None) -> dict[str, int]:
@@ -461,8 +485,9 @@ def create_app(config: dict) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+        queued = sum(1 for video_id in result.pop("new_video_ids") if enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock)["queued"])
         export_master(db, project_path(config, config["paths"]["export_json"]))
-        return JSONResponse({"ok": True, **result})
+        return JSONResponse({"ok": True, **result, "detection_queued": queued})
 
     @app.post("/api/projects/{project_id}/export/vegas")
     def export_project_for_vegas(project_id: int, request: VegasExportRequest):
@@ -677,21 +702,12 @@ def create_app(config: dict) -> FastAPI:
                 raise HTTPException(status_code=404, detail="Video not found")
         finally:
             db.close()
-        with detection_state_lock:
-            state = detection_states.get(video_id)
-            if state in {"queued", "detecting"}:
-                waiting = list(detection_jobs.queue)
-                snapshot = {
-                    "state": state,
-                    "position": waiting.index(video_id) + 1 if state == "queued" and video_id in waiting else 0,
-                }
-                return JSONResponse({"ok": True, "already_queued": True, **snapshot})
-            detection_states[video_id] = "queued"
-            queued_before = detection_jobs.qsize()
-            detection_jobs.put(video_id)
-        log_detection(f"Detection queued ({queued_before + 1}): {Path(row['path']).name}")
-        detection_logger.info("queue add video_id=%s name=%s position=%s", video_id, Path(row["path"]).name, queued_before + 1)
-        return JSONResponse({"ok": True, "state": "queued", "position": queued_before + 1})
+        result = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock)
+        if not result["queued"]:
+            return JSONResponse({"ok": True, "already_queued": True, "state": detection_states.get(video_id), "position": result["position"]})
+        log_detection(f"Detection queued ({result['position']}): {Path(row['path']).name}")
+        detection_logger.info("queue add video_id=%s name=%s position=%s", video_id, Path(row["path"]).name, result["position"])
+        return JSONResponse({"ok": True, "state": "queued", "position": result["position"]})
 
     @app.delete("/api/videos/{video_id}/detect")
     def cancel_detect(video_id: int):

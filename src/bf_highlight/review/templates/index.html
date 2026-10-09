@@ -672,7 +672,7 @@ async function scanProjectFolders(){
   const response = await fetch(`/api/projects/${projectId}/scan`, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ input_folders: projectInputFolderLines() }) });
   if (!response.ok) { projectStatusLine.textContent = await response.text(); return; }
   const result = await response.json();
-  projectStatusLine.textContent = `Scan done: ${result.added} new, ${result.existing} existing, ${result.seen} seen${result.missing_sources ? `, ${result.missing_sources} missing folder(s)` : ""}`;
+  projectStatusLine.textContent = `Scan done: ${result.added} new, ${result.detection_queued || 0} queued for detection, ${result.existing} existing, ${result.deferred || 0} still changing, ${result.failed || 0} failed, ${result.seen} seen${result.missing_sources ? `, ${result.missing_sources} missing folder(s)` : ""}`;
   await loadData();
 }
 async function createProject(){

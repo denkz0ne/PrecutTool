@@ -43,6 +43,10 @@ class EngagementTests(unittest.TestCase):
         self.assertEqual("EVENT", highlights[0]["category"])
         self.assertEqual("assist", highlights[0]["tags"])
 
+    def test_unknown_ocr_event_does_not_create_clip(self):
+        highlights = make_highlights(1, 60.0, [{"timestamp": 18.0, "event_type": "unknown", "confidence": 0.8, "signals": {"tags": ["unknown"]}}], {})
+        self.assertEqual([], highlights)
+
 
 if __name__ == "__main__":
     unittest.main()
