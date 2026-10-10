@@ -29,7 +29,7 @@ Before replacement, create a fresh online SQLite snapshot of the active database
 
 Restart the sidecar and require its normal startup health check plus SQLite integrity check to pass before reporting success. If replacement or startup validation fails, stop the sidecar, restore the pre-restore snapshot atomically, restore quarantined sidecars only when valid for that original database, restart the sidecar against the original DB, and report both the failure and rollback outcome. If rollback also fails, keep all source, current, rollback, and quarantined files in place and present their locations for recovery; never clean them up automatically. The selected source backup is never modified.
 
-The current schema has additive migrations but no recorded schema version. Add a monotonic `PRAGMA user_version` migration ledger before enabling restore. Validate a selected backup in an isolated temporary copy: reject versions newer than the running app, migrate an older supported copy forward, and verify its resulting schema and integrity. Never migrate the chosen backup in place. If migrations run during startup and fail, the startup-health gate triggers rollback to the preserved current snapshot.
+The current schema has additive migrations but no recorded schema version. Add a monotonic `PRAGMA user_version` migration ledger before enabling restore. Check the version before running any schema DDL; reject versions newer than the running app without changing the file. Validate a selected backup in an isolated temporary copy: reject versions newer than the running app, migrate an older supported copy forward, and verify its resulting schema and integrity. Never migrate the chosen backup in place. If migrations run during startup and fail, the startup-health gate triggers rollback to the preserved current snapshot.
 
 ## UI and failure behavior
 
@@ -42,6 +42,12 @@ Both actions live in Settings → Diagnostics & data safety alongside database b
 - A packaged Windows acceptance run restores a synthetic backup into an isolated profile, proves project/video/clip/settings rows match the backup, checks `PRAGMA integrity_check`, then exercises a forced post-swap startup failure and proves the original database is restored and the app starts again.
 - Run both actions on synthetic isolated data only. Never exercise restore against the owner's active project database or any original media/VEGAS project.
 
-## Decisions kept outside this design
+## P6 usability and performance decisions
 
-This design does not settle the remaining responsive-layout behavior at 960 × 640, keyboard-shortcut changes, or performance targets; those require separate acceptance decisions. Issue #11 match pairing remains scheduled after the first stable Windows release. Code signing and public GitHub releases remain out of scope.
+Keep Electron's supported minimum window at 960 × 640. Above 1,278 CSS pixels, retain the current four-column workspace. At 1,278 pixels and below, use a compact workspace with the 68 px rail and flexible work area; Media and Inspector become overlay drawers controlled by their existing rail buttons, and opening one closes the other. The work area must retain a nonzero usable width at 960 px and neither page nor document may scroll horizontally at 960 × 640. Project and Settings modes continue to occupy the work area and remain reachable at every supported size.
+
+Keep existing review shortcuts and show a concise in-app shortcut reference. Global shortcuts must not fire while focus is in an input, select, textarea, contenteditable, button, or link; preserve native Enter/Space activation for controls. Test every documented shortcut and the typing/focus exclusion.
+
+Virtualize the long Media and Clips lists without changing sorting, filters, selection, export marks, or saved data. With a synthetic profile of 1,000 videos and 5,000 clips, each list should keep no more than 80 row elements mounted, allow keyboard and pointer navigation across the full list, and retain the visible selection and scroll anchor when filters or the active item change. Record first-interactive and scroll timing during packaged acceptance; avoid fixed millisecond pass/fail limits that vary with hardware.
+
+Issue #11 match pairing remains scheduled after the first stable Windows release. Code signing and public GitHub releases remain out of scope.
