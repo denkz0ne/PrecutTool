@@ -143,6 +143,18 @@ def read_score_text(image: np.ndarray) -> str:
     return " ".join(str(row[1]) for row in result or [] if len(row) >= 2)
 
 
+def notification_identity(value: str) -> str:
+    """Ignore observed OCR spelling noise, retaining reward counts and context."""
+    text = normalize_score_text(value)
+    text = re.sub(HEADSHOT_PATTERN + r"(?:\s+(?:CSY|SY|S))?\b", "HEADSHOT", text)
+    text = re.sub(r"(?<![A-Z])(?:KILL|HILL|FILL)(?:S|CS|TS)?(?:\s+S)?\b", "KILL", text)
+    text = re.sub(r"\+\s*([0-9IL]+)\b", lambda match: "+" + match[1].replace("I", "1").replace("L", "1"), text)
+    text = re.sub(r"\b5CORE\b", "SCORE", text)
+    # The incidental score lines flicker/repeat independently of event rewards.
+    text = re.sub(r"(?:\+\s*[0-9IL]+\s*)?SCORE\b", "", text)
+    return " ".join(text.split())
+
+
 def crop_roi(frame: np.ndarray, roi: list[float]) -> np.ndarray:
     height, width = frame.shape[:2]
     x, y, w, h = roi
@@ -285,7 +297,7 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
     sample_fps = float(config["scan"].get("score_sample_fps", config["scan"]["sample_fps"]))
     thresholds = config["detection"]
     previous_score: np.ndarray | None = None
-    previous_event_signature: tuple[str, ...] = ()
+    previous_notification: tuple[str, tuple[str, ...]] = ("", ())
     last_ocr_timestamp = -float("inf")
     raw_events: list[dict[str, Any]] = []
     frame_count = 0
@@ -314,8 +326,9 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
             ocr_attempts += 1
             retry_unreadable = not bool(text) and bool(np.any(reward_text_mask(score_hud)))
         classified = classify_score_events(text)
-        event_signature = tuple(event["event_type"] for event in classified)
-        if classified and event_signature != previous_event_signature:
+        identity = notification_identity(text)
+        notification = (identity, tuple(event["event_type"] for event in classified))
+        if classified and notification != previous_notification:
             confidence = min(0.98, 0.65 + min(score_delta, 35.0) / 100.0)
             for event in classified:
                 raw_events.append({
@@ -328,11 +341,10 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
                 if diagnostic:
                     diagnostic(f"event t={timestamp:.3f} type={event['event_type']} tags={','.join(event['tags'])} delta={score_delta:.6f} text={event['text']}")
         if text:
-            if classified:
-                previous_event_signature = event_signature
+            previous_notification = notification
         elif should_read:
             # A cleared reward area lets the same reward text count again later.
-            previous_event_signature = ()
+            previous_notification = ("", ())
         # reward_text_delta expects the original BGR HUD crop on the next frame.
         previous_score = score_hud
     if cancelled and cancelled():

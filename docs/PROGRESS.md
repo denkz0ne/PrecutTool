@@ -72,4 +72,6 @@ Packaged 0.7.0 baseline native acceptance passed, including real close/relaunch,
 
 Read-only local recording verification: six atomic events at 22.5, 86 and 91 seconds, composed into two clips retaining four late markers. Originals and owner database unchanged. Regressions cover suffix rejection, cooldown loss and spelling duplicates. Browser acceptance verifies reverse interval drag, cancel, numeric boundaries and saved new clip preservation. Full existing UI acceptance passes. Context-menu and review-state UX plans remain open as #19 and #20.
 
-0.7.1 verification: 183 Python tests + 161 subtests and 19 desktop checks passed. Real packaged EXE passed the dedicated range acceptance and the full desktop UI suite, including actual close/relaunch, scale/ratios and 5,000-row virtualization. Local installer and portable builds completed.
+0.7.1 verification: 185 Python tests + 161 subtests and 19 desktop checks passed. Real packaged EXE passed the dedicated range acceptance and the full desktop UI suite, including actual close/relaunch, scale/ratios and 5,000-row virtualization. Local installer and portable builds completed.
+
+Independent review resolved: notification identity retains counts/context plus classified event types; excluded rewards reset comparison. Draft range invalidates on project/source changes and preserves metadata across refresh. Regressions cover each case.

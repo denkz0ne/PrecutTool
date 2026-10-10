@@ -1,5 +1,6 @@
 /* Explicit draft range: existing clips remain untouched until a new clip is saved. */
 let draftRange = false, draftAnchor = null, previousRangeClip = null;
+let draftProject = null, draftSource = null;
 const rangeBar = document.createElement('div');
 rangeBar.className = 'range-toolbar';
 rangeBar.innerHTML = '<button id="selectNewRange">Select range</button><span id="rangeHint">Drag clip edges to trim. Select range to create a new clip.</span><button id="createRangeClip" class="primary" hidden>Create clip</button><button id="cancelRange" hidden>Cancel</button>';
@@ -8,6 +9,9 @@ const rangeOverlay = document.createElement('div');
 rangeOverlay.className = 'draft-range';
 trim.append(rangeOverlay);
 function updateRangeTools() {
+  if (draftRange && (draftProject !== activeProjectId || draftSource !== currentSource)) {
+    draftRange = false; draftAnchor = null; previousRangeClip = null;
+  }
   window.precutDraftRangeActive = draftRange;
   trim.classList.toggle('selecting-range', draftRange);
   rangeOverlay.hidden = !draftRange;
@@ -22,7 +26,9 @@ function beginNewRange() {
   if (!currentVideo()) return;
   player.pause();
   previousRangeClip = activeId; draftRange = true; window.precutDraftRangeActive = true; activeId = null;
+  draftProject = activeProjectId; draftSource = currentSource;
   workStart = clampTime(player.currentTime || 0); workEnd = Math.min(durationLimit(), workStart + 1);
+  setEditorFromClip(null);
   render(); updateRangeTools();
 }
 function cancelNewRange() {
@@ -73,6 +79,17 @@ for (const [field, boundary] of [[start, 'start'], [end, 'end']]) field.addEvent
 });
 const timelineBeforeRangeTools = renderTimeline;
 renderTimeline = function () { timelineBeforeRangeTools(); updateRangeTools(); };
+const editorBeforeRangeTools = renderEditor;
+renderEditor = function () {
+  updateRangeTools();
+  const metadata = draftRange ? [category.value, statusField.value, tags.value, notes.value] : null;
+  editorBeforeRangeTools();
+  if (metadata) {
+    [category.value, statusField.value, tags.value, notes.value] = metadata;
+    start.value = workStart.toFixed(3); end.value = workEnd.toFixed(3);
+    renderStatusButtons(); renderTagBadges();
+  }
+};
 const addBeforeRangeTools = addNew;
 addNew = async function (...args) {
   await addBeforeRangeTools(...args);

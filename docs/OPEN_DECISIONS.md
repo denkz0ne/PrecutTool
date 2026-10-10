@@ -43,4 +43,4 @@ Owner follow-up (issue #16): clip thumbnails are requested in the library Clips 
 
 - #19: contextual right-click actions, keyboard parity, bulk selection semantics, scale/viewport-safe placement.
 - #20: unified review action strip; resolve persisted Skip semantics and Used/history compatibility before state migration.
-- OCR gap controls retries of unreadable observations only; changed notifications are read immediately. Type signatures suppress spelling variations until notification clears.
+- OCR gap controls retries of unreadable observations only; changed notifications are read immediately. Canonical notification text plus classified types suppress spelling variations while preserving changed counts/context and resetting after excluded observations.

@@ -1225,10 +1225,10 @@ addTagButton.onclick = addTagFromInput; detectEvents.onclick = detectCurrentVide
 tagInput.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); addTagFromInput(); } });
 start.addEventListener("input", () => { player.currentTime = Number(start.value); renderTimeline(); });
 end.addEventListener("input", renderTimeline);
-start.addEventListener("change", () => activeItem() && save(false));
-end.addEventListener("change", () => activeItem() && save(false));
-category.addEventListener("change", () => activeItem() && save(false));
-notes.addEventListener("change", () => activeItem() && save(false));
+start.addEventListener("change", () => !window.precutDraftRangeActive && activeItem() && save(false));
+end.addEventListener("change", () => !window.precutDraftRangeActive && activeItem() && save(false));
+category.addEventListener("change", () => !window.precutDraftRangeActive && activeItem() && save(false));
+notes.addEventListener("change", () => !window.precutDraftRangeActive && activeItem() && save(false));
 startHandle.addEventListener("pointerdown", event => { activeHandle = "start"; startHandle.setPointerCapture(event.pointerId); });
 endHandle.addEventListener("pointerdown", event => { activeHandle = "end"; endHandle.setPointerCapture(event.pointerId); });
 trim.addEventListener("pointerdown", event => { if (event.target === startHandle || event.target === endHandle) return; isScrubbingTimeline = true; trim.setPointerCapture(event.pointerId); scrubTimeline(event); });
