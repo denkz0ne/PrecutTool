@@ -364,8 +364,8 @@ function currentVideo(){ return projectVideos().find(video => video.source === c
 function renderVideoMatchPanel(){
   const panel = document.getElementById("videoMatchPanel"), video = currentVideo(); if (!panel) return;
   if (!video) { panel.innerHTML = ""; return; }
-  const stamp = video.recording_time_utc ? new Date(video.recording_time_utc).toLocaleString() : "No embedded recording timestamp";
-  const source = video.recording_time_source === "metadata" ? "Trusted media metadata" : video.recording_time_source === "filesystem" ? "Filesystem time (uncertain)" : "Manual match selection only";
+  const stamp = video.recording_time_utc ? new Date(video.recording_time_utc).toLocaleString() : "No recording timestamp";
+  const source = video.recording_time_source === "metadata" ? "Embedded media timestamp" : video.recording_time_source === "filename" ? "NVIDIA capture time from filename" : video.recording_time_source === "filesystem" ? "Filesystem time (uncertain)" : "Manual match selection only";
   const candidates = video.match_candidates || [], chosen = video.match_snapshot || {};
   const options = matchArchive.map(match => `<option value="${escapeHtml(match.match_id)}" ${match.match_id === video.match_id ? "selected" : ""}>${escapeHtml(match.map || "Unknown map")} · ${escapeHtml(match.game || "Game")} · ${new Date(match.ended_at).toLocaleString()} · ${escapeHtml(match.result || "")}</option>`).join("");
   panel.innerHTML = `<h3>BlockFront match</h3><p class="panel-subtitle">Recording: ${escapeHtml(stamp)} · ${escapeHtml(source)}</p>${video.match_id ? `<p class="panel-subtitle">Saved: ${escapeHtml(chosen.map || "Unknown map")} · ${escapeHtml(chosen.game || "")} · ${escapeHtml(chosen.result || "")}</p>` : `<p class="panel-subtitle">${candidates.length === 1 ? "One trusted time match is available." : candidates.length > 1 ? `${candidates.length} possible matches; choose the right one.` : "No trusted time match. Choose manually after syncing."}</p>`}<select id="videoMatchSelect"><option value="">No match</option>${options}</select><div class="actions"><button id="saveVideoMatch" class="primary">Save match</button></div>`;

@@ -33,6 +33,14 @@ def test_only_one_candidate_with_embedded_metadata_can_be_auto_confirmed():
     assert unique_trusted_match_candidate(ambiguous, "metadata") is None
 
 
+def test_unique_nvidia_filename_timestamp_match_can_be_auto_confirmed():
+    matches = normalize_matches([make_match(ended_at="2026-10-08T18:30:49Z", duration=700)])
+    candidates = find_match_candidates(matches, "2026-10-08T18:30:49.460000Z", 95, 0, 0, "filename")
+
+    assert candidates[0]["confidence"] == "high"
+    assert unique_trusted_match_candidate(candidates, "filename")["match_id"] == "m1"
+
+
 def test_nvidia_recording_end_three_seconds_after_match_end_is_matched():
     match = normalize_matches([make_match(
         match_id="36a057d4-f91e-4714-a8e6-2a32ea15912b",

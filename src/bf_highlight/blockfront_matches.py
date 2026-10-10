@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 
 API_URL = "https://blockfrontapi.vuis.dev/api/v1/player_matches"
 MATCH_BOUNDARY_TOLERANCE_SECONDS = 5.0
+TRUSTED_TIMESTAMP_SOURCES = {"metadata", "filename"}
 MATCH_FIELDS = (
     "match_id", "game", "map", "environment", "ended_at", "duration_seconds",
     "winner_team", "player_team", "result", "placement", "kills", "deaths", "assists", "score",
@@ -92,12 +93,12 @@ def find_match_candidates(
         match_start, match_end = match_interval(match)
         if match_end >= start - padding_before and match_start <= end + padding_after:
             overlap = max(0.0, (min(match_end, end) - max(match_start, start)).total_seconds())
-            candidates.append({**match, "start_utc": match_start.isoformat().replace("+00:00", "Z"), "overlap_seconds": overlap, "timestamp_source": timestamp_source, "confidence": "high" if timestamp_source == "metadata" else "low"})
+            candidates.append({**match, "start_utc": match_start.isoformat().replace("+00:00", "Z"), "overlap_seconds": overlap, "timestamp_source": timestamp_source, "confidence": "high" if timestamp_source in TRUSTED_TIMESTAMP_SOURCES else "low"})
     return sorted(candidates, key=lambda row: (row["overlap_seconds"], row["ended_at"]), reverse=True)
 
 
 def unique_trusted_match_candidate(candidates: list[dict[str, Any]], timestamp_source: str) -> dict[str, Any] | None:
     """Return the sole candidate safe for automatic association, if any."""
-    if timestamp_source != "metadata" or len(candidates) != 1:
+    if timestamp_source not in TRUSTED_TIMESTAMP_SOURCES or len(candidates) != 1:
         return None
     return candidates[0]

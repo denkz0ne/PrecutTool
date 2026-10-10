@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2 — 2026-10-10
+
+- Read NVIDIA DVR capture date and time from names such as `Minecraft 2026.10.08 - 20.30.49.46.DVR.mp4` when embedded metadata is absent.
+- Treat the NVIDIA filename time as the local recording-end time and use it for trusted match suggestions.
+- Upgrade already indexed filesystem-only NVIDIA timestamps when the review app starts; show the detected timestamp source in the match panel.
+
 ## 0.5.1 — 2026-10-10
 
 - Fixed API match detection for recordings whose embedded timestamp marks the end of the video.
