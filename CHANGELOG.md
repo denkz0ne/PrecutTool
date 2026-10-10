@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3 — 2026-10-10
+
+- Made pending redetection results visible in the clip Inspector; the previous proposal element inherited a visually hidden status-text style.
+- Added an explicit action to accept a proposal by adding its missing events and draft clips while preserving existing clips and manual edits.
+- Prevented applying the same pending proposal twice and avoided duplicate events or identical clip ranges.
+
 ## 0.5.2 — 2026-10-10
 
 - Read NVIDIA DVR capture date and time from names such as `Minecraft 2026.10.08 - 20.30.49.46.DVR.mp4` when embedded metadata is absent.

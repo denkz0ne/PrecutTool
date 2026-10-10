@@ -29,7 +29,7 @@ from .. import __version__
 from ..blockfront_matches import fetch_matches, find_match_candidates, unique_trusted_match_candidate
 from ..clip_naming import format_clip_name
 from ..backups import create_database_backup
-from ..db import add_activity_log, add_highlight, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, get_blockfront_match_sync, list_blockfront_matches, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_video_match, set_vegas_export_target, set_video_review_status, update_blockfront_match_sync, upsert_blockfront_matches, upsert_video, validate_project_settings
+from ..db import add_activity_log, add_highlight, apply_detection_proposal, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, get_blockfront_match_sync, list_blockfront_matches, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_video_match, set_vegas_export_target, set_video_review_status, update_blockfront_match_sync, upsert_blockfront_matches, upsert_video, validate_project_settings
 from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
 from ..export import export_master, export_vegas
@@ -1380,6 +1380,19 @@ def create_app(config: dict) -> FastAPI:
         if proposal is None:
             raise HTTPException(status_code=404, detail="No redetection proposal is available.")
         return proposal
+
+    @app.post("/api/videos/{video_id}/detection-proposals/{proposal_id}/apply")
+    def apply_video_detection_proposal(video_id: int, proposal_id: int):
+        db = conn()
+        try:
+            result = apply_detection_proposal(db, video_id, proposal_id)
+            if result is None:
+                raise HTTPException(status_code=409, detail="This proposal is no longer pending.")
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            add_activity_log(db, f"Applied detection proposal #{proposal_id}: {result['events_added']} events, {result['clips_added']} draft clips")
+            return {"ok": True, **result}
+        finally:
+            db.close()
 
     @app.get("/media/{highlight_id}")
     def media(highlight_id: int):
