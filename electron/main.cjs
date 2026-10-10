@@ -208,19 +208,12 @@ function createWindow() {
     },
   });
   const interfaceScale = step => appWindow?.webContents.send('precuttool:interface-scale-step', step);
-  appWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
-    if (['=', '+', '-', '0'].includes(input.key)) {
-      event.preventDefault();
-      interfaceScale(input.key === '0' ? 0 : input.key === '-' ? -0.05 : 0.05);
-    }
-  });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: 'fileMenu' }, { role: 'editMenu' },
     { label: 'View', submenu: [
-      { label: 'Increase interface size', accelerator: 'CmdOrCtrl+=', click: () => interfaceScale(0.05) },
-      { label: 'Decrease interface size', accelerator: 'CmdOrCtrl+-', click: () => interfaceScale(-0.05) },
-      { label: 'Reset interface size', accelerator: 'CmdOrCtrl+0', click: () => interfaceScale(0) },
+        { label: 'Increase interface size', click: () => interfaceScale(0.05) },
+        { label: 'Decrease interface size', click: () => interfaceScale(-0.05) },
+        { label: 'Reset interface size', click: () => interfaceScale(0) },
       { type: 'separator' }, { role: 'togglefullscreen' },
     ] }, { role: 'windowMenu' },
   ]));

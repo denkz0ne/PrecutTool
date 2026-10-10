@@ -100,3 +100,7 @@ The owner requires adaptation to window width, height and aspect ratio. Settings
 ## Implementation evidence
 
 The approved redesign is implemented in local 0.6.0. See [packaged screenshots, visual comparison and workflow acceptance](acceptance-0.6.0/README.md). Source CI/merge is tracked in [PR #15](https://github.com/denkz0ne/PrecutTool/pull/15); issue #4 is closed only after that final gate.
+
+## Owner follow-up after 0.6.0 — issue #16
+
+Clip library entries now include small event-frame thumbnails with name, types, tags, state and timings. This refines the library policy; the table below the timeline remains thumbnail-free. Batch source detection has independent checkboxes. Keyboard settings expose configurable core and secondary commands, while Windows editing and window commands stay native.

@@ -196,6 +196,18 @@ svg.icon {
 .video-list {
   padding: 0;
 }
+.library-detection-bar { display: flex; gap: .5rem; }
+.library-detection-bar button:first-child { flex: 1; }
+.video-row, .clip-library-row { position: relative; }
+.detect-checkbox { position: absolute; top: .25rem; left: .25rem; z-index: 1; width: 1rem; height: 1rem; margin: 0; }
+.clip-library-row { height: 6.833333rem; min-height: 6.833333rem; border-radius: 0; padding: .5rem .83333rem; display: grid; grid-template-columns: 5.5rem minmax(0,1fr); gap: .75rem; border: 0; border-bottom: .08333rem solid var(--line-soft); overflow: hidden; }
+.clip-library-row .source-copy { gap: .16667rem; }
+.clip-library-row .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clip-properties { text-overflow: ellipsis; white-space: nowrap; }
+.shortcut-row { display: grid; grid-template-columns: minmax(12rem,1fr) 12rem auto; gap: .5rem; align-items: center; margin: .41667rem 0; }
+.shortcut-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: 1rem; position: sticky; bottom: 0; background: var(--panel); padding: .75rem 0; }
+.shortcut-row button[data-capturing] { outline: 2px solid var(--blue); }
+@media (max-width: 700px) { .shortcut-row { grid-template-columns: minmax(8rem,1fr) 8rem auto; } }
 .video-row {
   border-radius: 0;
   height: 5.5rem;

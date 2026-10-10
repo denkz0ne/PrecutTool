@@ -809,11 +809,14 @@ renderLibraryClips = function () {
       '<div class="empty-state">No clips match this view.</div>';
     return;
   }
-  renderVirtualRows(videoList, clips, 52 * desktopScale(), (clip) => {
+  renderVirtualRows(videoList, clips, 82 * desktopScale(), (clip) => {
     const row = document.createElement("button");
     row.className = `clip-row${activeId === clip.id ? " active" : ""}`;
-    row.style.height = "4.333rem";
-    row.innerHTML = `<span class="row-title">${escapeHtml(clip.category)}</span><span class="row-meta">${escapeHtml(fileName(clip.source))} · ${formatClipTime(clip.start)} <i class="pill ${statusClass(clip.status)}">${escapeHtml(clip.status)}</i>${exportSelection.has(clip.id) ? " ✓" : ""}</span>`;
+    row.classList.add("clip-library-row");
+    const video = videos.find(video => video.source === clip.source);
+    const previewTime = clip.kills?.[0]?.time ?? clip.start;
+    row.innerHTML = `<img class="source-thumb" loading="lazy" src="/api/videos/${video?.id}/thumbnail?time=${previewTime}" alt="Clip preview"><span class="source-copy"><span class="row-title" title="${escapeHtml(clip.category)}">${escapeHtml(clip.category)}</span><span class="row-meta">${formatClipTime(clip.start)} · ${(clip.end-clip.start).toFixed(1)}s <i class="pill ${statusClass(clip.status)}">${escapeHtml(clip.status)}</i>${exportSelection.has(clip.id) ? " ✓" : ""}</span><span class="event-chips">${eventSummary(clip)}</span><span class="row-meta clip-properties" title="${escapeHtml(clip.tags || '')}">${escapeHtml(clip.tags || '')}</span></span>`;
+    row.querySelector("img").onerror = event => { event.target.removeAttribute("src"); event.target.classList.add("unavailable"); };
     row.onclick = (event) =>
       event.ctrlKey || event.metaKey
         ? toggleExportSelection(clip.id)

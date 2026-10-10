@@ -27,3 +27,17 @@ Evidence and reference comparison are in `docs/ui-redesign/acceptance-0.6.0/READ
 CI now also generates synthetic movies and checks the UI. The initial run passed Python/desktop and failed at UI bootstrap on the hosted runner. Synthetic generation now uses the bundled deterministic software OpenH264 encoder, verifies actual frame counts and distinct videos, and records bootstrap diagnostics/server logs. Source integration and final CI result are tracked by PR #15. No product encoding or detection algorithm changed for this fixture adjustment.
 
 CI bootstrap compatibility: the hosted runner installed a newer Starlette whose TemplateResponse signature rejected the old positional call. The real entry point now uses explicit request/name/context keywords; a real HTML-entry regression covers it. Pinned desktop runtime and current CI dependencies share this call. The UI fixture uses verified software OpenH264 movies so every test source has its expected frames.
+
+## 0.6.1 — issue #16 follow-up
+
+Preservation checklist: existing clips, tags, bounds and states; independent export selection; safe redetection proposals; project filter/context; source-frame timeline; all-source-frame VEGAS export; native editing and window commands. No owner database or schema migration was performed.
+
+Root cause: renderVirtualRows restored focus using focus(), which scrolled the focused row back into view. focus({preventScroll:true}) retains focus without fighting wheel scrolling. Library clip rows now have matching 82px geometry at UI scale 1 and include a cached event-frame preview, clip name, type summary, tags/state/time/duration. The dense table below the timeline retains its thumbnail-free 30px rows.
+
+Batch detection uses independent source checkboxes and existing per-video queued endpoints; unique project video IDs deduplicate clip selections. All targets refer to the active project, regardless of search filter. Missing sources are excluded. Errors/already-queued counts are visible and retries remain available. Existing events/manual edits still produce pending proposals.
+
+Keyboard settings have 63 configurable application actions, conflict and reserved-key validation, disabled unassigned commands, reset defaults and persistent app_settings storage. Native menu scale actions remain available, renderer bindings control keyboard scale; browser zoom is prevented. Binding scope is workspace-specific except navigation/global actions; text/control guards prevent accidental edits. Arrow hold retains original seek semantics.
+
+Observed on isolated synthetic profile via actual UI: clip thumbnails/types/tags shown; selected clip library scrolled to scrollTop 742 (maximum 742) without snapping; source selection changed button to Detect selected (1); saved Play binding B survived reload. Detect all queued three source videos, queue pause worked; Detect selected subsequently queued one unique video. Browser console contained no captured errors. No additional automated tests were added or invoked in this change; the pre-existing CI workflow remains the repository gate.
+
+Build note: npm build:win attempted to recreate the shared venv while the diagnostic server was using it, causing permission denied. Reused the existing pinned build environment with scripts/build_server.py, then package the unchanged bundled FFmpeg with electron-builder. Local version 0.6.1; no GitHub binary release.
