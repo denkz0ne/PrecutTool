@@ -608,6 +608,7 @@ def set_review(
 ) -> None:
     if status is not None and status not in CLIP_STATUSES:
         raise ValueError(f"Unsupported clip status: {status}")
+    explicit_decision = status is not None or approved is not None
     value = None if approved is None else int(approved)
     if category is None:
         row = conn.execute("SELECT category, status, tags, notes FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
@@ -628,6 +629,8 @@ def set_review(
         """,
         (value, start, end, category, status, tags, notes, highlight_id),
     )
+    if explicit_decision:
+        protect_pending_export_decision(conn, highlight_id)
     conn.commit()
 
 
@@ -686,6 +689,18 @@ def mark_highlights_used(conn: sqlite3.Connection, highlight_ids: list[int], pro
     return int(cursor.rowcount)
 
 
+def protect_pending_export_decision(conn: sqlite3.Connection, highlight_id: int) -> None:
+    """Keep explicit decisions made during export; leave its manifest immutable."""
+    for job in conn.execute("SELECT id, clip_ids_json FROM vegas_export_jobs WHERE state='started'").fetchall():
+        if highlight_id not in json.loads(job["clip_ids_json"]):
+            continue
+        key = f"export-review-overrides:{job['id']}"
+        existing = conn.execute("SELECT value_json FROM app_settings WHERE key=?", (key,)).fetchone()
+        ids = set(json.loads(existing["value_json"])) if existing else set()
+        ids.add(highlight_id)
+        conn.execute("INSERT INTO app_settings(key,value_json) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=CURRENT_TIMESTAMP", (key,json.dumps(sorted(ids))))
+
+
 def create_vegas_export_job(
     conn: sqlite3.Connection,
     project_id: int,
@@ -714,6 +729,7 @@ def create_vegas_export_job(
            VALUES (?, ?, ?, ?, ?, 'started')""",
         (project_id, str(project["name"]), json.dumps(ids), json.dumps(manifest, ensure_ascii=False), veg_path),
     )
+    conn.execute("DELETE FROM app_settings WHERE key=?", (f"export-review-overrides:{cursor.lastrowid}",))
     conn.commit()
     return int(cursor.lastrowid)
 
@@ -742,14 +758,18 @@ def finish_vegas_export(conn: sqlite3.Connection, job_id: int, *, success: bool,
             raise ValueError("Export job is missing or already finished.")
         if success:
             ids = [int(value) for value in json.loads(job["clip_ids_json"])]
-            placeholders = ", ".join("?" for _ in ids)
-            cursor = conn.execute(
-                f"""UPDATE highlights SET status='used', approved=1, updated_at=CURRENT_TIMESTAMP
-                    WHERE id IN ({placeholders})
-                      AND video_id IN (SELECT id FROM videos WHERE project_id = ?)""",
-                (*ids, int(job["project_id"])),
-            )
-            marked_used = int(cursor.rowcount)
+            overridden = conn.execute("SELECT value_json FROM app_settings WHERE key=?", (f"export-review-overrides:{job_id}",)).fetchone()
+            protected = set(json.loads(overridden["value_json"])) if overridden else set()
+            ids = [clip_id for clip_id in ids if clip_id not in protected]
+            if ids:
+                placeholders = ", ".join("?" for _ in ids)
+                cursor = conn.execute(
+                    f"""UPDATE highlights SET status='used', approved=1, updated_at=CURRENT_TIMESTAMP
+                        WHERE id IN ({placeholders})
+                          AND video_id IN (SELECT id FROM videos WHERE project_id = ?)""",
+                    (*ids, int(job["project_id"])),
+                )
+                marked_used = int(cursor.rowcount)
         conn.execute(
             """UPDATE vegas_export_jobs
                SET state = ?, error = ?, completed_at = CURRENT_TIMESTAMP

@@ -1,4 +1,6 @@
 import sqlite3
+import json
+import pytest
 from contextlib import closing
 from pathlib import Path
 from fastapi.testclient import TestClient
@@ -52,3 +54,25 @@ def test_flag_endpoint_changes_only_decision_and_validates_input(tmp_path):
             assert row['export_count']==1
         assert client.post(f'/api/highlights/{clip}/flag',json={'status':{}}).status_code==400
         assert client.post('/api/highlights/999/flag',json={'status':'selected'}).status_code==404
+
+
+@pytest.mark.parametrize('decision',['rejected','candidate','draft','selected'])
+def test_new_decision_survives_late_metadata_save_and_export_completion(tmp_path,decision):
+    path=tmp_path/'profile.sqlite'
+    db=connect(path)
+    video=upsert_video(db, {'path':'synthetic.mp4','sha256':'fake','size_bytes':1,'duration':10,'fps':120,'width':640,'height':360,'video_codec':'h264','audio_codec':'','audio_channels':0})
+    clip=add_highlight(db,video,1,5,category='Original',status='selected',tags='manual',notes='Old notes')
+    manifest={'clips':[{'id':clip,'source_in':1,'source_out':5}]}
+    db.close()
+    config={'_root':str(tmp_path),'paths':{'database':str(path),'export_json':str(tmp_path/'export.json')}}
+    with TestClient(create_app(config)) as client:
+        with closing(connect(path)) as db:
+            job=create_vegas_export_job(db,1,[clip],manifest,'synthetic.veg')
+        assert client.post(f'/api/highlights/{clip}/flag',json={'status':decision}).status_code==200
+        # An older autosave arriving later updates metadata, never the decision.
+        assert client.post(f'/api/highlights/{clip}',json={'start':1,'end':5,'category':'Original','tags':'manual','notes':'New notes'}).status_code==200
+        with closing(connect(path)) as db:
+            assert finish_vegas_export(db,job,success=True)==0
+            assert json.loads(db.execute('select manifest_json from vegas_export_jobs where id=?',(job,)).fetchone()[0])==manifest
+        row=next(row for row in client.get('/api/highlights').json() if row['id']==clip)
+        assert (row['status'],row['notes'],row['export_count'])==(decision,'New notes',1)

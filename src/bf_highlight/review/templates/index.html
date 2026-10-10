@@ -850,8 +850,10 @@ function setHandle(handle, event, shouldSave){
 }
 async function save(markSelected){
   const clip = activeItem(); if (!clip) { await addNew(markSelected); return; }
-  clip.start = Number(start.value); clip.end = Number(end.value); clip.category = category.value.trim() || "HIGHLIGHT"; clip.status = markSelected ? "selected" : (statusField.value || "draft"); clip.tags = tags.value.trim(); clip.notes = notes.value.trim();
-  const response = await fetch(`/api/highlights/${clip.id}`, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({approved: clip.status === "selected", start: clip.start, end: clip.end, category: clip.category, status: clip.status, tags: clip.tags, notes: clip.notes}) });
+  clip.start = Number(start.value); clip.end = Number(end.value); clip.category = category.value.trim() || "HIGHLIGHT"; if(markSelected)clip.status="selected"; clip.tags = tags.value.trim(); clip.notes = notes.value.trim();
+  const payload = {start:clip.start,end:clip.end,category:clip.category,tags:clip.tags,notes:clip.notes};
+  if(markSelected){payload.approved=true;payload.status="selected";}
+  const response = await fetch(`/api/highlights/${clip.id}`, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload) });
   statusLine.textContent = response.ok ? "Saved" : await response.text(); await loadData();
 }
 async function addNew(markSelected = false){

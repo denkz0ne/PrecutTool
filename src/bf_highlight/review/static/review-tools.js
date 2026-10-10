@@ -232,8 +232,8 @@ document.addEventListener('keydown',event=>{
   if(event.code==='Space' && !isTextEntry(target) && !target.closest('[data-capturing]')){
     if(!event.altKey && (event.ctrlKey || event.metaKey || event.shiftKey)){
       if(focusedListRecord(target)){event.preventDefault();consumedSpace=true;if(!event.repeat)toggleFocusedListSelection(target);return;}
-    }else if(chord==='Space' && shortcutValues().play==='Space'){
-      event.preventDefault();consumedSpace=true;if(!event.repeat && currentVideo())manualTogglePlay();return;
+    }else if(chord==='Space'){
+      event.preventDefault();consumedSpace=true;if(shortcutValues().play==='Space' && !event.repeat && currentVideo())manualTogglePlay();return;
     }
   }
   // Browser zoom must never substitute for element/text scaling, even if disabled.
@@ -241,7 +241,7 @@ document.addEventListener('keydown',event=>{
   const values=shortcutValues();
   const command=shortcutCommands.find(([id])=>values[id]===chord);
   if(!command)return;
-  const flagCommand=['selectClip','rejectClip','draft','candidate'].includes(command[0]) && !isTextEntry(target) && !target.closest('dialog,[role="dialog"]');
+  const flagCommand=['selectClip','rejectClip','draft','candidate','play'].includes(command[0]) && !isTextEntry(target) && !target.closest('dialog,[role="dialog"]');
   if(target.closest('input,select,textarea,button,a,summary,[contenteditable="true"],[role="button"],[role="separator"]') && !flagCommand && !(command[1]==='Appearance' && chord.startsWith('Ctrl+')))return;
   const scope=command[5] || 'review';if(scope!=='global'&&desktopWorkspace!==scope)return;
   event.preventDefault();

@@ -29,6 +29,14 @@ const {chromium,_electron}=require('playwright');
     assert.equal(stored.notes,original.notes);assert.equal(stored.tags,original.tags);assert.equal(stored.start,original.start);assert.equal(stored.end,original.end);
     // Focus a different source row. Space plays the current preview, never opens that row.
     await page.locator('#videoList .video-row').nth(1).focus();
+    const bindings=await page.evaluate(()=>appSettings.keyboard_shortcuts || {});
+    await page.evaluate(()=>{appSettings.keyboard_shortcuts={...appSettings.keyboard_shortcuts,play:'KeyJ'};});
+    await page.keyboard.press('Space');assert.equal(await page.evaluate(()=>player.paused),true);
+    assert.equal(await page.evaluate(()=>currentSource),original.source);assert.equal(await page.evaluate(()=>detectionSelection.size),0);
+    await page.keyboard.press('j');await page.waitForFunction(()=>!player.paused);await page.keyboard.press('j');await page.waitForFunction(()=>player.paused);
+    await page.evaluate(()=>{appSettings.keyboard_shortcuts.play='';});
+    await page.keyboard.press('Space');assert.equal(await page.evaluate(()=>player.paused),true);assert.equal(await page.evaluate(()=>detectionSelection.size),0);
+    await page.evaluate(values=>{appSettings.keyboard_shortcuts=values;},bindings);
     await page.keyboard.press('Space');await page.waitForFunction(()=>!player.paused);
     assert.equal(await page.evaluate(()=>currentSource),original.source);
     assert.equal(await page.evaluate(()=>detectionSelection.size),0);
