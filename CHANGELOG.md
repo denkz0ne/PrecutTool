@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — 2026-10-10
+
+- Fixed API match detection for recordings whose embedded timestamp marks the end of the video.
+- Added a five-second boundary tolerance before and after a match to account for capture/API timing differences.
+- Backfilled missing recording timestamps from embedded video metadata when importing or restoring older databases.
+- Made “Sync matches” save the current Settings fields, including the player UUID, before requesting match history.
+
 ## 0.5.0 — 2026-10-10
 
 - Added BlockFront match history sync and confidence-aware video-to-match suggestions using UTC recording timestamps.

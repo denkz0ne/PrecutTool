@@ -72,6 +72,36 @@ def test_restore_migrates_a_copy_and_keeps_verified_snapshot(tmp_path: Path):
         restored.close()
 
 
+def test_restore_backfills_missing_video_time_from_embedded_metadata(tmp_path: Path, monkeypatch):
+    import bf_highlight.ingest as ingest_module
+    restore_module = _restore_api()
+    active = tmp_path / "active.sqlite"
+    source = tmp_path / "backup.sqlite"
+    video = tmp_path / "Minecraft 2026.10.08 - 20.46.23.47.DVR.mp4"
+    video.write_bytes(b"synthetic video")
+    _write_database(active, "Current project")
+    _write_database(source, "Legacy project")
+    db = sqlite3.connect(source)
+    db.execute("UPDATE videos SET path = ?, recording_time_utc = '', recording_time_source = 'unknown' WHERE id = 5", (str(video),))
+    db.commit()
+    db.close()
+    monkeypatch.setattr(ingest_module, "probe_media", lambda _ffprobe, _path: {
+        "format": {"tags": {"creation_time": "2026-10-08T18:46:23.000000Z"}}, "streams": []
+    })
+
+    staged = restore_module.validate_restore_source(source, active, ffprobe=Path("ffprobe"))
+    try:
+        restored = sqlite3.connect(staged)
+        try:
+            assert tuple(restored.execute(
+                "SELECT recording_time_utc, recording_time_source FROM videos WHERE id = 5"
+            ).fetchone()) == ("2026-10-08T18:46:23Z", "metadata")
+        finally:
+            restored.close()
+    finally:
+        restore_module._remove_sqlite_files(staged)
+
+
 @pytest.mark.parametrize("source_kind", ["invalid", "wrong-schema", "newer-schema"])
 def test_invalid_or_incompatible_source_never_changes_active_database(tmp_path: Path, source_kind: str):
     active = tmp_path / "active.sqlite"

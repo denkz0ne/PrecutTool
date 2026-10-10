@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,48 @@ def file_hash(path: Path, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
+def recording_time_info(ffprobe: Path, video_path: Path, probe: dict[str, Any] | None = None) -> tuple[str, str]:
+    """Return the capture-end timestamp and its trust source for an existing file."""
+    probe = probe if probe is not None else probe_media(ffprobe, video_path)
+    fmt = probe.get("format", {})
+    creation_time = str((fmt.get("tags") or {}).get("creation_time") or "").strip()
+    if not creation_time:
+        for stream in probe.get("streams", []):
+            creation_time = str((stream.get("tags") or {}).get("creation_time") or "").strip()
+            if creation_time:
+                break
+    if creation_time:
+        try:
+            timestamp = datetime.fromisoformat(creation_time.replace("Z", "+00:00"))
+            if timestamp.tzinfo is not None:
+                return timestamp.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"), "metadata"
+        except ValueError:
+            pass
+    return datetime.fromtimestamp(video_path.stat().st_mtime, timezone.utc).isoformat().replace("+00:00", "Z"), "filesystem"
+
+
+def backfill_recording_times(conn, ffprobe: Path) -> int:
+    """Populate missing video timestamps without replacing any existing timestamp."""
+    rows = conn.execute(
+        "SELECT id, path FROM videos WHERE recording_time_utc = '' OR recording_time_utc IS NULL"
+    ).fetchall()
+    updated = 0
+    for row in rows:
+        video_path = Path(str(row["path"]))
+        if not video_path.is_file():
+            continue
+        try:
+            timestamp, source = recording_time_info(ffprobe, video_path)
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            continue
+        conn.execute(
+            "UPDATE videos SET recording_time_utc = ?, recording_time_source = ? WHERE id = ? AND (recording_time_utc = '' OR recording_time_utc IS NULL)",
+            (timestamp, source, row["id"]),
+        )
+        updated += 1
+    return updated
+
+
 def media_info(ffprobe: Path, video_path: Path) -> dict[str, Any]:
     probe = probe_media(ffprobe, video_path)
     streams = probe.get("streams", [])
@@ -24,17 +67,7 @@ def media_info(ffprobe: Path, video_path: Path) -> dict[str, Any]:
     fmt = probe.get("format", {})
     duration = float(video.get("duration") or fmt.get("duration") or 0.0)
     stat = video_path.stat()
-    creation_time = str((fmt.get("tags") or {}).get("creation_time") or "").strip()
-    recording_time_utc = ""
-    if creation_time:
-        try:
-            timestamp = datetime.fromisoformat(creation_time.replace("Z", "+00:00"))
-            if timestamp.tzinfo is not None:
-                recording_time_utc = timestamp.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-        except ValueError:
-            pass
-    if not recording_time_utc:
-        recording_time_utc = datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat().replace("+00:00", "Z")
+    recording_time_utc, recording_time_source = recording_time_info(ffprobe, video_path, probe)
     return {
         "path": str(video_path.resolve()),
         "sha256": file_hash(video_path),
@@ -47,5 +80,5 @@ def media_info(ffprobe: Path, video_path: Path) -> dict[str, Any]:
         "audio_codec": str(audio.get("codec_name") or ""),
         "audio_channels": audio.get("channels"),
         "recording_time_utc": recording_time_utc,
-        "recording_time_source": "metadata" if creation_time and recording_time_utc else "filesystem",
+        "recording_time_source": recording_time_source,
     }

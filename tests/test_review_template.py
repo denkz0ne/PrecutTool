@@ -10,6 +10,15 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertIn('restoreDatabaseFromSettings()', html)
         self.assertIn('precutToolDesktop.restoreDatabase()', html)
 
+    def test_sync_saves_current_uuid_before_requesting_match_history(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+
+        sync = html.split("async function syncMatchesFromSettings(){", 1)[1].split("\n}", 1)[0]
+        self.assertIn("saveGlobalSettings(false)", sync)
+        self.assertLess(sync.index("saveGlobalSettings(false)"), sync.index('fetch("/api/matches/sync"'))
+        self.assertIn("Settings could not be saved; matches were not synced.", sync)
+        self.assertIn("async function saveGlobalSettings(refresh=true)", html)
+
     def test_settings_exposes_confirmed_cache_clearing_action(self):
         html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
         self.assertIn('id="clearTemporaryCache"', html)

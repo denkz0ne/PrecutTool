@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 
 
 API_URL = "https://blockfrontapi.vuis.dev/api/v1/player_matches"
+MATCH_BOUNDARY_TOLERANCE_SECONDS = 5.0
 MATCH_FIELDS = (
     "match_id", "game", "map", "environment", "ended_at", "duration_seconds",
     "winner_team", "player_team", "result", "placement", "kills", "deaths", "assists", "score",
@@ -74,17 +75,18 @@ def match_interval(match: dict[str, Any]) -> tuple[datetime, datetime]:
 
 
 def find_match_candidates(
-    matches: list[dict[str, Any]], recording_start_utc: str | None, video_duration: float,
+    matches: list[dict[str, Any]], recording_end_utc: str | None, video_duration: float,
     before_seconds: float = 120.0, after_seconds: float = 120.0, timestamp_source: str = "metadata",
 ) -> list[dict[str, Any]]:
-    if not recording_start_utc:
+    """Match an API interval against a video whose timestamp identifies its end."""
+    if not recording_end_utc:
         return []
-    start = parse_utc(recording_start_utc)
     if video_duration <= 0:
         return []
-    end = start + timedelta(seconds=video_duration)
-    padding_before = timedelta(seconds=max(0.0, float(before_seconds)))
-    padding_after = timedelta(seconds=max(0.0, float(after_seconds)))
+    end = parse_utc(recording_end_utc)
+    start = end - timedelta(seconds=video_duration)
+    padding_before = timedelta(seconds=max(0.0, float(before_seconds)) + MATCH_BOUNDARY_TOLERANCE_SECONDS)
+    padding_after = timedelta(seconds=max(0.0, float(after_seconds)) + MATCH_BOUNDARY_TOLERANCE_SECONDS)
     candidates = []
     for match in matches:
         match_start, match_end = match_interval(match)
