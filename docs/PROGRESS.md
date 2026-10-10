@@ -67,3 +67,9 @@ CI installation correction: broad text replacement during the 0.7.0 version bump
 Owner requested fresh verification of every issue. Added eight workflow and four durable-export regressions, including actual VFR media generation/PTS checks. Full Python: 180 passed + 161 subtests; desktop: 19 passed. Issue audit: docs/ISSUE_ACCEPTANCE_AUDIT.md. The audit found that successful exports removed prepared media while .veg still referenced it; persistent numbered media folders now retain the sources, reject collisions/staging escapes, and are excluded from source/final scans. Preflight public settings remain compatible, with advanced export defaults separate. Local match start/end display now completes issue #11 presentation.
 
 Packaged 0.7.0 baseline native acceptance passed, including real close/relaunch, editing, project/video/playhead context, 5000-row virtualization and responsive scale. A subsequent advanced→basic Settings switch exposed a visibility-attribute regression; removed the redundant hidden flag and added the exact switch into browser/native acceptance. The same entry now checks all 73 command controls.
+
+## 0.7.1 — Manual range and late reward repair
+
+Read-only local recording verification: six atomic events at 22.5, 86 and 91 seconds, composed into two clips retaining four late markers. Originals and owner database unchanged. Regressions cover suffix rejection, cooldown loss and spelling duplicates. Browser acceptance verifies reverse interval drag, cancel, numeric boundaries and saved new clip preservation. Full existing UI acceptance passes. Context-menu and review-state UX plans remain open as #19 and #20.
+
+0.7.1 verification: 183 Python tests + 161 subtests and 19 desktop checks passed. Real packaged EXE passed the dedicated range acceptance and the full desktop UI suite, including actual close/relaunch, scale/ratios and 5,000-row virtualization. Local installer and portable builds completed.

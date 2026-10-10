@@ -38,3 +38,9 @@ No change to legacy data and no destructive choice should be made from these ope
 Owner follow-up (issue #16): clip thumbnails are requested in the library Clips view; the source-timeline table remains thumbnail-free. Detection selection is independent of playback/export selection; default core keyboard mappings are retained and secondary commands start unassigned.
 
 2026-10-10 — Remaining issue choices: retain one actual OCR worker, expose supported settings only, use explicit Save and config/global/project inheritance. Publishing preparation is local for confirmed renders; actual IG/YT account integration remains optional and requires its own credentials/authorization. Exact custom marker labels use an optional manifest column while source event types stay unchanged.
+
+## 0.7.1 follow-up plans
+
+- #19: contextual right-click actions, keyboard parity, bulk selection semantics, scale/viewport-safe placement.
+- #20: unified review action strip; resolve persisted Skip semantics and Used/history compatibility before state migration.
+- OCR gap controls retries of unreadable observations only; changed notifications are read immediately. Type signatures suppress spelling variations until notification clears.

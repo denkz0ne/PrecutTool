@@ -351,7 +351,7 @@ async function loadData() {
   if (currentSource && !projectVideos().some(video => video.source === currentSource)) currentSource = "";
   if (!currentSource && projectVideos().length) currentSource = projectVideos()[0].source;
   if (activeId && !items.some(item => item.id === activeId)) activeId = null;
-  if (!activeId) { const first = sourceItems()[0]; if (first) activeId = first.id; }
+  if (!activeId && !window.precutDraftRangeActive) { const first = sourceItems()[0]; if (first) activeId = first.id; }
   render(); renderActivityLogs(); await refreshProposal(currentVideo()?.id);
   await refreshDetectionQueueStatus();
 }
@@ -1280,5 +1280,6 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/workspaces.js"></script>
 <script src="/static/review-tools.js"></script>
 <script src="/static/workflow-tools.js"></script>
+<script src="/static/range-tools.js"></script>
 </body>
 </html>
