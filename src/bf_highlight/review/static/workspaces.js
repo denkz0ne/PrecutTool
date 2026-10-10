@@ -988,6 +988,11 @@ selectClip = function (id, seek = false) {
   rememberReview();
 };
 
+function sourceIsInFolder(source, folder) {
+  const normalize = (value) =>
+    String(value).replace(/\\/g, "/").replace(/\/+$/g, "").toLowerCase();
+  return normalize(source).startsWith(normalize(folder) + "/");
+}
 function renderDesktopStatus() {
   const failed = Object.values(detectionStates).filter(
     (detection) => detection.state === "failed",
@@ -1044,7 +1049,7 @@ renderProjectView = function () {
     )
     .join(
       "",
-    )}</div><div class="dashboard-grid"><section class="dashboard-panel"><h3>Source folders <button id="dashboardAddFolder">+ Add folder</button></h3><table class="desktop-table"><thead><tr><th>Path</th><th>Indexed videos</th></tr></thead><tbody>${folders.map((folder) => `<tr><td><span title="${escapeHtml(folder)}">${escapeHtml(folder.split(/[\\/]/).filter(Boolean).slice(-2).join(" / "))}</span></td><td class="numeric">${sources.filter((video) => video.source.toLowerCase().startsWith(folder.toLowerCase())).length}</td></tr>`).join("") || '<tr><td colspan="2">Add a source folder in Project settings, then scan.</td></tr>'}</tbody></table></section><section class="dashboard-panel"><h3>Review progress</h3><div class="content"><table class="desktop-table progress-table">${[
+    )}</div><div class="dashboard-grid"><section class="dashboard-panel"><h3>Source folders <button id="dashboardAddFolder">+ Add folder</button></h3><table class="desktop-table"><thead><tr><th>Path</th><th>Indexed videos</th></tr></thead><tbody>${folders.map((folder) => `<tr><td><span title="${escapeHtml(folder)}">${escapeHtml(folder.split(/[\\/]/).filter(Boolean).slice(-2).join(" / "))}</span></td><td class="numeric">${sources.filter((video) => sourceIsInFolder(video.source, folder)).length}</td></tr>`).join("") || '<tr><td colspan="2">Add a source folder in Project settings, then scan.</td></tr>'}</tbody></table></section><section class="dashboard-panel"><h3>Review progress</h3><div class="content"><table class="desktop-table progress-table">${[
     ["new", "NEW"],
     ["in_progress", "DRAFT"],
     ["done", "DONE"],
@@ -1177,6 +1182,7 @@ renderSettingsView = function () {
     revert.textContent = "Revert";
     revert.id = "revertGlobalSettings";
     document.getElementById("saveGlobalSettings").before(revert);
+    revert.parentElement.prepend(document.getElementById("settingsStatus"));
     revert.onclick = () => {
       document.activeElement?.blur();
       settingsView.dataset.built = "";

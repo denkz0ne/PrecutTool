@@ -1,7 +1,7 @@
 # Approved desktop workflow redesign implementation plan
 
 **Goal:** Implement issue #4 against the approved Review v2, Project, Export and Settings references.
-**Architecture:** Retain the current review/editor/export operations, and add a desktop workspace layer with dedicated styling and presentation. Cache source frame thumbnails outside Git; expose persisted source events for the timeline. Store workspace, per-video review context and pane sizes in the local profile's browser storage. No database migration or detector change.
+**Architecture:** Retain the current review/editor/export operations, and add a desktop workspace layer with dedicated styling and presentation. Cache source frame thumbnails outside Git; expose persisted source events for the timeline. Store workspace, per-video review context and pane sizes in the stable local profile; browser storage is a fallback. No database migration or detector change.
 **Spec:** `docs/ui-redesign/README.md`, issue #4, `docs/PRECUTTOOL_SPEC.md` section 5.
 **Execution:** Inline, following the existing authorized implementation and release workflow.
 
@@ -16,11 +16,11 @@
 
 ## Tasks
 
-- [ ] Implement cached source JPEGs and current source-event API; verify non-destructive access, missing source and invalid frame requests.
-- [ ] Implement shared desktop navigation/status, resizable panes and Review v2 table/timeline/inspector. Preserve all editor operations and local review context across three sources and restart.
-- [ ] Implement Project dashboard, dedicated Export workspace with filters/table/options/history, categorized Settings using existing actions.
-- [ ] Run automated browser acceptance with synthetic data at desktop and compact widths, including empty/errors/large lists and persisted edits/context. Compare screenshots to approved references.
-- [ ] Run existing regression checks, build local installer/portable EXE, repeat packaged UI acceptance; document evidence, source PR/CI/merge and issue acceptance.
+- [x] Implement cached source JPEGs and current source-event API; verify non-destructive access, missing source and invalid frame requests.
+- [x] Implement shared desktop navigation/status, resizable panes and Review v2 table/timeline/inspector. Preserve all editor operations and local review context across three sources and restart.
+- [x] Implement Project dashboard, dedicated Export workspace with filters/table/options/history, categorized Settings using existing actions.
+- [x] Run automated browser acceptance with synthetic data at desktop and compact widths, including empty/errors/large lists and persisted edits/context. Compare screenshots to approved references.
+- [x] Run existing regression checks, build local installer/portable EXE, repeat packaged UI acceptance; document evidence, source PR/CI/merge and issue acceptance.
 
 ## Review focus
 

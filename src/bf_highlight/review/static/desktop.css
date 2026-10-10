@@ -1727,3 +1727,16 @@ svg.icon {
 .dashboard-panel td:first-child:has(.render-thumb) {
   width: 7rem;
 }
+
+[hidden] {
+  display: none !important;
+}
+
+:root {
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: #525960 #202225;
+}
+.pill {
+  font-style: normal;
+}

@@ -33,7 +33,11 @@ def main():
         fps = [120, 60, 30][i - 1]
         path = media / f"Capture {i:02d}.mp4"
         if not path.exists():
-            subprocess.run([str(args.ffmpeg), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size=640x360:rate={fps}", "-vf", f"drawbox=x=0:y=0:w=640:h=60:color={color}:t=fill", "-t", "95", "-c:v", "h264_mf", "-b:v", "700k", "-y", str(path)], check=True, timeout=180)
+            subprocess.run([str(args.ffmpeg), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size=640x360:rate={fps}", "-vf", f"drawbox=x=0:y=0:w=640:h=60:color={color}:t=fill", "-t", "95", "-c:v", "libopenh264", "-b:v", "700k", "-y", str(path)], check=True, timeout=180)
+        probe = subprocess.run([str(args.ffmpeg.resolve().with_name("ffprobe.exe")), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,avg_frame_rate,nb_frames", "-of", "json", str(path)], capture_output=True, text=True, check=True)
+        streams = json.loads(probe.stdout).get("streams", [])
+        if not streams or int(streams[0].get("nb_frames") or 0) < fps * 90:
+            raise RuntimeError(f"Synthetic Capture {i:02d} did not contain the expected video frames")
         vid = upsert_video(db, {"project_id":1, "path":str(path), "sha256":hashlib.sha256(path.read_bytes()).hexdigest(), "size_bytes":path.stat().st_size, "duration":95, "fps":fps, "width":640, "height":360, "video_codec":"h264", "audio_codec":"", "audio_channels":0, "recording_time_utc":"2026-10-08T18:23:34Z", "recording_time_source":"metadata"})
         match = {"match_id":f"demo-{i}", "map":["Storm","Ursprung","Vicoli"][i-1], "game":"dom", "result":"win", "duration_seconds":1050, "started_at":"2026-10-08T18:15:00Z", "ended_at":"2026-10-08T18:32:31Z"}
         upsert_blockfront_matches(db,[match]); set_video_match(db,vid,match)
@@ -59,6 +63,7 @@ def main():
     save_app_settings(db,{"auto_detect_on_scan":False,"last_active_project_id":1,"vegas_fps":30,"ui_scale":1})
     if not db.execute("SELECT count(*) FROM activity_logs").fetchone()[0]:
         for message in ["Synthetic project prepared", "Detection completed: six events and six clips", "Review context is ready"]:add_activity_log(db,message)
+    assert db.execute("SELECT COUNT(*) FROM videos").fetchone()[0] == 3, "Synthetic profile must contain three distinct videos"
     db.close();print(config_dir/"pipeline.yaml")
 
 

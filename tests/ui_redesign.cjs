@@ -40,6 +40,7 @@ async function launch() {
       headless: true,
     });
     page = await browser.newPage({ viewport: { width: 1600, height: 950 } });
+    page.on("pageerror", (error) => failures.push(error.message));
     const url = option("--url") || "http://127.0.0.1:58720/";
     for (let attempt = 0; ; attempt++) {
       try {
@@ -52,13 +53,28 @@ async function launch() {
     }
   }
   page.on("pageerror", (error) => failures.push(error.message));
-  await page.waitForFunction(
-    () =>
-      typeof videos !== "undefined" &&
-      videos.length === 3 &&
-      currentVideo() &&
-      document.querySelector("#showExport"),
-  );
+  try {
+    await page.waitForFunction(
+      () =>
+        typeof videos !== "undefined" &&
+        videos.length === 3 &&
+        currentVideo() &&
+        document.querySelector("#showExport"),
+    );
+  } catch (error) {
+    console.error(
+      "UI bootstrap diagnostics",
+      await page.evaluate(() => ({
+        videoCount: typeof videos === "undefined" ? null : videos.length,
+        clipCount: typeof items === "undefined" ? null : items.length,
+        projectCount: typeof projects === "undefined" ? null : projects.length,
+        message: document.getElementById("appMessage")?.textContent,
+      })),
+      failures,
+    );
+    await page.screenshot({ path: path.join(output, "startup-failure.png") });
+    throw error;
+  }
 }
 async function resize(width, height) {
   if (electronApp)
@@ -113,6 +129,12 @@ async function api(url) {
     await resize(1600, 950);
     await page.evaluate(() => setWorkspace("review"));
     await video(0);
+    await page.evaluate(() => {
+      sourceStateFilter = "all";
+      document.getElementById("sourceStateFilter").value = "all";
+      renderVideoList();
+    });
+    assert(!(await page.locator("#reviewStatusFilters").isVisible()));
     await page.waitForFunction(
       () => document.querySelectorAll(".event-marker").length === 6,
     );
@@ -329,6 +351,7 @@ async function api(url) {
     );
     assert.equal(await page.evaluate(() => exportSelection.size), 4);
     await page.locator("#showSettings").click();
+    await page.locator('[data-settings-category="matches"]').click();
     await screenshot("settings-desktop");
     await page.locator('[data-settings-category="naming"]').click();
     const naming = await page.locator("#settingClipNamePattern").inputValue();
