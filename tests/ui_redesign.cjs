@@ -116,6 +116,23 @@ async function api(url) {
     await page.waitForFunction(
       () => document.querySelectorAll(".event-marker").length === 6,
     );
+    await page.locator("#applyProposal").click();
+    await page.waitForFunction(
+      () => timelineEvents.some((event) => event.timestamp === 92),
+      null,
+      { timeout: 5000 },
+    );
+    assert(
+      (await page.locator(".event-marker").filter({ hasText: "" }).count()) >=
+        7,
+    );
+    await page.evaluate(
+      () => (document.getElementById("clipInspector").scrollTop = 0),
+    );
+    assert.match(
+      await page.locator("#detectEvents").textContent(),
+      /^Redetect(?: events)?$/,
+    );
     const density = await page.evaluate(() => ({
       rows: [...clipList.querySelectorAll(".clip-navigator-row")].map(
         (row) => row.getBoundingClientRect().height,
@@ -239,8 +256,26 @@ async function api(url) {
     await assertTime(45);
     await video(0);
     await assertTime(21);
+    const beforeErrorNavigation = await page.evaluate(
+      () => activeItem().status,
+    );
+    await page.locator("#statusQueue").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(
+      await page.evaluate(() => activeItem().status),
+      beforeErrorNavigation,
+    );
+    assert.equal(
+      await page.locator("#sourceStateFilter").inputValue(),
+      "failed",
+    );
     await page.locator("#sourceStateFilter").selectOption("new");
     await page.locator("#showProject").click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".render-thumb")?.complete &&
+        document.querySelector(".render-thumb")?.naturalWidth > 0,
+    );
     await screenshot("project-desktop");
     await page.locator("#continueReviewTop").click();
     await assertTime(21);
@@ -271,6 +306,17 @@ async function api(url) {
       await page.locator("#exportTable .export-row input:checked").count(),
       4,
     );
+    await page.locator("#batchVegasFps").fill("60");
+    await page.waitForFunction(
+      () =>
+        document
+          .getElementById("exportSummary")
+          .textContent.includes("60 FPS project") &&
+        document
+          .getElementById("exportSummary")
+          .textContent.includes("120 → 60 FPS · 0.50×"),
+    );
+    await page.locator("#batchVegasFps").fill("");
     await screenshot("export-desktop");
     page.once("dialog", (dialog) => dialog.dismiss());
     await page.locator("#prepareWorkspaceExport").click();
@@ -301,6 +347,15 @@ async function api(url) {
       await page.locator("#settingClipNamePattern").inputValue(),
       naming,
     );
+    await page
+      .locator("#settingClipNamePattern")
+      .evaluate((input) => input.setSelectionRange(0, 0));
+    await page.locator('[data-naming-token="map"]').click();
+    assert.equal(
+      await page.locator("#settingClipNamePattern").inputValue(),
+      "{map}" + naming,
+    );
+    await page.locator("#revertGlobalSettings").click();
     // UI scale affects controls and typography, never the whole page or source ratio.
     await page.locator('[data-settings-category="appearance"]').click();
     for (const [scale, width, height] of [
@@ -382,6 +437,7 @@ async function api(url) {
             String(i).padStart(5, "0") +
             ".mp4",
           review_status: "new",
+          clip_count: 0,
         })),
       ];
       sourceStateFilter = "all";

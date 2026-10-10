@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from bf_highlight.db import add_activity_log, add_highlight, connect, replace_events, save_app_settings, set_detection_job, set_video_match, upsert_blockfront_matches, upsert_video
+from bf_highlight.db import add_activity_log, add_highlight, connect, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_video_match, upsert_blockfront_matches, upsert_video
 
 
 def main():
@@ -47,6 +47,10 @@ def main():
         replace_events(db,vid,events)
         db.execute("UPDATE videos SET review_status=? WHERE id=?",(["done","in_progress","new"][i-1],vid));db.commit()
         if i==3:set_detection_job(db,vid,"failed",error="Synthetic detector failure — retry is available")
+    proposal_event={"timestamp":92.0,"event_type":"kill","confidence":.94,"signals":{"tags":["kill"]}}
+    first=db.execute("SELECT id FROM videos WHERE path LIKE '%Capture 01.mp4'").fetchone()[0]
+    save_detection_proposal(db,first,"synthetic-acceptance",[proposal_event],[{"start":85.0,"end":95.0,"category":"Storm · Proposal event","status":"draft","tags":"kill","notes":"AUTO_SCORE: synthetic proposal","confidence":.94,"kills":[{"time":92.0,"type":"kill","confidence":.94}]}])
+    set_detection_job(db,first,"proposal_ready","proposal")
     renders=root/"synthetic-renders";renders.mkdir(exist_ok=True)
     render=renders/"demo-final.mp4"
     if not render.exists():shutil.copy2(media/"Capture 01.mp4",render)

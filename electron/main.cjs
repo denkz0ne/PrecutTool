@@ -23,6 +23,28 @@ let appWindow = null;
 let baseUrl = null;
 let runtimeConfigPath = null;
 let activePort = null;
+let allowWindowClose = false;
+let allowAppQuit = false;
+let closingContextPromise = null;
+
+function persistClosingContext() {
+  if (closingContextPromise) return closingContextPromise;
+  closingContextPromise = (async () => {
+    if (!appWindow || appWindow.isDestroyed()) return;
+    let timer;
+    try {
+      await Promise.race([
+        appWindow.webContents.executeJavaScript('window.flushDesktopContext?.()'),
+        new Promise(resolve => { timer = setTimeout(resolve, 2500); }),
+      ]);
+    } catch (error) {
+      console.warn('Could not flush the final review context:', error.message);
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  return closingContextPromise;
+}
 
 function listenPort() {
   return new Promise((resolve, reject) => {
@@ -219,6 +241,14 @@ function createWindow() {
     if (url !== baseUrl && url !== `${baseUrl}/`) event.preventDefault();
   });
   appWindow.once('ready-to-show', () => appWindow.show());
+  appWindow.on('close', event => {
+    if (allowWindowClose) return;
+    event.preventDefault();
+    persistClosingContext().then(() => {
+      allowWindowClose = true;
+      if (appWindow && !appWindow.isDestroyed()) appWindow.close();
+    });
+  });
   appWindow.on('closed', () => { appWindow = null; });
   appWindow.loadURL(baseUrl);
 }
@@ -388,5 +418,13 @@ app.whenReady().then(start).catch(error => {
   stopBackend();
   app.quit();
 });
-app.on('before-quit', stopBackend);
+app.on('before-quit', event => {
+  if (allowAppQuit) { stopBackend(); return; }
+  event.preventDefault();
+  persistClosingContext().then(() => {
+    allowWindowClose = true;
+    allowAppQuit = true;
+    app.quit();
+  });
+});
 app.on('window-all-closed', () => app.quit());

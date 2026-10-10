@@ -29,3 +29,9 @@
 - Every repeated source event remains individually visible; range dragging never changes source timestamps.
 - Export selection spans videos and remains distinct from clip editorial state; only successful VEGAS output changes Used.
 - Settings category switches retain unsaved controls; compact panes and keyboard navigation keep every operation reachable.
+
+## Implementation rulings and discovered regressions
+
+- Ruling: use the existing authenticated service and app_settings key/value table for desktop UI context, with no DDL/schema migration. Electron picks a fresh localhost port on every start, so browser localStorage alone cannot provide restart persistence. LocalStorage remains a fallback; normal close/quit awaits the latest stable-profile context before stopping the service.
+- Fresh branch review found same-source event cache staleness after proposal acceptance and stale export rate summary after batch FPS changes. Actual proposal acceptance now has a failing-to-passing browser regression, and source events refetch after data reload. Batch override edits refresh the summary immediately.
+- Native acceptance exposed browser-origin isolation across restarts; service-restart context tests were added before implementation. Interface shortcuts are tested through Electron native input/menu paths because CDP keyboard injection bypasses native accelerators.

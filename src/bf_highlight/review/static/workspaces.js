@@ -51,6 +51,14 @@ function desktopScale() {
   );
 }
 let exportFilters = { source: "", map: "", event: "", search: "" };
+const sourceDetectionState = detectionFor;
+detectionFor = function (video) {
+  const detection = sourceDetectionState(video);
+  return detection?.state === "proposal_ready" &&
+    video?.proposal_status === "applied"
+    ? { ...detection, state: "complete" }
+    : detection;
+};
 const desktopBase = {
   render,
   loadData,
@@ -64,6 +72,24 @@ const desktopBase = {
   refreshDetectionQueueStatus,
 };
 
+let desktopContextTimer = null;
+let desktopContextWrite = Promise.resolve();
+function pushDesktopContext(keepalive = false) {
+  const snapshot = JSON.stringify({ context: desktopProfile });
+  desktopContextWrite = desktopContextWrite
+    .catch(() => {})
+    .then(async () => {
+      const response = await fetch("/api/ui-context", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: snapshot,
+        keepalive: keepalive && new Blob([snapshot]).size <= 60000,
+      });
+      if (!response.ok) throw new Error("Review context could not be saved");
+      return response.json();
+    });
+  return desktopContextWrite;
+}
 function storeDesktopProfile() {
   desktopProfile.workspace = desktopWorkspace;
   desktopProfile.settingsCategory = settingsCategory;
@@ -71,6 +97,13 @@ function storeDesktopProfile() {
     localStorage.setItem("precut.desktop.v1", JSON.stringify(desktopProfile));
   } catch {
     /* A full profile must not interrupt editing. */
+  }
+  if (desktopContextReady) {
+    clearTimeout(desktopContextTimer);
+    desktopContextTimer = setTimeout(
+      () => pushDesktopContext().catch(() => {}),
+      200,
+    );
   }
 }
 function rememberReview() {
@@ -618,7 +651,13 @@ function buildDesktopWorkspaces() {
           ? "▶"
           : "❚❚"),
     );
-  addEventListener("beforeunload", rememberReview);
+  addEventListener("beforeunload", () => {
+    rememberReview();
+    if (desktopContextReady) {
+      clearTimeout(desktopContextTimer);
+      pushDesktopContext(true).catch(() => {});
+    }
+  });
   addEventListener("resize", () => {
     applyDesktopScale();
     renderClipList();
@@ -839,6 +878,10 @@ renderEditor = function () {
         renderTimeline();
       }),
   );
+  if (detectionFor(video)?.state === "complete")
+    detectEvents.textContent = video?.event_count
+      ? "Redetect events"
+      : "Detect events";
   if (detectionFor(video)?.state === "failed") {
     detectEvents.textContent = "Retry detection";
     detectEvents.title = detectionFor(video).error || "Retry event detection";
@@ -940,6 +983,8 @@ selectVideo = function (source) {
 selectClip = function (id, seek = false) {
   rememberReview();
   desktopBase.selectClip(id, seek);
+  if (seek) pendingSeek = null;
+  refreshProposal(currentVideo()?.id);
   rememberReview();
 };
 
@@ -1010,7 +1055,7 @@ renderProjectView = function () {
     )
     .join(
       "",
-    )}</table><button id="dashboardContinue" class="primary continue-review">▶ Continue review · ${sources.length - done} to review</button></div></section><section class="dashboard-panel"><h3>Final renders <button id="refreshFinalRenders">Refresh</button></h3><table class="desktop-table"><thead><tr><th>File</th><th>Duration</th><th>State</th><th>Actions</th></tr></thead><tbody>${finalRenders.map((render) => `<tr><td>${escapeHtml(fileName(render.path))}</td><td class="numeric">${formatClipTime(render.duration)}</td><td>${escapeHtml(render.state)}</td><td class="actions-cell">${["candidate", "confirmed"].includes(render.state) ? `<button data-play-render="${render.id}">▶ Play</button> ` : ""}${render.state === "candidate" ? `<button data-confirm-render="${render.id}" class="primary">Confirm</button> <button data-reject-render="${render.id}">Reject</button>` : render.state === "confirmed" ? `<button data-reject-render="${render.id}">Unmark</button>` : ""}</td></tr><tr id="renderPlayback${render.id}" hidden><td colspan="4"></td></tr>`).join("") || '<tr><td colspan="4">No final renders. Link a VEGAS project or render folder in Project settings.</td></tr>'}</tbody></table></section><section class="dashboard-panel"><h3>Recent activity</h3>${
+    )}</table><button id="dashboardContinue" class="primary continue-review">▶ Continue review · ${sources.length - done} to review</button></div></section><section class="dashboard-panel"><h3>Final renders <button id="refreshFinalRenders">Refresh</button></h3><table class="desktop-table"><thead><tr><th>Preview</th><th>File</th><th>Duration</th><th>State</th><th>Actions</th></tr></thead><tbody>${finalRenders.map((render) => `<tr><td><img class="render-thumb" loading="lazy" src="/final-renders/${render.id}/thumbnail" alt="Render preview"></td><td>${escapeHtml(fileName(render.path))}</td><td class="numeric">${formatClipTime(render.duration)}</td><td>${escapeHtml(render.state)}</td><td class="actions-cell">${["candidate", "confirmed"].includes(render.state) ? `<button data-play-render="${render.id}">▶ Play</button> ` : ""}${render.state === "candidate" ? `<button data-confirm-render="${render.id}" class="primary">Confirm</button> <button data-reject-render="${render.id}">Reject</button>` : render.state === "confirmed" ? `<button data-reject-render="${render.id}">Unmark</button>` : ""}</td></tr><tr id="renderPlayback${render.id}" hidden><td colspan="5"></td></tr>`).join("") || '<tr><td colspan="5">No final renders. Link a VEGAS project or render folder in Project settings.</td></tr>'}</tbody></table></section><section class="dashboard-panel"><h3>Recent activity</h3>${
     activityLogs
       .slice(-8)
       .reverse()
@@ -1120,8 +1165,8 @@ renderSettingsView = function () {
           const input = document.getElementById("settingClipNamePattern");
           input.setRangeText(
             `{${button.dataset.namingToken}}`,
-            input.selectionStart || input.value.length,
-            input.selectionEnd || input.value.length,
+            input.selectionStart ?? input.value.length,
+            input.selectionEnd ?? input.value.length,
             "end",
           );
           input.focus();
@@ -1316,7 +1361,7 @@ function renderExportWorkspace() {
   document.getElementById("exportWorkspaceHeading").textContent =
     `${activeProject()?.name || ""} · ${selected.length} marked · ${formatClipTime(duration)} source`;
   document.getElementById("exportSummary").innerHTML =
-    `<strong>${selected.length} clips marked</strong><br>${formatClipTime(duration)} source duration<br>${missing ? `${missing} missing source(s) — relink before export` : "Sources available"}<br>${selected.filter((clip) => clip.status === "used").length} previously used<br>${fps} FPS project<br>${rateSummary}<br><span class="panel-subtitle">Individual event markers are retained. Used changes only after a verified saved VEGAS project.</span>`;
+    `<strong>${selected.length} clips marked</strong><br>${formatClipTime(duration)} source duration<br>${missing ? `${missing} missing source(s) — relink before export` : "Sources available"}<br>${selected.filter((clip) => clip.status === "used").length} previously used<br>${settings.vegas_width || activeProject()?.settings?.vegas_width || appSettings.vegas_width || 1080} × ${settings.vegas_height || activeProject()?.settings?.vegas_height || appSettings.vegas_height || 1920} canvas<br>${fps} FPS project<br>${rateSummary}<br><span class="panel-subtitle">Individual event markers are retained. Used changes only after a verified saved VEGAS project.</span>`;
   document.getElementById("prepareWorkspaceExport").disabled = !selected.length;
 }
 renderClipExportActions = function () {
@@ -1404,6 +1449,17 @@ loadData = async function () {
     restoreReviewContext();
   }
   desktopContextReady = true;
+  const refreshedVideo = currentVideo();
+  if (refreshedVideo) {
+    try {
+      const response = await fetch(`/api/videos/${refreshedVideo.id}/events`);
+      if (response.ok) {
+        const refreshedEvents = await response.json();
+        if (currentVideo()?.id === refreshedVideo.id)
+          timelineEvents = refreshedEvents;
+      }
+    } catch {}
+  }
   render();
 };
 refreshDetectionQueueStatus = async function () {
@@ -1432,7 +1488,45 @@ saveGlobalSettings = async function (refresh = true) {
 buildDesktopWorkspaces();
 setWorkspace(desktopWorkspace);
 applyDesktopScale();
-loadData();
+(async () => {
+  try {
+    const response = await fetch("/api/ui-context");
+    if (response.ok) {
+      const context = await response.json();
+      if (context && Object.keys(context).length) {
+        desktopProfile = context;
+        desktopProfile.projects ||= {};
+        desktopWorkspace = desktopProfile.workspace || "review";
+        settingsCategory = desktopProfile.settingsCategory || "matches";
+        for (const [property, css] of [
+          ["libraryWidth", "library-width"],
+          ["inspectorWidth", "inspector-width"],
+          ["clipHeight", "clip-pane-height"],
+        ]) {
+          document.documentElement.style.removeProperty(`--${css}`);
+          if (Number.isFinite(desktopProfile[property]))
+            document.documentElement.style.setProperty(
+              `--${css}`,
+              `${desktopProfile[property] / 12}rem`,
+            );
+        }
+      }
+    }
+    setWorkspace(desktopWorkspace);
+  } catch {}
+  await loadData();
+})();
+window.flushDesktopContext = async function () {
+  if (!desktopContextReady) return { ok: true };
+  const end = Date.now() + 2000;
+  while (desktopPendingWrites && Date.now() < end)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  rememberReview();
+  clearTimeout(desktopContextTimer);
+  return pushDesktopContext();
+};
+for (const id of ["batchVegasWidth", "batchVegasHeight", "batchVegasFps"])
+  document.getElementById(id).addEventListener("input", renderExportWorkspace);
 
 window.adjustInterfaceScale = async function (step) {
   const value =

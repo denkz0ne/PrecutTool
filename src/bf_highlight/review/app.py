@@ -97,6 +97,10 @@ class SettingsUpdate(BaseModel):
     settings: dict[str, Any]
 
 
+class UIContextUpdate(BaseModel):
+    context: dict[str, Any]
+
+
 class VegasExportRequest(BaseModel):
     highlight_ids: list[int]
     preflight_token: str | None = None
@@ -665,6 +669,42 @@ def create_app(config: dict) -> FastAPI:
         finally:
             db.close()
         return settings
+
+    @app.get("/api/ui-context")
+    def read_ui_context():
+        db = conn()
+        try:
+            row = db.execute("SELECT value_json FROM app_settings WHERE key='desktop_ui_context'").fetchone()
+            if row is None:
+                return {}
+            try:
+                context = json.loads(row["value_json"])
+                return context if isinstance(context, dict) else {}
+            except json.JSONDecodeError:
+                return {}
+        finally:
+            db.close()
+
+    @app.post("/api/ui-context")
+    def write_ui_context(update: UIContextUpdate):
+        context = update.context
+        if not isinstance(context.get("projects", {}), dict) or context.get("workspace", "review") not in {"review", "projects", "export", "settings"}:
+            raise HTTPException(status_code=422, detail="Invalid desktop review context.")
+        if any(not isinstance(project, dict) or not isinstance(project.get("videos", {}), dict) for project in context.get("projects", {}).values()):
+            raise HTTPException(status_code=422, detail="Invalid per-project review context.")
+        try:
+            serialized = json.dumps(context, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="Invalid desktop review context.") from exc
+        if len(serialized.encode("utf-8")) > 2_000_000:
+            raise HTTPException(status_code=422, detail="Desktop review context is too large.")
+        db = conn()
+        try:
+            db.execute("INSERT INTO app_settings(key,value_json) VALUES('desktop_ui_context',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=CURRENT_TIMESTAMP", (serialized,))
+            db.commit()
+            return {"ok": True}
+        finally:
+            db.close()
 
     @app.get("/api/matches/status")
     def blockfront_match_status():
@@ -1344,6 +1384,24 @@ def create_app(config: dict) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (ValueError, subprocess.SubprocessError, OSError) as exc:
             raise HTTPException(status_code=422, detail="Source preview could not be decoded. The original video is unchanged.") from exc
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/final-renders/{render_id}/thumbnail")
+    def render_thumbnail(render_id: int):
+        db = conn()
+        try:
+            render = db.execute("SELECT * FROM final_renders WHERE id=?", (render_id,)).fetchone()
+        finally:
+            db.close()
+        if render is None:
+            raise HTTPException(status_code=404, detail="Final render not found.")
+        video = {"path": render["path"], "sha256": f"render:{render['id']}:{render['mtime_ns']}", "size_bytes": render["size_bytes"], "duration": render["duration"]}
+        try:
+            path = source_thumbnail(video, min(2, float(render["duration"]) / 10), str(config["paths"].get("ffmpeg", "ffmpeg")), db_path.parent / "thumbnails")
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (ValueError, subprocess.SubprocessError, OSError) as exc:
+            raise HTTPException(status_code=422, detail="Final render preview could not be decoded.") from exc
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.post("/api/videos/{video_id}/match")

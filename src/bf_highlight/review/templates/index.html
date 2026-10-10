@@ -1244,7 +1244,7 @@ document.getElementById("showLeft").onclick = () => toggleCompactDrawer("media")
 showSettings.onclick = () => { app.classList.remove("project-mode"); app.classList.add("settings-mode"); syncRailButtons(); renderSettingsView(); };
 document.addEventListener("keydown", async event => {
   if (app.classList.contains("project-mode") || app.classList.contains("settings-mode") || app.classList.contains("export-mode")) return;
-  const target = event.target, isTyping = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable || target.getAttribute("role") === "separator" || target.tagName === "BUTTON" || target.tagName === "A";
+  const target = event.target, isTyping = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable || target.getAttribute("role") === "separator" || target.tagName === "BUTTON" || target.tagName === "A" || target.tagName === "SUMMARY" || target.getAttribute("role") === "button";
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   if (isTyping) return;
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); if (!event.repeat) startArrowHold(event.key); return; }
