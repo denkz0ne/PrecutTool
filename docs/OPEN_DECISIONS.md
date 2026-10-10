@@ -36,3 +36,5 @@ No change to legacy data and no destructive choice should be made from these ope
 - **2026-10-10 — Interface scale:** owner explicitly requires responsive width/height/aspect-ratio layouts and element/text scaling rather than zooming the whole page. Implement relative CSS units, fixed viewport dimensions and the same saved scale preference for native menu/keyboard actions. No open decision remains.
 
 Owner follow-up (issue #16): clip thumbnails are requested in the library Clips view; the source-timeline table remains thumbnail-free. Detection selection is independent of playback/export selection; default core keyboard mappings are retained and secondary commands start unassigned.
+
+2026-10-10 — Remaining issue choices: retain one actual OCR worker, expose supported settings only, use explicit Save and config/global/project inheritance. Publishing preparation is local for confirmed renders; actual IG/YT account integration remains optional and requires its own credentials/authorization. Exact custom marker labels use an optional manifest column while source event types stay unchanged.

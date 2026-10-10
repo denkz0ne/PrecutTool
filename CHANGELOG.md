@@ -52,3 +52,12 @@
 - Add event-frame thumbnails and clip-centric event/tag/state/time properties in the library Clips view; keep the timeline clip table compact and thumbnail-free.
 - Add independent detection checkboxes and Detect all / Detect selected; clips from the same source deduplicate to one queued video. Existing detector/proposal preservation remains unchanged.
 - Add persisted editable bindings for core and secondary playback/editing/navigation/detection/project/export/maintenance actions, disabled defaults for newly introduced commands, conflict validation and reset. Windows editing/window shortcuts stay reserved.
+
+## 0.7.0 — Remaining workflow issues
+
+- Add validated global/project detector profiles: score sampling and ROI preview, OCR change thresholds/read interval, detector confidence, enabled event classes, clip pre/post padding and overlap tolerance. Preserve legacy 10s/3s defaults and snapshot settings for each queued job.
+- Add named reusable width/height/FPS export presets, filename templates, installed VEGAS executable preference and literal per-event marker labels. Project overrides inherit global defaults; old manifests retain their existing format.
+- Add event-frame thumbnails and tags to the multi-video Export table while preserving independent export checkboxes and durable history.
+- Add local publication drafts for confirmed final renders, caption/hashtags copy, cover-frame selection/JPEG download and preparation JSON export. Output variants are preparation notes; encoding remains in VEGAS, account posting is a later integration.
+- Preserve detector/export project profiles during ordinary project saves and backup/restore. Bind publishing drafts to render identity so restored/replaced records cannot inherit another render's metadata.
+- Remove implicit project saving during automatic final-render refresh; scans use saved project folders unless editing visible project settings. Align library keyboard navigation with scaled thumbnail-row geometry.

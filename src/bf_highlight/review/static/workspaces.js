@@ -1255,7 +1255,7 @@ function renderExportTable() {
   const header = document.createElement("div");
   header.className = "export-header";
   header.innerHTML =
-    "<span></span><span>Name</span><span>Source video</span><span>Map</span><span>Events</span><span>Source range</span><span>Duration</span><span>State</span><span></span>";
+    "<span></span><span>Preview</span><span>Name / tags</span><span>Source video</span><span>Map</span><span>Events</span><span>Source range</span><span>Duration</span><span>State</span><span></span>";
   if (!clips.length) {
     table.replaceChildren(header);
     table.insertAdjacentHTML(
@@ -1267,12 +1267,13 @@ function renderExportTable() {
   renderVirtualRows(
     table,
     clips,
-    36 * desktopScale(),
+    48 * desktopScale(),
     (clip) => {
       const row = document.createElement("div");
       row.className = `export-row${exportSelection.has(clip.id) ? " marked" : ""}`;
       const source = videos.find((video) => video.source === clip.source);
-      row.innerHTML = `<input type="checkbox" aria-label="Export ${escapeHtml(clip.category)}" ${exportSelection.has(clip.id) ? "checked" : ""}><span title="${escapeHtml(clip.category)}">${escapeHtml(clip.category)}</span><span title="${escapeHtml(fileName(clip.source))}">${escapeHtml(fileName(clip.source))}</span><span>${escapeHtml(source?.match_snapshot?.map || "—")}</span><span class="event-chips">${eventSummary(clip)}</span><span class="numeric">${formatClipTime(clip.start)} – ${formatClipTime(clip.end)}</span><span class="numeric">${(clip.end - clip.start).toFixed(1)}s</span><span class="pill ${statusClass(clip.status)}">${escapeHtml(clip.status)}</span><button title="Review this clip">↗</button>`;
+      row.innerHTML = `<input type="checkbox" aria-label="Export ${escapeHtml(clip.category)}" ${exportSelection.has(clip.id) ? "checked" : ""}><img class="export-clip-thumb" loading="lazy" src="/api/videos/${source?.id}/thumbnail?time=${clip.kills?.[0]?.time??clip.start}" alt="Clip preview"><span title="${escapeHtml(clip.category)}"><span>${escapeHtml(clip.category)}</span><small class="export-tags" title="${escapeHtml(clip.tags||'')}">${escapeHtml(clip.tags||'')}</small></span><span title="${escapeHtml(fileName(clip.source))}">${escapeHtml(fileName(clip.source))}</span><span>${escapeHtml(source?.match_snapshot?.map || "—")}</span><span class="event-chips">${eventSummary(clip)}</span><span class="numeric">${formatClipTime(clip.start)} – ${formatClipTime(clip.end)}</span><span class="numeric">${(clip.end - clip.start).toFixed(1)}s</span><span class="pill ${statusClass(clip.status)}">${escapeHtml(clip.status)}</span><button title="Review this clip">↗</button>`;
+      row.querySelector('img').onerror=event=>{event.target.removeAttribute('src');};
       row.querySelector("input").onchange = () => {
         if (exportSelection.has(clip.id)) exportSelection.delete(clip.id);
         else exportSelection.add(clip.id);
@@ -1419,7 +1420,7 @@ clearMarkedClips = function () {
 const originalMoveListFocus = moveVirtualListFocus;
 moveVirtualListFocus = function (container, height, direction, callback) {
   const scaled =
-    (container === clipList ? 30 : mediaMode === "videos" ? 66 : 52) *
+    (container === clipList ? 30 : mediaMode === "videos" ? 66 : 82) *
     desktopScale();
   originalMoveListFocus(container, scaled, direction, callback);
   if (container === clipList) {

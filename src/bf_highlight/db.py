@@ -512,6 +512,11 @@ def validate_project_settings(values: dict[str, Any]) -> dict[str, Any]:
     }
     normalized: dict[str, Any] = {}
     for key, value in values.items():
+        if key in {"detector_profile", "export_profile"}:
+            from .workflow_preferences import validate_detector, validate_export
+            if value is not None:
+                normalized[key] = validate_detector(value) if key == "detector_profile" else validate_export(value)
+            continue
         if key not in allowed:
             raise ValueError(f"Unsupported project setting: {key}")
         if value is None:

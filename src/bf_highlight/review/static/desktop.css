@@ -207,6 +207,28 @@ svg.icon {
 .shortcut-row { display: grid; grid-template-columns: minmax(12rem,1fr) 12rem auto; gap: .5rem; align-items: center; margin: .41667rem 0; }
 .shortcut-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: 1rem; position: sticky; bottom: 0; background: var(--panel); padding: .75rem 0; }
 .shortcut-row button[data-capturing] { outline: 2px solid var(--blue); }
+.workflow-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(17rem,1fr)); gap: .75rem 1rem; margin: 1rem 0; }
+.workflow-fields label, .publishing-dialog label { display: grid; gap: .4rem; color: var(--muted); }
+.workflow-fields input, .publishing-dialog input, .publishing-dialog textarea { width: 100%; min-width: 0; }
+.workflow-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 1rem 0; }
+.workflow-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.workflow-scope label { display: grid; gap: .4rem; min-width: 15rem; }
+.roi-fields { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .5rem; }
+.roi-fields input { width: 100%; }
+.roi-preview { position: relative; width: min(100%,40rem); margin: 1rem 0; line-height: 0; }
+.roi-preview img { width: 100%; }
+#scoreRoiBox { position: absolute; border: 2px solid #ffce66; pointer-events: none; }
+.event-class-controls { display: flex; flex-wrap: wrap; gap: 1rem; margin: .75rem 0; }
+.preset-list > div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .5rem 0; }
+#exportTable .export-row, #exportTable .export-header { grid-template-columns: 2rem 4.5rem minmax(12rem,1.2fr) minmax(8rem,1fr) 7.5rem 8.3rem 10.5rem 5rem 5.8rem 2.5rem; }
+#exportTable .export-row { height: 4rem; min-height: 4rem; }
+.export-clip-thumb { width: 4.2rem; height: 2.8rem; object-fit: cover; background: var(--bg); }
+.export-tags { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.publishing-dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: .5rem; width: min(92vw,60rem); max-height: 86vh; overflow: auto; padding: 1.5rem; }
+.publishing-dialog::backdrop { background: #000a; }
+.publishing-dialog textarea { min-height: 7rem; }
+.publishing-dialog > h3 { margin: 0; }
+.publish-cover { display: block; max-width: min(100%,25rem); max-height: 16rem; margin: 1rem 0; }
 @media (max-width: 700px) { .shortcut-row { grid-template-columns: minmax(8rem,1fr) 8rem auto; } }
 .video-row {
   border-radius: 0;

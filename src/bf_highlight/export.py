@@ -99,6 +99,9 @@ def export_vegas(
                 "type": str(marker.get("type", marker.get("event_type", "event"))),
                 "confidence": float(marker.get("confidence", 0.0)),
             })
+            marker_type = str(marker.get("type", marker.get("event_type", "event")))
+            if marker_type in project_settings.get("marker_labels", {}):
+                markers[-1]["label"] = project_settings["marker_labels"][marker_type]
         clips.append({
             "source": row["path"],
             "source_in": float(row["start"]),

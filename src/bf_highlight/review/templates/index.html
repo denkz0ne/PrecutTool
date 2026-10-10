@@ -1063,7 +1063,6 @@ function projectPayload(){
 }
 async function refreshFinalRenderList(){
   projectStatusLine.textContent = "Checking linked VEGAS folders for stable video files...";
-  await saveProjectSettings(true);
   const response = await fetch(`/api/projects/${activeProjectId}/final-renders/refresh`, {method:"POST"});
   const result = await response.json();
   if (!response.ok) { projectStatusLine.textContent = result.detail || "Could not scan render folders"; return; }
@@ -1105,8 +1104,10 @@ async function saveProjectSettings(silent = false){
 async function scanProjectFolders(){
   const projectId = activeProject().id;
   projectStatusLine.textContent = "Scanning folders...";
-  await saveProjectSettings(true);
-  const response = await fetch(`/api/projects/${projectId}/scan`, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ input_folders: projectInputFolderLines() }) });
+  const editingProject = app.classList.contains('project-mode') && app.classList.contains('project-details-open');
+  if (editingProject && !await saveProjectSettings(true)) return;
+  const folders = editingProject ? projectInputFolderLines() : String(activeProject().input_dir || '').split(/\r?\n/).map(folder => folder.trim()).filter(Boolean);
+  const response = await fetch(`/api/projects/${projectId}/scan`, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ input_folders: folders }) });
   if (!response.ok) { projectStatusLine.textContent = await response.text(); return; }
   const result = await response.json();
   projectStatusLine.textContent = `Scan done: ${result.added} new, ${result.detection_queued || 0} queued for detection, ${result.existing} existing, ${result.deferred || 0} still changing, ${result.failed || 0} failed, ${result.seen} seen${result.missing_sources ? `, ${result.missing_sources} missing folder(s)` : ""}`;
@@ -1278,5 +1279,6 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 </script>
 <script src="/static/workspaces.js"></script>
 <script src="/static/review-tools.js"></script>
+<script src="/static/workflow-tools.js"></script>
 </body>
 </html>

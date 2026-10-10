@@ -50,6 +50,7 @@ public class VegasMarker
     public double SourceTime { get; set; }
     public double TimelineTime { get; set; }
     public string Type { get; set; }
+    public string Label { get; set; }
     public double Confidence { get; set; }
 }
 
@@ -170,7 +171,7 @@ public class EntryPoint
                 vegas.Project.Regions.Add(new Region(timelineStart, length, label));
                 foreach (VegasMarker marker in clip.EventMarkers)
                 {
-                    string markerLabel = MarkerLabel(marker.Type);
+                    string markerLabel = MarkerLabel(marker);
                     vegas.Project.Markers.Add(new Marker(Timecode.FromSeconds(marker.TimelineTime), markerLabel));
                     log.WriteLine("event_marker type={0} source_time={1:0.000000} timeline_time={2:0.000000}", markerLabel, marker.SourceTime, marker.TimelineTime);
                 }
@@ -252,6 +253,11 @@ public class EntryPoint
         }
     }
 
+    private static string MarkerLabel(VegasMarker marker)
+    {
+        return String.IsNullOrEmpty(marker.Label) ? MarkerLabel(marker.Type) : marker.Label;
+    }
+
     private static void VerifySavedMarkers(Vegas vegas, string outputPath, VegasPayload payload, double fps, StreamWriter log)
     {
         List<VegasMarker> expected = new List<VegasMarker>();
@@ -269,7 +275,7 @@ public class EntryPoint
         double tolerance = (fps > 0.0 ? 0.5 / fps : 0.01) + 0.000001;
         foreach (VegasMarker item in expected)
         {
-            string label = MarkerLabel(item.Type);
+            string label = MarkerLabel(item);
             int matchIndex = -1;
             for (int i = 0; i < actual.Count; i++)
             {
@@ -464,7 +470,8 @@ public class EntryPoint
                         TimelineTime = ParseDouble(parts[2], 0.0),
                         SourceTime = ParseDouble(parts[3], 0.0),
                         Type = Decode(parts[4]),
-                        Confidence = ParseDouble(parts[5], 0.0)
+                        Confidence = ParseDouble(parts[5], 0.0),
+                        Label = parts.Length > 6 ? Decode(parts[6]) : null
                     });
                 }
             }
