@@ -1,10 +1,10 @@
 # PrecutTool – Implementation Plan & Acceptance Gates
 
-**Target:** Incremental modernization of the existing locally running application into PrecutTool. Source code has **not yet been imported** into this new repository. An implementing agent must do that non-destructively after an audit.
+**Target:** Incremental modernization of the existing locally running application into PrecutTool. The source audit, recoverable baseline import, and local-data preservation checks are complete; continue from `docs/PROGRESS.md` and the open gates below. Do not repeat migration or modify the original installation as part of further work.
 
 **Rules:** Commit in small testable increments; preserve baseline export and projects; no silent changes to existing project data. Work on feature branches/PRs where practical. A green build alone is not proof of feature completion.
 
-## Phase 0 — Inventory, baseline, backups, source migration (BLOCKER)
+## Phase 0 — Inventory, baseline, backups, source migration (COMPLETE)
 
 - Locate actual local application source directory, runtime/backend, frontend, scripts, configs, database and VEGAS export flow.
 - Do not assume source lives in this repository yet. Verify which existing local folder/app is authoritative. **Ask for location only if it genuinely cannot be discovered.**
@@ -16,7 +16,7 @@
 - Migrate code to `denkz0ne/PrecutTool`, preserve credits/license/commit history if legally/practically possible, set clean `.gitignore` for media/cache/DB/secrets/logs/releases, and document README run/build instructions.
 - Baseline tests and smoke checks recorded; *do not start redesign until this milestone is complete*.
 
-**Gate P0:** Original app works; baseline VEGAS export works; existing projects still open; safe repo with actual source exists; reproducible dev startup documented.
+**Gate P0 (verified):** The original app remains untouched; migrated source runs from the repo using a separate SQLite backup; app/media endpoints and a rendered frame were verified; local VEGAS Pro 21 baseline export was recorded; source hashes, baseline compatibility, backup and rollback evidence are in `docs/BASELINE_AUDIT.md` and `docs/PROGRESS.md`.
 
 ## Phase 1 — Data model, taxonomy & detector unit tests
 
@@ -89,10 +89,14 @@
 - Build Windows installer and preferably portable EXE.
 - Verify no browser tab or separate terminal required; test clean Windows profile/machine, no dev dependencies, media preview, persisted data, Vegas integration, shutdown, error logging and upgrades.
 - Preserve old project data and offer safe app-data migration; document uninstall/update/repair.
+- For the owner's personal-use build, run `npm run build:win` locally and keep EXEs plus SHA-256 manifest on the owner's machine. Do not create a public GitHub release or upload application binaries.
 
 **Gate P7:** Fully usable PrecutTool EXE, can resume existing project and roundtrip a clip with markers to VEGAS on user system.
 
-## Phase 8 — Later publishing integration (NOT blocking P7)
+## Phase 8 — Post-release optional features (NOT blocking P7)
+
+- **Issue #11: BlockFront match-to-video pairing.** Schedule after the first stable Windows release. Fetch and cache recent matches only when detection starts or the user requests Sync; keep UUID configurable, compare UTC intervals with explicit confidence and user confirmation, and preserve cached/confirmed associations during API outages or history expiry. Keep this independent of detection results and VEGAS export.
+- **Issue #9: Later publishing integration.** Prepare metadata for Instagram/YouTube only after the platform and permission requirements are selected; do not block P7.
 
 - Export metadata (platform-specific video version, title, caption, hashtags and cover) from Final Renders.
 - Integrate approved social publishing service/platform API after user chooses: IG, YouTube, scheduler.
@@ -116,7 +120,7 @@ Use code review and passing tests before merging high-risk schema/export/packagi
 
 ## Test data policy
 
-Keep large recordings, proprietary game footage, local `.veg` projects, secrets, application DB and rendered outputs **outside public repo**. Prefer tiny generated test data for algorithm tests. When sample frames from gameplay are truly necessary, obtain user approval and anonymize names and sensitive overlays. `.gitignore` must exclude local DBs, renders and cache.
+Keep large recordings, proprietary game footage, local `.veg` projects, secrets, application DB and rendered outputs **outside the repository**, regardless of its visibility. Prefer tiny generated test data for algorithm tests. When sample frames from gameplay are truly necessary, obtain user approval and anonymize names and sensitive overlays. `.gitignore` must exclude local DBs, renders and cache.
 
 ## Progress ledger to maintain
 

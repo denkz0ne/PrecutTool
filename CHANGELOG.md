@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.5.0 — 2026-10-10
+
+- Added BlockFront match history sync and confidence-aware video-to-match suggestions using UTC recording timestamps.
+- Added manual match selection and persistent match metadata for map-aware clip names.
+- Added configurable clip naming patterns with map, game, event, tags, result, video, date, time, and clip number fields.
+- Added high-frame-rate slow motion to VEGAS exports while preserving every source frame for 30 and 60 FPS projects.
+- Added saved-project verification for VEGAS playback rates and timeline clip lengths.
+- Kept the app private and the Windows EXE local; no GitHub release artifacts are produced.
+
+## 0.4.0 — 2026-10-10
+
+- Added versioned SQLite schemas and verified offline database restore with rollback after a failed startup.
+- Added authenticated restore preflight and graceful backend shutdown.
+- Added confirmed Chromium cache cleanup limited to six cache folders and Electron session cache.
+- Added compact overlay drawers for windows at or below 1,278 CSS pixels.
+- Documented shortcuts and paused global shortcuts when interactive controls have focus.
+- Virtualized video and clip lists while preserving filters, selected state, and export marks.
+- Kept Windows EXE packaging local; no GitHub release artifacts are produced.

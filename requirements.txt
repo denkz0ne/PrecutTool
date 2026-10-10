@@ -1,0 +1,13 @@
+numpy
+opencv-python
+Pillow
+PyYAML
+Jinja2
+uvicorn
+fastapi
+pytesseract
+rapidocr-onnxruntime==1.4.4
+rapidfuzz
+watchdog
+scipy
+pytest

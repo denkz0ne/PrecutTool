@@ -1,0 +1,36 @@
+name: PrecutTool checks
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - name: Install Python test dependencies
+        run: py -3.12 -m pip install -e ".[dev,ocr]"
+      - name: Run Python suite
+        run: py -3.12 -m pytest -q
+      - name: Run desktop checks
+        run: npm run test:desktop
+      - name: Audit shipped npm dependencies
+        run: npm audit --omit=dev --audit-level=moderate

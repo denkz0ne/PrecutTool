@@ -1,0 +1,28 @@
+[project]
+name = "blockfront-highlight-pipeline"
+version = "0.5.0"
+description = "Local BlockFront gameplay highlight detection, review, and VEGAS project bridge."
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "opencv-python",
+    "Pillow",
+    "PyYAML",
+    "Jinja2",
+    "uvicorn",
+    "fastapi",
+]
+
+[project.optional-dependencies]
+review = ["fastapi"]
+ocr = ["pytesseract", "rapidfuzz"]
+watch = ["watchdog"]
+analysis = ["scipy"]
+dev = ["pytest", "httpx"]
+
+[project.scripts]
+bf-highlight = "bf_highlight.cli:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
