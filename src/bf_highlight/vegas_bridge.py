@@ -73,6 +73,8 @@ def write_vegas_manifest(json_path: Path) -> Path:
             str(float(clip.get("source_fps") or 0.0)),
             str(int(clip.get("audio_channels") or 0)),
             _b64(clip.get("layout") or project.get("layout") or "vertical_blur_square"),
+            str(float(clip.get("playback_rate") or 1.0)),
+            "1" if clip.get("mute_slow_motion_audio") else "0",
         ]))
         for marker in clip.get("event_markers") or []:
             rows.append("\t".join([

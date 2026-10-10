@@ -50,7 +50,7 @@ def test_export_settings_merge_global_project_and_batch_override_precedence(tmp_
                 assert client.post("/api/projects/1", json=project).status_code == 200
                 preflight = client.post("/api/projects/1/export/preflight", json={"highlight_ids":[clip_id],"settings":batch}).json()
                 assert preflight["ok"]
-                assert preflight["settings"] == {"vegas_width":720,"vegas_height":1280,"vegas_fps":30.0}
+                assert preflight["settings"] == {"vegas_width":720,"vegas_height":1280,"vegas_fps":30.0,"slow_motion_high_fps":True}
                 assert exporter.call_args.kwargs["project_settings"] == preflight["settings"]
                 changed = client.post("/api/projects/1/export/vegas", json={"highlight_ids":[clip_id],"preflight_token":preflight["preflight_token"],"settings":{"vegas_width":1080}})
                 assert changed.status_code == 400

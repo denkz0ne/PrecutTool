@@ -20,14 +20,16 @@ class VegasPrepareTests(unittest.TestCase):
                     "source_in": 10.25,
                     "source_out": 12.75,
                     "timeline_start": 0.0,
-                    "timeline_end": 2.5,
+                    "timeline_end": 5.0,
                     "category": "HIGHLIGHT",
                     "status": "selected",
                     "tags": "HS",
                     "notes": "",
                     "source_width": 1920,
                     "source_height": 1080,
-                    "source_fps": 60.0,
+                    "source_fps": 120.0,
+                    "playback_rate": 0.5,
+                    "mute_slow_motion_audio": True,
                     "audio_channels": 2,
                     "layout": "vertical_blur_square",
                 }],
@@ -50,7 +52,9 @@ class VegasPrepareTests(unittest.TestCase):
             self.assertEqual(0.0, clip["source_in"])
             self.assertEqual(2.5, clip["source_out"])
             self.assertEqual(0.0, clip["timeline_start"])
-            self.assertEqual(2.5, clip["timeline_end"])
+            self.assertEqual(5.0, clip["timeline_end"])
+            self.assertEqual(0.5, clip["playback_rate"])
+            self.assertTrue(clip["mute_slow_motion_audio"])
             command = run.call_args.args[0]
             self.assertIn("-c:v", command)
             self.assertIn("libx264", command)

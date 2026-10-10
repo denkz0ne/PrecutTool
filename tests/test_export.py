@@ -1,11 +1,33 @@
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from bf_highlight.db import connect, mark_highlights_used, replace_highlights, set_video_review_status, upsert_video
+from bf_highlight.db import add_highlight, connect, mark_highlights_used, replace_highlights, set_video_review_status, upsert_video
 from bf_highlight.export import export_vegas
 
 
 class ExportTests(unittest.TestCase):
+    def test_hfr_clip_slow_motion_preserves_frames_for_30_and_60_fps_projects(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = connect(root / "slowmo.sqlite")
+            try:
+                video_id = upsert_video(db, {"path": str(root / "hfr.mp4"), "sha256": "hfr", "size_bytes": 10, "duration": 60, "fps": 120, "width": 1920, "height": 1080, "video_codec": "h264", "audio_codec": "aac", "audio_channels": 2})
+                clip_id = add_highlight(db, video_id, 10, 20, "HFR", status="selected", tags="kill")
+                db.execute("UPDATE highlights SET kills_json=? WHERE id=?", (json.dumps([{"time": 12, "type": "kill"}]), clip_id))
+                db.commit()
+                for fps, expected_rate, expected_duration in ((30, 0.25, 40), (60, 0.5, 20)):
+                    target = root / f"{fps}.json"
+                    export_vegas(db, target, highlight_ids=[clip_id], project_settings={"vegas_fps": fps, "slow_motion_high_fps": True})
+                    clip = json.loads(target.read_text(encoding="utf-8"))["clips"][0]
+                    self.assertEqual(expected_rate, clip["playback_rate"])
+                    self.assertEqual(expected_duration, clip["timeline_end"] - clip["timeline_start"])
+                    self.assertEqual(2 / expected_rate, clip["event_markers"][0]["timeline_time"])
+                    self.assertTrue(clip["mute_slow_motion_audio"])
+            finally:
+                db.close()
+
     def test_vegas_export_applies_validated_canvas_settings(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path

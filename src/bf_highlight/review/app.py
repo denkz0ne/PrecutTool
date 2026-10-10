@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from datetime import datetime
 from typing import Any, Callable
 from pathlib import Path
 
@@ -25,8 +26,10 @@ from pydantic import BaseModel
 
 from ..config import ROOT, project_path
 from .. import __version__
+from ..blockfront_matches import fetch_matches, find_match_candidates, unique_trusted_match_candidate
+from ..clip_naming import format_clip_name
 from ..backups import create_database_backup
-from ..db import add_activity_log, add_highlight, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_vegas_export_target, set_video_review_status, upsert_video, validate_project_settings
+from ..db import add_activity_log, add_highlight, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, get_blockfront_match_sync, list_blockfront_matches, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_video_match, set_vegas_export_target, set_video_review_status, update_blockfront_match_sync, upsert_blockfront_matches, upsert_video, validate_project_settings
 from ..detection import DETECTOR_VERSION, DetectionCancelled, scan_video
 from ..engagement import make_highlights
 from ..export import export_master, export_vegas
@@ -105,6 +108,10 @@ class ActivityLogCreate(BaseModel):
 
 class RelinkVideoRequest(BaseModel):
     path: str
+
+
+class VideoMatchUpdate(BaseModel):
+    match_id: str | None = None
 
 
 def choose_folder() -> Path | None:
@@ -285,6 +292,28 @@ def detect_video_events(conn, config: dict, video_id: int, cancelled=None, proce
         diagnostic=diagnostic,
     )
     highlights = make_highlights(int(video["id"]), float(video["duration"]), events, config)
+    settings = get_app_settings(conn)
+    try:
+        matched = json.loads(video["match_snapshot_json"] or "{}")
+    except (KeyError, TypeError, json.JSONDecodeError):
+        matched = {}
+    recording_time = str(video["recording_time_utc"] or "")
+    local_time = None
+    if recording_time:
+        try:
+            local_time = datetime.fromisoformat(recording_time.replace("Z", "+00:00")).astimezone()
+        except ValueError:
+            pass
+    for index, clip in enumerate(highlights, start=1):
+        event_types = list(dict.fromkeys(str(kill.get("type", "")) for kill in clip.get("kills", []) if kill.get("type")))
+        clip["category"] = format_clip_name(settings["clip_name_pattern"], {
+            "map": matched.get("map", ""), "game": matched.get("game", ""),
+            "event_type": " + ".join(event_types) or clip.get("category", ""),
+            "event_tags": clip.get("tags", ""),
+            "date": local_time.strftime("%Y-%m-%d") if local_time else "",
+            "time": local_time.strftime("%H-%M-%S") if local_time else "",
+            "result": matched.get("result", ""), "video": Path(video["path"]).stem, "clip_number": index,
+        })
     if proposal_only:
         proposal_id = save_detection_proposal(conn, int(video["id"]), DETECTOR_VERSION, events, highlights)
         return {"events": len(events), "clips": len(highlights), "proposal_id": proposal_id, "proposal_only": True}
@@ -331,6 +360,17 @@ def create_app(config: dict) -> FastAPI:
 
     def conn():
         return connect(db_path)
+
+    def sync_blockfront_matches(db) -> dict[str, Any]:
+        settings = get_app_settings(db)
+        try:
+            matches = fetch_matches(settings["blockfront_player_uuid"])
+            count = upsert_blockfront_matches(db, matches)
+            update_blockfront_match_sync(db, "success", fetched_count=count)
+            return {"ok": True, "fetched": count, "status": get_blockfront_match_sync(db)}
+        except Exception as exc:
+            update_blockfront_match_sync(db, "failed", str(exc))
+            return {"ok": False, "fetched": 0, "status": get_blockfront_match_sync(db)}
 
     def discard_staged_export(token: str) -> dict[str, Any] | None:
         with staged_export_lock:
@@ -445,7 +485,19 @@ def create_app(config: dict) -> FastAPI:
             db = conn()
             try:
                 set_detection_job(db, video_id, "detecting", mode)
-                video = db.execute("SELECT duration, width, height, video_codec FROM videos WHERE id = ?", (video_id,)).fetchone()
+                sync_result = sync_blockfront_matches(db)
+                video = db.execute("SELECT duration, width, height, video_codec, recording_time_utc, recording_time_source, blockfront_match_id FROM videos WHERE id = ?", (video_id,)).fetchone()
+                settings = get_app_settings(db)
+                if video:
+                    candidates = find_match_candidates(
+                        list_blockfront_matches(db), video["recording_time_utc"], float(video["duration"]),
+                        settings["match_padding_before_seconds"], settings["match_padding_after_seconds"], video["recording_time_source"],
+                    )
+                    trusted_candidate = unique_trusted_match_candidate(candidates, video["recording_time_source"])
+                    if trusted_candidate and not video["blockfront_match_id"]:
+                        set_video_match(db, video_id, trusted_candidate)
+                if not sync_result["ok"]:
+                    detection_logger.warning("match sync unavailable video_id=%s error=%s", video_id, sync_result["status"]["error"])
                 if video:
                     detection_logger.info("scan media video_id=%s duration=%.3f resolution=%sx%s codec=%s", video_id, video["duration"], video["width"], video["height"], video["video_codec"])
                 result = detect_video_events(
@@ -608,6 +660,31 @@ def create_app(config: dict) -> FastAPI:
         finally:
             db.close()
         return settings
+
+    @app.get("/api/matches/status")
+    def blockfront_match_status():
+        db = conn()
+        try:
+            return get_blockfront_match_sync(db)
+        finally:
+            db.close()
+
+    @app.get("/api/matches")
+    def archived_matches():
+        db = conn()
+        try:
+            return list_blockfront_matches(db)
+        finally:
+            db.close()
+
+    @app.post("/api/matches/sync")
+    def sync_matches():
+        db = conn()
+        try:
+            result = sync_blockfront_matches(db)
+            return JSONResponse(result, status_code=200 if result["ok"] else 502)
+        finally:
+            db.close()
 
     @app.post("/api/projects/{project_id}/activate")
     def activate_project(project_id: int):
@@ -990,6 +1067,7 @@ def create_app(config: dict) -> FastAPI:
                 key: requested_settings.get(key, project_settings.get(key, global_settings[key]))
                 for key in ("vegas_width", "vegas_height", "vegas_fps")
             }
+            effective_settings["slow_motion_high_fps"] = global_settings["slow_motion_high_fps"]
             placeholders = ", ".join("?" for _ in highlight_ids)
             rows = db.execute(
                 f"""SELECT h.id, h.start, h.end, h.category, v.path
@@ -1194,6 +1272,8 @@ def create_app(config: dict) -> FastAPI:
     def videos():
         db = conn()
         try:
+            settings = get_app_settings(db)
+            match_archive = list_blockfront_matches(db)
             rows = db.execute(
                 """
                 SELECT v.*, COUNT(h.id) AS clip_count
@@ -1203,7 +1283,7 @@ def create_app(config: dict) -> FastAPI:
                 ORDER BY v.path
                 """
             ).fetchall()
-            return [
+            result = [
                 {
                     "id": row["id"],
                     "project_id": row["project_id"],
@@ -1219,9 +1299,36 @@ def create_app(config: dict) -> FastAPI:
                     "review_status": row["review_status"],
                     "event_count": db.execute("SELECT COUNT(*) FROM events WHERE video_id = ?", (row["id"],)).fetchone()[0],
                     "proposal_status": (db.execute("SELECT status FROM detection_proposals WHERE video_id = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone() or {"status": None})["status"],
+                    "recording_time_utc": row["recording_time_utc"],
+                    "recording_time_source": row["recording_time_source"],
+                    "match_id": row["blockfront_match_id"],
+                    "match_snapshot": json.loads(row["match_snapshot_json"] or "{}"),
+                    "match_candidates": find_match_candidates(
+                        match_archive, row["recording_time_utc"], float(row["duration"]),
+                        settings["match_padding_before_seconds"], settings["match_padding_after_seconds"], row["recording_time_source"],
+                    ),
                 }
                 for row in rows
             ]
+            return result
+        finally:
+            db.close()
+
+    @app.post("/api/videos/{video_id}/match")
+    def update_video_match(video_id: int, request: VideoMatchUpdate):
+        db = conn()
+        try:
+            match = None
+            if request.match_id:
+                match = db.execute("SELECT match_json FROM blockfront_matches WHERE match_id=?", (request.match_id,)).fetchone()
+                if not match:
+                    raise HTTPException(status_code=404, detail="That match is not in the local archive. Sync matches first.")
+                match = json.loads(match["match_json"])
+            try:
+                set_video_match(db, video_id, match)
+            except ValueError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            return {"ok": True, "match": match}
         finally:
             db.close()
 

@@ -9,7 +9,7 @@ from typing import Any
 
 CLIP_STATUSES = {"draft", "candidate", "selected", "used"}
 VIDEO_REVIEW_STATUSES = {"new", "in_progress", "done"}
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 SCHEMA = """
@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS videos (
   audio_codec TEXT NOT NULL,
   audio_channels INTEGER,
   review_status TEXT NOT NULL DEFAULT 'new',
+  recording_time_utc TEXT NOT NULL DEFAULT '',
+  recording_time_source TEXT NOT NULL DEFAULT 'unknown',
+  blockfront_match_id TEXT NOT NULL DEFAULT '',
+  match_snapshot_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_videos_hash_size ON videos(sha256, size_bytes);
@@ -125,6 +129,21 @@ CREATE TABLE IF NOT EXISTS app_settings (
   value_json TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS blockfront_matches (
+  match_id TEXT PRIMARY KEY,
+  match_json TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS blockfront_match_sync (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  state TEXT NOT NULL DEFAULT 'never',
+  last_attempt_at TEXT NOT NULL DEFAULT '',
+  last_success_at TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  fetched_count INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO blockfront_match_sync(id) VALUES (1);
 """
 
 
@@ -180,6 +199,10 @@ def migrate(conn: sqlite3.Connection) -> None:
     video_migrations = {
         "review_status": "ALTER TABLE videos ADD COLUMN review_status TEXT NOT NULL DEFAULT 'new'",
         "project_id": "ALTER TABLE videos ADD COLUMN project_id INTEGER NOT NULL DEFAULT 1 REFERENCES projects(id) ON DELETE CASCADE",
+        "recording_time_utc": "ALTER TABLE videos ADD COLUMN recording_time_utc TEXT NOT NULL DEFAULT ''",
+        "recording_time_source": "ALTER TABLE videos ADD COLUMN recording_time_source TEXT NOT NULL DEFAULT 'unknown'",
+        "blockfront_match_id": "ALTER TABLE videos ADD COLUMN blockfront_match_id TEXT NOT NULL DEFAULT ''",
+        "match_snapshot_json": "ALTER TABLE videos ADD COLUMN match_snapshot_json TEXT NOT NULL DEFAULT '{}'",
     }
     for column, statement in video_migrations.items():
         if column not in video_columns:
@@ -226,8 +249,8 @@ def upsert_video(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
         return int(existing["id"])
     conn.execute(
         """
-        INSERT INTO videos(project_id, path, sha256, size_bytes, duration, fps, width, height, video_codec, audio_codec, audio_channels)
-        VALUES(:project_id, :path, :sha256, :size_bytes, :duration, :fps, :width, :height, :video_codec, :audio_codec, :audio_channels)
+        INSERT INTO videos(project_id, path, sha256, size_bytes, duration, fps, width, height, video_codec, audio_codec, audio_channels, recording_time_utc, recording_time_source)
+        VALUES(:project_id, :path, :sha256, :size_bytes, :duration, :fps, :width, :height, :video_codec, :audio_codec, :audio_channels, :recording_time_utc, :recording_time_source)
         ON CONFLICT(path) DO UPDATE SET
           project_id=excluded.project_id,
           sha256=excluded.sha256,
@@ -240,7 +263,7 @@ def upsert_video(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
           audio_codec=excluded.audio_codec,
           audio_channels=excluded.audio_channels
         """,
-        {**row, "project_id": row.get("project_id", default_project_id(conn))},
+        {**row, "project_id": row.get("project_id", default_project_id(conn)), "recording_time_utc": row.get("recording_time_utc", ""), "recording_time_source": row.get("recording_time_source", "unknown")},
     )
     conn.commit()
     return int(conn.execute("SELECT id FROM videos WHERE path = ?", (row["path"],)).fetchone()["id"])
@@ -310,6 +333,11 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
     "vegas_width": 1080,
     "vegas_height": 1920,
     "vegas_fps": 60.0,
+    "slow_motion_high_fps": True,
+    "clip_name_pattern": "{map} - {event_type} - {date} {time}",
+    "blockfront_player_uuid": "",
+    "match_padding_before_seconds": 120.0,
+    "match_padding_after_seconds": 120.0,
 }
 
 
@@ -326,7 +354,16 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
     for key, value in values.items():
         if key not in DEFAULT_APP_SETTINGS:
             raise ValueError(f"Unsupported setting: {key}")
-        if key == "auto_detect_on_scan":
+        if key == "clip_name_pattern":
+            from .clip_naming import validate_clip_name_pattern
+            value = validate_clip_name_pattern(value)
+        elif key == "blockfront_player_uuid":
+            if not isinstance(value, str) or len(value) > 100:
+                raise ValueError("blockfront_player_uuid must be text up to 100 characters")
+            value = value.strip()
+        if key in {"clip_name_pattern", "blockfront_player_uuid"}:
+            pass
+        elif key in {"auto_detect_on_scan", "slow_motion_high_fps"}:
             if not isinstance(value, bool):
                 raise ValueError("auto_detect_on_scan must be boolean")
         elif key == "last_active_project_id":
@@ -343,6 +380,8 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
                 "vegas_width": (320, 7680),
                 "vegas_height": (320, 7680),
                 "vegas_fps": (1, 240),
+                "match_padding_before_seconds": (0, 86400),
+                "match_padding_after_seconds": (0, 86400),
             }
             lower, upper = bounds[key]
             if not lower <= value <= upper:
@@ -356,6 +395,42 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
         )
     conn.commit()
     return settings
+
+
+def upsert_blockfront_matches(conn: sqlite3.Connection, matches: list[dict[str, Any]]) -> int:
+    for match in matches:
+        conn.execute(
+            """INSERT INTO blockfront_matches(match_id, match_json) VALUES(?, ?)
+               ON CONFLICT(match_id) DO UPDATE SET match_json=excluded.match_json, last_seen_at=CURRENT_TIMESTAMP""",
+            (str(match["match_id"]), json.dumps(match, ensure_ascii=False)),
+        )
+    conn.commit()
+    return len(matches)
+
+
+def list_blockfront_matches(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [json.loads(row["match_json"]) for row in conn.execute("SELECT match_json FROM blockfront_matches ORDER BY json_extract(match_json, '$.ended_at') DESC")]
+
+
+def update_blockfront_match_sync(conn: sqlite3.Connection, state: str, error: str = "", fetched_count: int = 0) -> None:
+    if state == "success":
+        conn.execute("UPDATE blockfront_match_sync SET state=?, last_attempt_at=CURRENT_TIMESTAMP, last_success_at=CURRENT_TIMESTAMP, error='', fetched_count=? WHERE id=1", (state, fetched_count))
+    else:
+        conn.execute("UPDATE blockfront_match_sync SET state=?, last_attempt_at=CURRENT_TIMESTAMP, error=?, fetched_count=? WHERE id=1", (state, error[:1000], fetched_count))
+    conn.commit()
+
+
+def get_blockfront_match_sync(conn: sqlite3.Connection) -> dict[str, Any]:
+    row = conn.execute("SELECT state, last_attempt_at, last_success_at, error, fetched_count FROM blockfront_match_sync WHERE id=1").fetchone()
+    return dict(row) if row else {"state": "never", "last_attempt_at": "", "last_success_at": "", "error": "", "fetched_count": 0}
+
+
+def set_video_match(conn: sqlite3.Connection, video_id: int, match: dict[str, Any] | None) -> None:
+    match_id = str(match["match_id"]) if match else ""
+    snapshot = json.dumps(match or {}, ensure_ascii=False)
+    if conn.execute("UPDATE videos SET blockfront_match_id=?, match_snapshot_json=? WHERE id=?", (match_id, snapshot, video_id)).rowcount != 1:
+        raise ValueError("Video not found")
+    conn.commit()
 
 
 def validate_project_settings(values: dict[str, Any]) -> dict[str, Any]:

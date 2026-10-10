@@ -38,6 +38,8 @@ public class VegasClip
     public int SourceWidth { get; set; }
     public int SourceHeight { get; set; }
     public double SourceFps { get; set; }
+    public double PlaybackRate { get; set; }
+    public bool MuteSlowMotionAudio { get; set; }
     public int AudioChannels { get; set; }
     public string Layout { get; set; }
     public List<VegasMarker> EventMarkers { get; set; }
@@ -124,8 +126,9 @@ public class EntryPoint
                 }
 
                 double duration = clip.SourceOut - clip.SourceIn;
+                double timelineDuration = clip.TimelineEnd - clip.TimelineStart;
                 Timecode timelineStart = Timecode.FromSeconds(clip.TimelineStart);
-                Timecode length = Timecode.FromSeconds(duration);
+                Timecode length = Timecode.FromSeconds(timelineDuration > 0.0 ? timelineDuration : duration);
                 Timecode sourceIn = Timecode.FromSeconds(clip.SourceIn);
                 string label = String.IsNullOrEmpty(clip.Category) ? "HIGHLIGHT" : clip.Category.ToUpperInvariant();
 
@@ -139,12 +142,14 @@ public class EntryPoint
                 int sourceHeight = clip.SourceHeight > 0 ? clip.SourceHeight : videoStream.Height;
 
                 VideoEvent foregroundEvent = CreateVideoEvent(foregroundTrack, media, videoStream, timelineStart, length, sourceIn, label, Path.GetFileName(clip.Source));
+                foregroundEvent.PlaybackRate = clip.PlaybackRate > 0.0 ? clip.PlaybackRate : 1.0;
                 foregroundEvent.MaintainAspectRatio = true;
                 foregroundEvent.ResampleMode = VideoResampleMode.Disable;
                 foregroundEvent.VideoMotion.ScaleToFill = true;
                 ApplyCenteredCrop(foregroundEvent, sourceWidth, sourceHeight, CropMode.Square);
 
                 VideoEvent backgroundEvent = CreateVideoEvent(backgroundTrack, media, videoStream, timelineStart, length, sourceIn, label + " BG", Path.GetFileName(clip.Source));
+                backgroundEvent.PlaybackRate = clip.PlaybackRate > 0.0 ? clip.PlaybackRate : 1.0;
                 backgroundEvent.MaintainAspectRatio = true;
                 backgroundEvent.ResampleMode = VideoResampleMode.Disable;
                 backgroundEvent.VideoMotion.ScaleToFill = true;
@@ -153,7 +158,7 @@ public class EntryPoint
 
                 AudioStream audioStream = media.GetAudioStreamByIndex(0);
                 AudioEvent audioEvent = null;
-                if (audioStream != null)
+                if (audioStream != null && !clip.MuteSlowMotionAudio)
                 {
                     audioEvent = new AudioEvent(vegas.Project, timelineStart, length, label);
                     audioTrack.Events.Add(audioEvent);
@@ -187,7 +192,50 @@ public class EntryPoint
             }
             double projectFps = payload.Project != null && payload.Project.Fps > 0.0 ? payload.Project.Fps : 60.0;
             VerifySavedMarkers(vegas, outputPath, payload, projectFps, log);
+            VerifySavedClipTiming(vegas, payload, projectFps, log);
             log.WriteLine("tracks={0} groups={1} regions={2}", vegas.Project.Tracks.Count, vegas.Project.TrackEventGroups.Count, vegas.Project.Regions.Count);
+        }
+    }
+
+    private static void VerifySavedClipTiming(Vegas vegas, VegasPayload payload, double projectFps, StreamWriter log)
+    {
+        VideoTrack foregroundTrack = null;
+        foreach (Track track in vegas.Project.Tracks)
+        {
+            if (track.Name == "BF Foreground Square") foregroundTrack = track as VideoTrack;
+        }
+        if (foregroundTrack == null)
+        {
+            throw new ApplicationException("Saved VEGAS project is missing the foreground video track.");
+        }
+        List<VideoEvent> actual = new List<VideoEvent>();
+        foreach (TrackEvent trackEvent in foregroundTrack.Events)
+        {
+            VideoEvent videoEvent = trackEvent as VideoEvent;
+            if (videoEvent != null) actual.Add(videoEvent);
+        }
+        if (actual.Count != payload.Clips.Count)
+        {
+            throw new ApplicationException(String.Format("Saved VEGAS project has {0} foreground clips; expected {1}.", actual.Count, payload.Clips.Count));
+        }
+        for (int i = 0; i < payload.Clips.Count; i++)
+        {
+            VegasClip expected = payload.Clips[i];
+            VideoEvent videoEvent = actual[i];
+            double expectedRate = expected.PlaybackRate > 0.0 ? expected.PlaybackRate : 1.0;
+            double actualRate = videoEvent.PlaybackRate;
+            double expectedLength = expected.TimelineEnd - expected.TimelineStart;
+            double actualLength = videoEvent.Length.Nanos / 10000000.0;
+            double tolerance = (projectFps > 0.0 ? 1.0 / projectFps : 0.02) + 0.000001;
+            if (Math.Abs(actualRate - expectedRate) > 0.0001)
+            {
+                throw new ApplicationException(String.Format("Saved VEGAS clip {0} playback rate is {1:0.000000}; expected {2:0.000000}.", i + 1, actualRate, expectedRate));
+            }
+            if (Math.Abs(actualLength - expectedLength) > tolerance)
+            {
+                throw new ApplicationException(String.Format("Saved VEGAS clip {0} length is {1:0.000000}s; expected {2:0.000000}s at {3:0.###} FPS.", i + 1, actualLength, expectedLength, projectFps));
+            }
+            log.WriteLine("verified_clip index={0} project_fps={1:0.###} source_fps={2:0.###} playback_rate={3:0.000000} timeline_length={4:0.000000}", i + 1, projectFps, expected.SourceFps, actualRate, actualLength);
         }
     }
 
@@ -383,7 +431,7 @@ public class EntryPoint
                     Layout = Decode(parts[4])
                 };
             }
-            else if (parts[0] == "CLIP" && parts.Length >= 15)
+            else if (parts[0] == "CLIP" && parts.Length >= 17)
             {
                 payload.Clips.Add(new VegasClip
                 {
@@ -401,6 +449,8 @@ public class EntryPoint
                     SourceFps = ParseDouble(parts[12], 0.0),
                     AudioChannels = ParseInt(parts[13], 0),
                     Layout = Decode(parts[14]),
+                    PlaybackRate = ParseDouble(parts[15], 1.0),
+                    MuteSlowMotionAudio = parts[16] == "1",
                     EventMarkers = new List<VegasMarker>()
                 });
             }

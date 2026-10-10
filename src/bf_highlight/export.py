@@ -85,14 +85,17 @@ def export_vegas(
         "layout": "vertical_blur_square",
     }
     for row in rows:
-        duration = float(row["end"]) - float(row["start"])
+        source_duration = float(row["end"]) - float(row["start"])
+        slow_motion = bool(project_settings.get("slow_motion_high_fps", True)) and float(row["fps"] or 0.0) > project_payload["fps"]
+        playback_rate = project_payload["fps"] / float(row["fps"]) if slow_motion else 1.0
+        duration = source_duration / playback_rate
         timeline_start = round(timeline, 3)
         markers = []
         for marker in json.loads(row["kills_json"]):
             source_time = float(marker.get("time", marker.get("timestamp", 0.0)))
             markers.append({
                 "source_time": source_time,
-                "timeline_time": round(timeline_start + source_time - float(row["start"]), 6),
+                "timeline_time": round(timeline_start + (source_time - float(row["start"])) / playback_rate, 6),
                 "type": str(marker.get("type", marker.get("event_type", "event"))),
                 "confidence": float(marker.get("confidence", 0.0)),
             })
@@ -110,6 +113,8 @@ def export_vegas(
             "source_width": int(row["width"]),
             "source_height": int(row["height"]),
             "source_fps": float(row["fps"]),
+            "playback_rate": playback_rate,
+            "mute_slow_motion_audio": slow_motion,
             "audio_channels": row["audio_channels"],
             "layout": project_payload["layout"],
             "kills": json.loads(row["kills_json"]),

@@ -2,7 +2,7 @@
 
 **PrecutTool** je lokálna desktopová aplikácia pre Windows, ktorá zrýchľuje cestu od dlhých herných záznamov cez detekciu udalostí a ručný výber highlightov až po strih v **VEGAS Pro** a kontrolu finálnych renderov.
 
-> **Stav repozitára (2026-10-10):** Repozitár je súkromný a aplikácia je určená len na osobné použitie; PrecutTool nemá otvorenú produktovú licenciu a distribúcia aplikácie nie je plánovaná. Záloha zdrojového stavu je vo vetve `chore/import-legacy-source`; lokálne projekty, databázy, nahrávky, exporty a osobná konfigurácia zostávajú mimo Git. Windows balenie ešte prechádza akceptačnými bránami.
+> **Stav repozitára (2026-10-10):** Repozitár je súkromný a aplikácia je určená len na osobné použitie; PrecutTool nemá produktovú licenciu a distribúcia aplikácie nie je plánovaná. Lokálne projekty, databázy, nahrávky a exporty zostávajú mimo Git. Redizajn Review workflowu je samostatne sledovaný v [issue #4](https://github.com/denkz0ne/PrecutTool/issues/4).
 
 ## Cieľový workflow
 
@@ -30,6 +30,10 @@ Nový projekt → názov + priečinky → ručný Scan folders
 - Nové videá sa detegujú pri ručnom skene automaticky; staršie/ručné dáta ostávajú zachované.
 
 Exportná história ukladá každý pokus o export do VEGAS spolu so snapshotom vybraných klipov, cieľom a výsledkom. Status `Used` sa zmení až po potvrdenom uložení projektu; jeho neskoršia ručná zmena nemení históriu. Export vytvára jedinečný názov projektu a existujúci `.veg` nikdy neprepíše.
+
+Pri zapnutom nastavení slow motion sa všetky snímky zdroja s vyššou snímkovou frekvenciou zachovajú v projekte VEGAS: napríklad 120 FPS zdroj hrá pri projekte 30 FPS rýchlosťou 0,25× a pri projekte 60 FPS rýchlosťou 0,5×. VEGAS projekt po exporte znovu otvorí a overí rýchlosť i dĺžku klipu.
+
+Pri nastavenom BlockFront UUID aplikácia synchronizuje zápasy z API a podľa dôveryhodného UTC času nahrávky navrhne zápas pre video. Používateľ môže priradenie zmeniť alebo vymazať. Potvrdená mapa je dostupná v šablóne názvu nových detegovaných klipov: predvolene `{map} - {event_type} - {date} {time}`. Šablóna podporuje aj `{game}`, `{event_tags}`, `{result}`, `{video}` a `{clip_number}`. Neisté alebo viaceré zhody sa vyberajú ručne.
 
 ## Dokumentácia pre agenta
 

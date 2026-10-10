@@ -39,7 +39,7 @@ class SettingsTests(unittest.TestCase):
             db = connect(path)
             try:
                 self.assertTrue(get_app_settings(db)["auto_detect_on_scan"])
-                saved = save_app_settings(db, {"auto_detect_on_scan": False, "preview_volume": 0.4})
+                saved = save_app_settings(db, {"auto_detect_on_scan": False, "preview_volume": 0.4, "clip_name_pattern": "{map} {event_tags}", "blockfront_player_uuid": "player-uuid", "slow_motion_high_fps": True})
                 self.assertFalse(saved["auto_detect_on_scan"])
                 self.assertEqual(0.4, saved["preview_volume"])
             finally:
@@ -50,6 +50,9 @@ class SettingsTests(unittest.TestCase):
                 self.assertFalse(values["auto_detect_on_scan"])
                 self.assertEqual(0.4, values["preview_volume"])
                 self.assertEqual(2.0, values["final_render_stability_seconds"])
+                self.assertEqual("{map} {event_tags}", values["clip_name_pattern"])
+                self.assertEqual("player-uuid", values["blockfront_player_uuid"])
+                self.assertTrue(values["slow_motion_high_fps"])
             finally:
                 db.close()
 
@@ -57,7 +60,7 @@ class SettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = connect(Path(tmp) / "settings.sqlite")
             try:
-                for values in ({"auto_detect_on_scan": "false"}, {"preview_volume": 3}, {"final_render_max_depth": 1.5}, {"last_active_project_id": 0}, {"last_active_project_id": 1.5}, {"arbitrary_key": 1}):
+                for values in ({"auto_detect_on_scan": "false"}, {"slow_motion_high_fps": "true"}, {"clip_name_pattern": "{not_a_field}"}, {"preview_volume": 3}, {"final_render_max_depth": 1.5}, {"last_active_project_id": 0}, {"last_active_project_id": 1.5}, {"arbitrary_key": 1}):
                     with self.subTest(values=values), self.assertRaises(ValueError):
                         save_app_settings(db, values)
             finally:
