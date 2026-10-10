@@ -294,6 +294,8 @@ let videos = [], items = [], projects = [], activityLogs = [], finalRenders = []
 const virtualListItems = new WeakMap();
 function renderVirtualRows(container, rows, rowHeight, renderRow, header = null){
   virtualListItems.set(container, rows);
+  const focused = container.contains(document.activeElement) ? document.activeElement.closest("[data-virtual-index]") : null;
+  const focusedIndex = focused ? Number(focused.dataset.virtualIndex) : null;
   const scrollTop = container.scrollTop, range = window.PreCutListVirtualizer.visibleRange({count:rows.length,scrollTop,viewportHeight:container.clientHeight,rowHeight,overscan:8});
   container.replaceChildren();
   if (header) container.appendChild(header);
@@ -301,6 +303,10 @@ function renderVirtualRows(container, rows, rowHeight, renderRow, header = null)
   for(let index=range.start; index<range.end; index++) { const row=renderRow(rows[index]); row.dataset.virtualIndex=String(index); container.appendChild(row); }
   const bottom = document.createElement("div"); bottom.className = "virtual-spacer"; bottom.style.height = `${range.bottomSpacer}px`; bottom.setAttribute("aria-hidden", "true"); container.appendChild(bottom);
   container.scrollTop = scrollTop;
+  if (focusedIndex !== null && focusedIndex >= range.start && focusedIndex < range.end) {
+    const row = container.querySelector(`[data-virtual-index="${focusedIndex}"]`);
+    (row?.matches("button") ? row : row?.querySelector("button"))?.focus();
+  }
 }
 function moveVirtualListFocus(container, rowHeight, direction, render){
   const current = Number(container.querySelector(":focus")?.closest("[data-virtual-index]")?.dataset.virtualIndex ?? -1);

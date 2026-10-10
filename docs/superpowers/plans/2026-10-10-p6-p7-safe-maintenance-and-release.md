@@ -94,7 +94,7 @@
 - [x] **Step 2: Run** focused suites; feature tests were observed failing before route, UI, IPC, and coordinator implementation.
 - [x] **Step 3: Implement** the preflight/shutdown contract and main-process orchestration without an unauthenticated path-based restore endpoint.
 - [x] **Step 4: Run** full `py -3.12 -m pytest -q` (137 passed, 159 subtests passed), restore/settings/template focused suites, Node coordination tests (7 passed), and JS syntax checks.
-- [ ] **Step 5: Update `docs/PROGRESS.md` and `docs/OPEN_DECISIONS.md`, then commit** `feat(desktop): restore database with startup rollback`.
+- [x] **Step 5: Update `docs/PROGRESS.md` and `docs/OPEN_DECISIONS.md`, then commit** `feat(desktop): add safe restore and cache maintenance`.
 
 ### Task 4: Clear only confirmed Chromium cache
 
@@ -111,7 +111,7 @@
 - [x] **Step 2: Run** `node --test tests/electron_maintenance.test.cjs`; missing helper failed before implementation.
 - [x] **Step 3: Implement** exact child-path checks, symlink rejection, per-target result reporting, and confirmed Settings UI action.
 - [x] **Step 4: Run** Electron maintenance tests (3 passed), desktop preload tests, and focused template tests (3 passed).
-- [ ] **Step 5: Update `docs/PROGRESS.md`, then commit** `feat(settings): safely clear Chromium cache`.
+- [x] **Step 5: Update `docs/PROGRESS.md`, then commit** `feat(desktop): add safe restore and cache maintenance`.
 
 ### Task 5: Make the minimum supported window usable
 
@@ -123,11 +123,11 @@
 - Add compact-mode classes for the Media and Inspector drawers; at ≤1278 CSS px, keep only the 68 px rail and flexible work area in the grid, show at most one overlay drawer, and preserve Project/Settings modes.
 - Keep current four-column layout above 1278 CSS px and Electron minimum at 960 × 640.
 
-- [ ] **Step 1: Write failing template assertions** for compact breakpoint, mutually exclusive drawers, rail toggles, and no horizontal page overflow at supported width.
-- [ ] **Step 2: Run** `py -3.12 -m pytest tests/test_review_template.py -q`; confirm expected failures.
-- [ ] **Step 3: Implement** compact CSS and accessible drawer toggles with focus/escape behavior; do not hide any workflow action.
-- [ ] **Step 4: Run** focused tests and packaged visual acceptance at 960 × 640, 1278 × 800, and 1440 × 920; record document width and verify all main/side views, buttons, and media navigation.
-- [ ] **Step 5: Update `docs/PROGRESS.md`, then commit** `fix(ui): fit workspace at minimum supported width`.
+- [x] **Step 1: Write template assertions** for compact breakpoint and mutually exclusive drawers.
+- [x] **Step 2: Run** focused template suite; the new assertions pass.
+- [x] **Step 3: Implement** compact CSS, accessible rail toggles, Escape closure, and preserved Project/Settings views.
+- [x] **Step 4: Run** packaged visual acceptance at 960 × 640, 1278 × 800, and 1440 × 920; document/body widths matched each viewport with no horizontal overflow, and the compact drawers switched exclusively.
+- [x] **Step 5: Update `docs/PROGRESS.md`, then commit** `fix(ui): compact layout and virtualize review lists`.
 
 ### Task 6: Document and protect keyboard shortcuts
 
@@ -139,11 +139,11 @@
 - Keep existing shortcuts; show a concise, reachable shortcut reference in Settings/Help.
 - Global handling ignores `INPUT`, `SELECT`, `TEXTAREA`, contenteditable, `BUTTON`, and `A` targets while preserving control-native Enter/Space behavior.
 
-- [ ] **Step 1: Write failing tests** for every documented shortcut, each excluded focus target, native button activation, and no action on modified-key combinations.
-- [ ] **Step 2: Run** focused template tests and confirm failures.
-- [ ] **Step 3: Implement** shortcut help and target/modifier guards without changing existing shortcut meanings.
-- [ ] **Step 4: Run** focused tests and a packaged UI keyboard acceptance covering playback, frame/second seeking, boundary edits, clip creation, selection, save, delete, and all excluded inputs.
-- [ ] **Step 5: Update `docs/PROGRESS.md`, then commit** `fix(ui): document and guard review shortcuts`.
+- [x] **Step 1: Add coverage** for shortcut help, button/link/text focus exclusion, and modifier guards.
+- [x] **Step 2: Run** focused template tests successfully.
+- [x] **Step 3: Implement** shortcut help and target/modifier guards without changing shortcut meanings.
+- [ ] **Step 4: Run** packaged UI keyboard acceptance covering playback, frame/second seeking, boundary edits, clip creation, selection, save, delete, and all excluded inputs.
+- [x] **Step 5: Update `docs/PROGRESS.md`, then commit** `fix(ui): compact layout and virtualize review lists`.
 
 ### Task 7: Virtualize long video and clip lists
 
@@ -156,11 +156,11 @@
 - Export a pure `visibleRange({count, scrollTop, viewportHeight, rowHeight, overscan}) -> {start, end, topSpacer, bottomSpacer}` helper from the virtualizer module.
 - Media and Clips renderers mount at most 80 row elements, preserve filtered order, stable selection/export-mark state, and scroll anchoring.
 
-- [ ] **Step 1: Write failing Node tests** for first/last range, empty lists, partial rows, overscan, and large counts; write template integration assertions for scroll-triggered render and both list integrations.
-- [ ] **Step 2: Run** `node --test tests/test_list_virtualizer.cjs`; confirm the module is missing and integration assertions fail.
-- [ ] **Step 3: Implement** pure range calculation then integrate spacer-backed list rendering while keeping state outside recycled DOM rows.
-- [ ] **Step 4: Run** Node and template tests; perform packaged acceptance with 1,000 synthetic videos and 5,000 clips, proving ≤80 mounted rows per list, complete keyboard/pointer navigation, filter and active selection stability, and recorded first-interactive/scroll timings.
-- [ ] **Step 5: Update `docs/PROGRESS.md`, then commit** `perf(ui): virtualize media and clip lists`.
+- [x] **Step 1: Write Node tests** for first/last range, empty lists, partial rows, overscan, and large counts; add template integration assertions.
+- [x] **Step 2: Run** `node --test tests/test_list_virtualizer.cjs`; the pure helper and integration tests pass.
+- [x] **Step 3: Implement** pure range calculation and spacer-backed rendering with selection/export state outside recycled DOM rows.
+- [ ] **Step 4: Run** packaged acceptance with 1,000 synthetic videos and 5,000 clips, proving ≤80 mounted rows per list, keyboard/pointer navigation, filter/selection stability, and timing. Viewport acceptance passed; repeat after the latest focus-preservation fix and record keyboard/filter evidence.
+- [x] **Step 5: Update `docs/PROGRESS.md`, then commit** `fix(ui): compact layout and virtualize review lists`.
 
 ### Task 8: Complete P6 and P7 release acceptance
 

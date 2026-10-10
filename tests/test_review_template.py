@@ -30,6 +30,8 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertIn("renderVirtualRows(videoList, filtered, 82", html)
         self.assertIn("renderVirtualRows(videoList, clips, 74", html)
         self.assertIn("renderVirtualRows(clipList, clips, 76", html)
+        self.assertIn('const focused = container.contains(document.activeElement)', html)
+        self.assertIn('row.dataset.virtualIndex=String(index)', html)
         self.assertIn('target.tagName === "BUTTON" || target.tagName === "A"', html)
         self.assertIn("Shortcuts pause while a button, link, or text field has focus", html)
 
