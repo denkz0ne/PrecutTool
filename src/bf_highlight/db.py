@@ -392,6 +392,7 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
     "final_render_max_depth": 2,
     "preview_volume": 1.0,
     "ui_scale": 1.0,
+    "keyboard_shortcuts": {},
     "last_active_project_id": 1,
     "vegas_width": 1080,
     "vegas_height": 1920,
@@ -424,7 +425,12 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
             if not isinstance(value, str) or len(value) > 100:
                 raise ValueError("blockfront_player_uuid must be text up to 100 characters")
             value = value.strip()
-        if key in {"clip_name_pattern", "blockfront_player_uuid"}:
+        if key == "keyboard_shortcuts":
+            from .keyboard_shortcuts import validate_shortcuts
+            if not isinstance(value, dict):
+                raise ValueError("keyboard_shortcuts must be a command mapping")
+            value = validate_shortcuts({**settings[key], **value})
+        if key in {"clip_name_pattern", "blockfront_player_uuid", "keyboard_shortcuts"}:
             pass
         elif key in {"auto_detect_on_scan", "slow_motion_high_fps"}:
             if not isinstance(value, bool):

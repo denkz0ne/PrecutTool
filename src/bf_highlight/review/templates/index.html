@@ -304,7 +304,7 @@ function renderVirtualRows(container, rows, rowHeight, renderRow, header = null)
   container.scrollTop = scrollTop;
   if (focusedIndex !== null && focusedIndex >= range.start && focusedIndex < range.end) {
     const row = container.querySelector(`[data-virtual-index="${focusedIndex}"]`);
-    (row?.matches("button") ? row : row?.querySelector("button"))?.focus();
+    (row?.matches("button") ? row : row?.querySelector("button"))?.focus({preventScroll:true});
   }
 }
 function moveVirtualListFocus(container, rowHeight, direction, render){
@@ -1243,6 +1243,7 @@ function showEditor(){ app.classList.remove("project-mode", "settings-mode"); sy
 document.getElementById("showLeft").onclick = () => toggleCompactDrawer("media"); document.getElementById("showRight").onclick = () => toggleCompactDrawer("inspector"); showProject.onclick = () => { app.classList.remove("settings-mode", "compact-media-open", "compact-inspector-open"); app.classList.add("project-mode"); syncRailButtons(); renderProjectView(); renderProjectInspector(); autoRefreshProjectRenders(); };
 showSettings.onclick = () => { app.classList.remove("project-mode"); app.classList.add("settings-mode"); syncRailButtons(); renderSettingsView(); };
 document.addEventListener("keydown", async event => {
+  if (window.precutShortcutsReady) return;
   if (app.classList.contains("project-mode") || app.classList.contains("settings-mode") || app.classList.contains("export-mode")) return;
   const target = event.target, isTyping = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable || target.getAttribute("role") === "separator" || target.tagName === "BUTTON" || target.tagName === "A" || target.tagName === "SUMMARY" || target.getAttribute("role") === "button";
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
@@ -1276,5 +1277,6 @@ syncRailButtons();
 setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 </script>
 <script src="/static/workspaces.js"></script>
+<script src="/static/review-tools.js"></script>
 </body>
 </html>

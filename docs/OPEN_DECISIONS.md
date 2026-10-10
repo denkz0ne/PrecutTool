@@ -34,3 +34,5 @@ No change to legacy data and no destructive choice should be made from these ope
 - **2026-10-10 — Local restore preference behavior:** database restore imports project records and project-level settings from the selected backup while preserving current global app_settings (including last active project selection) from a verified current snapshot. This implements the previously authorized preservation scope. No open decision remains.
 
 - **2026-10-10 — Interface scale:** owner explicitly requires responsive width/height/aspect-ratio layouts and element/text scaling rather than zooming the whole page. Implement relative CSS units, fixed viewport dimensions and the same saved scale preference for native menu/keyboard actions. No open decision remains.
+
+Owner follow-up (issue #16): clip thumbnails are requested in the library Clips view; the source-timeline table remains thumbnail-free. Detection selection is independent of playback/export selection; default core keyboard mappings are retained and secondary commands start unassigned.

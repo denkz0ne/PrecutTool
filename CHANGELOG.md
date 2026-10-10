@@ -45,3 +45,10 @@
 - Documented shortcuts and paused global shortcuts when interactive controls have focus.
 - Virtualized video and clip lists while preserving filters, selected state, and export marks.
 - Kept Windows EXE packaging local; no GitHub release artifacts are produced.
+
+## 0.6.1 — Review library follow-up
+
+- Prevent focus restoration from pulling the virtual library back while scrolling.
+- Add event-frame thumbnails and clip-centric event/tag/state/time properties in the library Clips view; keep the timeline clip table compact and thumbnail-free.
+- Add independent detection checkboxes and Detect all / Detect selected; clips from the same source deduplicate to one queued video. Existing detector/proposal preservation remains unchanged.
+- Add persisted editable bindings for core and secondary playback/editing/navigation/detection/project/export/maintenance actions, disabled defaults for newly introduced commands, conflict validation and reset. Windows editing/window shortcuts stay reserved.
