@@ -90,10 +90,10 @@
 - Preload exposes only `restoreDatabase(): Promise<RestoreUiResult>`; Electron main owns the file picker/confirmation, calls preflight, shuts down and waits for the sidecar, runs the offline CLI, restarts/checks the sidecar, and invokes rollback/restart on failure.
 - Restore remains disabled/rejected while jobs are active; cancelled dialogs do nothing.
 
-- [ ] **Step 1: Write failing tests** for authenticated preflight, active-job blocking, graceful shutdown signaling, narrow preload API surface, restore cancellation, and restart-failure rollback orchestration.
-- [ ] **Step 2: Run** `py -3.12 -m pytest tests/test_settings.py -q` and `npm run test:desktop`; confirm the new assertions fail for missing behavior.
-- [ ] **Step 3: Implement** the preflight/shutdown contract and main-process orchestration without adding an unauthenticated path-based restore endpoint.
-- [ ] **Step 4: Run** focused Python and Node suites, then full `py -3.12 -m pytest` and `npm run test:desktop`; all pass.
+- [x] **Step 1: Write failing tests** for authenticated preflight, active-job blocking, graceful shutdown signaling, narrow preload API surface, restore cancellation, and restart-failure rollback orchestration.
+- [x] **Step 2: Run** focused suites; feature tests were observed failing before route, UI, IPC, and coordinator implementation.
+- [x] **Step 3: Implement** the preflight/shutdown contract and main-process orchestration without an unauthenticated path-based restore endpoint.
+- [x] **Step 4: Run** full `py -3.12 -m pytest -q` (137 passed, 159 subtests passed), restore/settings/template focused suites, Node coordination tests (7 passed), and JS syntax checks.
 - [ ] **Step 5: Update `docs/PROGRESS.md` and `docs/OPEN_DECISIONS.md`, then commit** `feat(desktop): restore database with startup rollback`.
 
 ### Task 4: Clear only confirmed Chromium cache
@@ -107,10 +107,10 @@
 - `clearChromiumCache(profilePath: string, clearSessionCache: () => Promise<void>): Promise<{cleared: string[], failed: string[]}>` targets only the six exact direct-child names in the spec.
 - Preload exposes `clearTemporaryCache(): Promise<CacheClearResult>`; main displays a confirmation and calls Electron's session cache clear plus the allowlisted filesystem helper.
 
-- [ ] **Step 1: Write failing tests** for each allowlisted directory, absent directories, blocked deletion, symlink escape, and sentinel preservation in database/config/Local Storage/backups/media/`.veg` siblings.
-- [ ] **Step 2: Run** `node --test tests/electron_maintenance.test.cjs`; confirm tests fail because helper/UI are absent.
-- [ ] **Step 3: Implement** exact child-path checks, reparse/symlink rejection, per-target result reporting, and confirmed Settings UI action.
-- [ ] **Step 4: Run** Electron maintenance tests, `npm run test:desktop`, and focused template tests; all pass.
+- [x] **Step 1: Write failing tests** for each allowlisted directory, absent directories, blocked deletion, symlink escape, and sentinel preservation in database/config/Local Storage/backups/media/`.veg` siblings.
+- [x] **Step 2: Run** `node --test tests/electron_maintenance.test.cjs`; missing helper failed before implementation.
+- [x] **Step 3: Implement** exact child-path checks, symlink rejection, per-target result reporting, and confirmed Settings UI action.
+- [x] **Step 4: Run** Electron maintenance tests (3 passed), desktop preload tests, and focused template tests (3 passed).
 - [ ] **Step 5: Update `docs/PROGRESS.md`, then commit** `feat(settings): safely clear Chromium cache`.
 
 ### Task 5: Make the minimum supported window usable

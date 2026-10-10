@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const { loadLegacySource } = require('../electron/migration.cjs');
 const { configureMediaTools } = require('../electron/media-tools.cjs');
 
@@ -30,6 +31,27 @@ test('accepts a selected SQLite database without assuming a legacy config path',
 
 test('rejects unrelated file types before migration begins', () => {
   assert.throws(() => loadLegacySource('recording.mp4'), /pipeline\.yaml file or SQLite database/);
+});
+
+test('preload exposes only the narrow database restore IPC operation', async () => {
+  const preload = fs.readFileSync(path.join(__dirname, '../electron/preload.cjs'), 'utf8');
+  const calls = [];
+  let exposed;
+  const electron = {
+    contextBridge: { exposeInMainWorld: (_name, value) => { exposed = value; } },
+    ipcRenderer: { invoke: async (...args) => { calls.push(args); return { ok: true }; } },
+  };
+  vm.runInNewContext(preload, {
+    require: id => { assert.equal(id, 'electron'); return electron; },
+    process: { platform: 'win32', argv: ['app', '--precuttool-version=0.4.0'] },
+  });
+
+  assert.equal(typeof exposed.restoreDatabase, 'function');
+  assert.equal(typeof exposed.clearTemporaryCache, 'function');
+  assert.deepEqual(await exposed.restoreDatabase(), { ok: true });
+  assert.deepEqual(await exposed.clearTemporaryCache(), { ok: true });
+  assert.deepEqual(calls, [['precuttool:restore-database'], ['precuttool:clear-temporary-cache']]);
+  assert.equal(exposed.deletePath, undefined);
 });
 
 test('packaged runtime uses bundled FFmpeg tools while development keeps configured paths', () => {

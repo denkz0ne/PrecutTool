@@ -2,6 +2,7 @@ import tempfile
 import unittest
 import logging
 import os
+import threading
 import json
 import zipfile
 from io import BytesIO
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from bf_highlight.db import connect, get_app_settings, save_app_settings
 from bf_highlight.review.app import create_app
+import bf_highlight.review.app as review_app
 
 
 class SettingsTests(unittest.TestCase):
@@ -185,6 +187,64 @@ class SettingsTests(unittest.TestCase):
                         response = client.get("/api/diagnostics", headers={"Authorization": "Bearer test-only-token"})
                         self.assertEqual(200, response.status_code)
                         self.assertEqual("0.2.0", response.json()["version"])
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
+    def test_restore_preflight_requires_desktop_auth_and_reports_ready(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
+                    with TestClient(create_app(config)) as client:
+                        self.assertEqual(401, client.get("/api/system/restore-preflight").status_code)
+                        response = client.get(
+                            "/api/system/restore-preflight",
+                            headers={"Authorization": "Bearer test-only-token"},
+                        )
+                        self.assertEqual(200, response.status_code)
+                        self.assertEqual({"ready": True, "reasons": []}, response.json())
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
+    def test_restore_preflight_blocks_detection_and_export_work(self):
+        check_busy = getattr(review_app, "_restore_busy_reasons", None)
+        self.assertTrue(callable(check_busy), "restore busy-state checker is not implemented")
+
+        reasons = check_busy(
+            {"12": {"state": "queued"}, "13": {"state": "failed"}, "14": {"state": "detecting"}},
+            active_exports=1,
+        )
+
+        self.assertEqual(2, len(reasons))
+        self.assertTrue(any("detection" in reason.lower() for reason in reasons))
+        self.assertTrue(any("export" in reason.lower() for reason in reasons))
+
+    def test_shutdown_for_restore_signals_only_after_ready_preflight(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            shutdown_requested = threading.Event()
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
+                    app = create_app(config)
+                    app.state.shutdown_callback = shutdown_requested.set
+                    with TestClient(app) as client:
+                        response = client.post(
+                            "/api/system/shutdown-for-restore",
+                            headers={"Authorization": "Bearer test-only-token"},
+                        )
+                        self.assertEqual(200, response.status_code)
+                        self.assertEqual({"shutting_down": True}, response.json())
+                        self.assertTrue(shutdown_requested.is_set())
             finally:
                 for handler in list(logger.handlers):
                     if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):

@@ -3,6 +3,19 @@ from pathlib import Path
 
 
 class ReviewTemplateTests(unittest.TestCase):
+    def test_settings_exposes_confirmed_desktop_database_restore_action(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+
+        self.assertIn('id="restoreDatabaseBackup"', html)
+        self.assertIn('restoreDatabaseFromSettings()', html)
+        self.assertIn('precutToolDesktop.restoreDatabase()', html)
+
+    def test_settings_exposes_confirmed_cache_clearing_action(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+        self.assertIn('id="clearTemporaryCache"', html)
+        self.assertIn('clearTemporaryCacheFromSettings()', html)
+        self.assertIn('precutToolDesktop.clearTemporaryCache()', html)
+
     def test_keyboard_shortcuts_are_present(self):
         html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
 

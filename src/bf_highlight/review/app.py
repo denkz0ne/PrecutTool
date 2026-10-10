@@ -17,7 +17,7 @@ import zipfile
 from typing import Any, Callable
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -46,6 +46,16 @@ class ReviewUpdate(BaseModel):
     status: str | None = None
     tags: str | None = None
     notes: str | None = None
+
+
+def _restore_busy_reasons(detections: dict[str, dict[str, Any]], active_exports: int) -> list[str]:
+    active_detection_states = {"queued", "detecting", "cancelling"}
+    reasons = []
+    if any(job.get("state") in active_detection_states for job in detections.values()):
+        reasons.append("Wait for detection work to finish before restoring the database.")
+    if active_exports:
+        reasons.append("Wait for VEGAS export work to finish before restoring the database.")
+    return reasons
 
 
 class HighlightCreate(BaseModel):
@@ -539,6 +549,32 @@ def create_app(config: dict) -> FastAPI:
             "queued": sum(1 for row in snapshot.values() if row["state"] == "queued"),
             "active": sum(1 for row in snapshot.values() if row["state"] in {"detecting", "cancelling"}),
         }
+
+    def restore_preflight_result() -> dict[str, Any]:
+        db = conn()
+        try:
+            active_exports = int(
+                db.execute("SELECT COUNT(*) FROM vegas_export_jobs WHERE state = 'started'").fetchone()[0]
+            )
+        finally:
+            db.close()
+        reasons = _restore_busy_reasons(detection_snapshot(), active_exports)
+        return {"ready": not reasons, "reasons": reasons}
+
+    @app.get("/api/system/restore-preflight")
+    def database_restore_preflight():
+        return restore_preflight_result()
+
+    @app.post("/api/system/shutdown-for-restore")
+    def shutdown_for_database_restore(background_tasks: BackgroundTasks):
+        shutdown_callback = getattr(app.state, "shutdown_callback", None)
+        if shutdown_callback is None:
+            raise HTTPException(status_code=503, detail="The desktop shell cannot safely restart the database service.")
+        preflight = restore_preflight_result()
+        if not preflight["ready"]:
+            return JSONResponse(preflight, status_code=409)
+        background_tasks.add_task(shutdown_callback)
+        return {"shutting_down": True}
 
     @app.post("/api/detections/pause")
     def pause_detection_queue():

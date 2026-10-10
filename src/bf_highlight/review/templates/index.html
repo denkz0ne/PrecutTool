@@ -585,12 +585,14 @@ function renderSettingsView(){
     <section class="settings-section"><h3>VEGAS project defaults</h3><label class="field"><span>Canvas width</span><input id="settingVegasWidth" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_width ?? 1080)}"></label><label class="field"><span>Canvas height</span><input id="settingVegasHeight" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_height ?? 1920)}"></label><label class="field"><span>Frame rate</span><input id="settingVegasFps" type="number" min="1" max="240" step="0.001" value="${Number(s.vegas_fps ?? 60)}"></label></section>
     <section class="settings-section"><h3>Playback & display</h3><label class="field"><span>Preview volume</span><input id="settingPreviewVolume" type="range" min="0" max="1" step="0.05" value="${Number(s.preview_volume ?? 1)}"></label><label class="field"><span>Interface scale</span><input id="settingUiScale" type="number" min="0.8" max="1.5" step="0.05" value="${Number(s.ui_scale ?? 1)}"></label></section>
     <div class="actions"><button id="saveGlobalSettings" class="primary">Save settings</button><span id="settingsStatus" class="statusline"></span></div>
-    <section class="settings-section"><h3>Diagnostics & data safety</h3><div class="settings-row"><button id="refreshDiagnostics">Refresh diagnostics</button><button id="downloadDatabaseBackup">Download database backup</button><button id="downloadDiagnosticsBundle">Download redacted diagnostics</button><span id="backupStatus" class="statusline"></span></div><div class="settings-diagnostics" id="diagnosticsText"></div><p class="panel-subtitle">The database backup is a separate SQLite snapshot. The diagnostics bundle contains app/runtime health and queue counts; it excludes project names, media paths, video IDs, raw logs and detection error text.</p></section>
+    <section class="settings-section"><h3>Diagnostics & data safety</h3><div class="settings-row"><button id="refreshDiagnostics">Refresh diagnostics</button><button id="clearTemporaryCache">Clear temporary cache</button><button id="downloadDatabaseBackup">Download database backup</button><button id="restoreDatabaseBackup">Restore database backup</button><button id="downloadDiagnosticsBundle">Download redacted diagnostics</button><span id="backupStatus" class="statusline" role="status" aria-live="polite"></span></div><div class="settings-diagnostics" id="diagnosticsText"></div><p class="panel-subtitle">Cache clearing removes only Chromium caches. Restore replaces project data from a selected SQLite backup. Current global settings and local app profile are preserved; a verified snapshot of the current database is kept for rollback. Media and VEGAS projects are not changed.</p></section>
     <section class="settings-section"><h3>Third-party licenses</h3><div class="settings-row"><button id="downloadThirdPartyNotices">Download third-party notices</button></div><p class="panel-subtitle">PrecutTool uses FFmpeg under LGPL v3. This bundle includes the shipped FFmpeg, Python, Electron/Chromium and YAML license notices. The matching FFmpeg source offer is published beside the Windows release assets.</p></section>`;
   document.documentElement.style.zoom = String(Number(s.ui_scale ?? 1));
   settingsView.querySelector("#saveGlobalSettings").onclick = saveGlobalSettings;
   settingsView.querySelector("#refreshDiagnostics").onclick = refreshDiagnostics;
+  settingsView.querySelector("#clearTemporaryCache").onclick = clearTemporaryCacheFromSettings;
   settingsView.querySelector("#downloadDatabaseBackup").onclick = downloadDatabaseBackup;
+  settingsView.querySelector("#restoreDatabaseBackup").onclick = restoreDatabaseFromSettings;
   settingsView.querySelector("#downloadDiagnosticsBundle").onclick = downloadDiagnosticsBundle;
   settingsView.querySelector("#downloadThirdPartyNotices").onclick = downloadThirdPartyNotices;
   settingsView.querySelector("#diagnosticsText").textContent = JSON.stringify(diagnostics, null, 2);
@@ -629,6 +631,51 @@ async function downloadDiagnosticsBundle(){
   link.href = url; link.download = "PrecutTool-diagnostics.zip"; document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   status.textContent = "Redacted diagnostics downloaded";
+}
+async function restoreDatabaseFromSettings(){
+  const button = settingsView.querySelector("#restoreDatabaseBackup");
+  const status = settingsView.querySelector("#backupStatus");
+  button.disabled = true;
+  status.textContent = "Preparing safe database restore...";
+  try {
+    const result = await window.precutToolDesktop.restoreDatabase();
+    if (result.cancelled) { status.textContent = "Database restore cancelled"; return; }
+    if (result.ok) {
+      status.textContent = result.cleanupError
+        ? `Database restored. Quarantined sidecars were kept for recovery: ${(result.recoveryFiles || []).join(", ")}`
+        : "Database restored and verified. Reopening the project...";
+      setTimeout(() => location.reload(), 900);
+      return;
+    }
+    if (result.rolledBack) {
+      status.textContent = `Restore did not start; the previous database was restored and verified. Reopening... ${result.error || ""}`;
+      setTimeout(() => location.reload(), 1200);
+      return;
+    }
+    if (result.manualRecoveryRequired) {
+      status.textContent = `Manual recovery needed. Snapshot: ${result.snapshotPath || "unavailable"}. Recovery files: ${(result.recoveryFiles || []).join(", ")}. ${result.recoveryError || result.error || ""}`;
+      return;
+    }
+    const reasons = Array.isArray(result.reasons) ? result.reasons.join(" ") : "";
+    status.textContent = result.error || reasons || "Database restore could not be completed.";
+  } catch (error) {
+    status.textContent = error?.message || "Database restore could not be completed.";
+  } finally {
+    const currentButton = settingsView.querySelector("#restoreDatabaseBackup");
+    if (currentButton) currentButton.disabled = false;
+  }
+}
+async function clearTemporaryCacheFromSettings(){
+  const button = settingsView.querySelector("#clearTemporaryCache"), status = settingsView.querySelector("#backupStatus");
+  button.disabled = true; status.textContent = "Clearing temporary cache...";
+  try {
+    const result = await window.precutToolDesktop.clearTemporaryCache();
+    if (result.cancelled) { status.textContent = "Cache clearing cancelled"; return; }
+    status.textContent = result.failed?.length
+      ? `Some cache folders could not be cleared: ${result.failed.join(", ")}. You can retry.`
+      : "Temporary cache cleared. Some previews may rebuild when reopened.";
+  } catch (error) { status.textContent = error?.message || "Could not clear temporary cache"; }
+  finally { const currentButton = settingsView.querySelector("#clearTemporaryCache"); if (currentButton) currentButton.disabled = false; }
 }
 async function downloadThirdPartyNotices(){
   const status = document.getElementById("backupStatus"); status.textContent = "Preparing third-party license notices...";

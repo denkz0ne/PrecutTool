@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sqlite3
 import sys
@@ -124,8 +125,27 @@ def command_review(args: argparse.Namespace) -> int:
         from .review.app import create_app
     except Exception as exc:
         raise SystemExit(f"Review UI needs FastAPI/Uvicorn installed. Run: py -3.12 -m pip install fastapi uvicorn. Detail: {exc}")
-    app = create_app(config)
-    uvicorn.run(app, host=config["review"]["host"], port=int(config["review"]["port"]))
+
+    async def serve_review() -> None:
+        shutdown_requested = asyncio.Event()
+        app = create_app(config)
+        app.state.shutdown_callback = shutdown_requested.set
+        server = uvicorn.Server(
+            uvicorn.Config(app, host=config["review"]["host"], port=int(config["review"]["port"]))
+        )
+        server_task = asyncio.create_task(server.serve())
+        shutdown_task = asyncio.create_task(shutdown_requested.wait())
+        done, _ = await asyncio.wait(
+            {server_task, shutdown_task}, return_when=asyncio.FIRST_COMPLETED
+        )
+        if server_task in done:
+            shutdown_task.cancel()
+            await server_task
+            return
+        server.should_exit = True
+        await server_task
+
+    asyncio.run(serve_review())
     return 0
 
 

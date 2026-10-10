@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -7,12 +7,16 @@ const path = require('node:path');
 const yaml = require('yaml');
 const { loadLegacySource } = require('./migration.cjs');
 const { configureMediaTools } = require('./media-tools.cjs');
+const { chooseDatabaseBackup, coordinateDatabaseRestore } = require('./database-restore.cjs');
+const { clearChromiumCache } = require('./maintenance.cjs');
 const APP_VERSION = require('../package.json').version;
 
 let backend = null;
 let authToken = null;
 let appWindow = null;
 let baseUrl = null;
+let runtimeConfigPath = null;
+let activePort = null;
 
 function listenPort() {
   return new Promise((resolve, reject) => {
@@ -136,6 +140,7 @@ function startBackend(runtimeConfig, port) {
     backend = spawn('py', ['-3.12', '-m', 'bf_highlight.cli', '--config', runtimeConfig, 'review'], { cwd, env, windowsHide: true, stdio: 'ignore' });
   }
   backend.on('error', error => console.error('PrecutTool backend failed to start:', error.message));
+  return backend;
 }
 
 async function waitForBackend(url) {
@@ -188,13 +193,158 @@ function createWindow() {
 }
 
 async function start() {
-  const port = await listenPort();
-  baseUrl = `http://127.0.0.1:${port}`;
-  const { runtimeConfig } = await prepareConfig(port);
-  startBackend(runtimeConfig, port);
+  activePort = await listenPort();
+  baseUrl = `http://127.0.0.1:${activePort}`;
+  const { runtimeConfig } = await prepareConfig(activePort);
+  runtimeConfigPath = runtimeConfig;
+  startBackend(runtimeConfigPath, activePort);
   await waitForBackend(`${baseUrl}/`);
   createWindow();
 }
+
+function waitForBackendExit(child, timeoutMs = 30000) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish(new Error('The local service did not stop cleanly. No database files were replaced.')), timeoutMs);
+    const onExit = () => finish();
+    const onError = error => finish(error);
+    function finish(error) {
+      clearTimeout(timer);
+      child.removeListener('exit', onExit);
+      child.removeListener('error', onError);
+      if (error) reject(error);
+      else resolve();
+    }
+    child.once('exit', onExit);
+    child.once('error', onError);
+  });
+}
+
+async function requestBackendShutdown() {
+  const child = backend;
+  if (!child || child.exitCode !== null) throw new Error('The local service is not running.');
+  const response = await fetch(`${baseUrl}/api/system/shutdown-for-restore`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${authToken}` },
+    signal: AbortSignal.timeout(10000),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(Array.isArray(result.reasons) ? result.reasons.join(' ') : result.detail || 'The local service refused a safe shutdown.');
+  }
+  await waitForBackendExit(child);
+  if (backend === child) backend = null;
+}
+
+async function stopBackendAfterRestoreFailure() {
+  try {
+    await requestBackendShutdown();
+  } catch (shutdownError) {
+    const child = backend;
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      if (backend === child) backend = null;
+      return;
+    }
+    child.kill();
+    await waitForBackendExit(child, 10000);
+    if (backend === child) backend = null;
+  }
+}
+
+function runMaintenanceCommand(command, options = {}) {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env };
+    let executable;
+    let args;
+    let cwd = app.getAppPath();
+    if (app.isPackaged) {
+      executable = path.join(process.resourcesPath, 'server', 'PrecutToolServer.exe');
+      args = ['--config', runtimeConfigPath, command, ...options.args];
+    } else {
+      executable = 'py';
+      args = ['-3.12', '-m', 'bf_highlight.cli', '--config', runtimeConfigPath, command, ...options.args];
+      env.PYTHONPATH = path.join(cwd, 'src');
+    }
+    const processHandle = spawn(executable, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    processHandle.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+    processHandle.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+    processHandle.once('error', reject);
+    processHandle.once('exit', (code, signal) => {
+      if (code !== 0) {
+        reject(new Error((stderr || stdout || `Maintenance process ended with ${signal || code}.`).trim()));
+        return;
+      }
+      if (options.json) {
+        try { resolve(JSON.parse(stdout.trim())); }
+        catch { reject(new Error('The maintenance operation returned an invalid result.')); }
+      } else resolve(stdout.trim());
+    });
+  });
+}
+
+async function checkBackendDatabaseHealth() {
+  const response = await fetch(`${baseUrl}/api/diagnostics`, {
+    headers: { Authorization: `Bearer ${authToken}` },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('The local service health check failed after database restore.');
+  const health = await response.json();
+  if (health.database_integrity !== 'ok') throw new Error('The restored database failed its integrity check.');
+}
+
+async function restoreDatabaseFromDialog() {
+  const sourcePath = await chooseDatabaseBackup(dialog, appWindow);
+  if (!sourcePath) return { ok: false, cancelled: true };
+
+  return coordinateDatabaseRestore(sourcePath, {
+    preflight: async () => {
+      const response = await fetch(`${baseUrl}/api/system/restore-preflight`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+        signal: AbortSignal.timeout(5000),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail || 'Could not check whether database restore is safe.');
+      return result;
+    },
+    stopBackend: requestBackendShutdown,
+    stopBackendAfterFailure: stopBackendAfterRestoreFailure,
+    restore: async filePath => runMaintenanceCommand('restore-db', { args: ['--source', filePath], json: true }),
+    startBackend: async () => {
+      startBackend(runtimeConfigPath, activePort);
+      await waitForBackend(`${baseUrl}/`);
+    },
+    checkBackendHealth: checkBackendDatabaseHealth,
+    rollback: async result => {
+      const args = ['--snapshot', result.snapshot_path];
+      for (const sidecar of result.quarantined_sidecars || []) args.push('--sidecar', sidecar);
+      const rollback = await runMaintenanceCommand('rollback-db', { args, json: true });
+      return rollback.quarantined_sidecars || [];
+    },
+    finalize: async sidecars => {
+      const args = sidecars.flatMap(sidecar => ['--sidecar', sidecar]);
+      await runMaintenanceCommand('finalize-db-restore', { args, json: true });
+    },
+  });
+}
+
+  ipcMain.handle('precuttool:restore-database', async event => {
+  if (!appWindow || event.sender !== appWindow.webContents) throw new Error('Restore is available only from the PrecutTool window.');
+  return restoreDatabaseFromDialog();
+  });
+
+ipcMain.handle('precuttool:clear-temporary-cache', async event => {
+  if (!appWindow || event.sender !== appWindow.webContents) throw new Error('Cache clearing is available only from the PrecutTool window.');
+  const approval = await dialog.showMessageBox(appWindow, {
+    type: 'warning', title: 'Clear temporary cache?',
+    message: 'Previews and other cached data may need to be rebuilt.',
+    detail: 'Only Chromium cache folders and the session cache will be cleared. Project data, backups, media, VEGAS files and settings will remain in place.',
+    buttons: ['Clear cache', 'Cancel'], defaultId: 1, cancelId: 1,
+  });
+  if (approval.response !== 0) return { cancelled: true, cleared: [], failed: [] };
+  return clearChromiumCache(app.getPath('userData'), () => appWindow.webContents.session.clearCache());
+});
 
 function stopBackend() {
   if (backend && backend.exitCode === null) backend.kill();
