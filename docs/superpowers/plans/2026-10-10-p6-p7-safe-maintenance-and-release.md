@@ -36,9 +36,9 @@
 - Create: `docs/P6_P7_PRESERVATION_CHECKLIST.md`
 - Reference: `docs/BASELINE_AUDIT.md`, `docs/PROGRESS.md`
 
-- [ ] **Step 1: Write a checklist** of preserved current behavior: project/video/event/clip/settings rows, active-project restore, detection queue/errors, media/export references, export history and markers, cache data exclusions, existing backup retention, and 0.3.0 upgrade preservation.
-- [ ] **Step 2: Cross-check each entry** against baseline audit and current acceptance evidence; label any item not previously exercised as a required synthetic-profile acceptance check.
-- [ ] **Step 3: Commit** `docs: record P6 and P7 preservation checklist` before product code changes.
+- [x] **Step 1: Write a checklist** of preserved current behavior: project/video/event/clip/settings rows, active-project restore, detection queue/errors, media/export references, export history and markers, cache data exclusions, existing backup retention, and 0.3.0 upgrade preservation.
+- [x] **Step 2: Cross-check each entry** against baseline audit and current acceptance evidence; label any item not previously exercised as a required synthetic-profile acceptance check.
+- [x] **Step 3: Commit** `docs: record P6 and P7 preservation checklist` before product code changes.
 
 ### Task 1: Version and validate database schemas
 
@@ -50,11 +50,11 @@
 - Add `SCHEMA_VERSION: int` and set `PRAGMA user_version` only after successful migrations.
 - `migrate(conn)` upgrades version 0 (legacy current schemas) to the current version and rejects newer versions before applying schema changes.
 
-- [ ] **Step 1: Write failing tests** for a new DB receiving current `user_version`, existing unversioned schema migrating without losing projects/videos/clips/settings, and a future version being rejected without schema mutation.
-- [ ] **Step 2: Run** `py -3.12 -m pytest tests/test_schema_version.py -q`; confirm failures are due to absent versioning/future-version rejection.
-- [ ] **Step 3: Implement version checks and the initial version-0-to-current migration** in `src/bf_highlight/db.py`; preserve additive migration behavior.
-- [ ] **Step 4: Run** the focused test and `py -3.12 -m pytest tests/test_migration.py tests/test_settings.py -q`; all pass.
-- [ ] **Step 5: Update `docs/PROGRESS.md` with the migration and regression evidence, then commit** `feat(db): record and validate SQLite schema version`.
+- [x] **Step 1: Write failing tests** for a new DB receiving current `user_version`, existing unversioned schema migrating without losing projects/videos/clips/settings, and a future version being rejected without schema mutation.
+- [x] **Step 2: Run** `py -3.12 -m pytest tests/test_schema_version.py -q`; confirm failures are due to absent versioning/future-version rejection.
+- [x] **Step 3: Implement version checks and the initial version-0-to-current migration** in `src/bf_highlight/db.py`; preserve additive migration behavior.
+- [x] **Step 4: Run** the focused test and `py -3.12 -m pytest tests/test_migration.py tests/test_settings.py -q`; all pass.
+- [x] **Step 5: Update `docs/PROGRESS.md` with the migration and regression evidence, then commit** `feat(db): record and validate SQLite schema version`.
 
 ### Task 2: Implement offline database restore and rollback
 

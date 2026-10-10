@@ -9,6 +9,7 @@ from typing import Any
 
 CLIP_STATUSES = {"draft", "candidate", "selected", "used"}
 VIDEO_REVIEW_STATUSES = {"new", "in_progress", "done"}
+SCHEMA_VERSION = 1
 
 
 SCHEMA = """
@@ -131,12 +132,27 @@ def connect(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA)
-    migrate(conn)
-    return conn
+    try:
+        _reject_newer_schema(conn)
+        conn.executescript(SCHEMA)
+        migrate(conn)
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
+def _reject_newer_schema(conn: sqlite3.Connection) -> int:
+    version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if version > SCHEMA_VERSION:
+        raise ValueError(
+            f"Database schema version {version} is newer than this app supports ({SCHEMA_VERSION})."
+        )
+    return version
 
 
 def migrate(conn: sqlite3.Connection) -> None:
+    _reject_newer_schema(conn)
     default_project_id(conn)
     project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
     project_migrations = {
@@ -172,6 +188,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE highlights SET status = 'draft' WHERE status IN ('manual', 'rejected', 'exported', 'reserve')")
     conn.execute("UPDATE highlights SET status = 'draft' WHERE status NOT IN ('draft', 'candidate', 'selected', 'used')")
     conn.execute("UPDATE videos SET review_status = 'new' WHERE review_status NOT IN ('new', 'in_progress', 'done')")
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 
 
