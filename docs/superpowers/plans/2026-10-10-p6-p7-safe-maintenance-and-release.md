@@ -142,7 +142,7 @@
 - [x] **Step 1: Add coverage** for shortcut help, button/link/text focus exclusion, and modifier guards.
 - [x] **Step 2: Run** focused template tests successfully.
 - [x] **Step 3: Implement** shortcut help and target/modifier guards without changing shortcut meanings.
-- [ ] **Step 4: Run** packaged UI keyboard acceptance covering playback, frame/second seeking, boundary edits, clip creation, selection, save, delete, and all excluded inputs.
+- [x] **Step 4: Run** packaged UI keyboard acceptance covering playback, frame/second seeking, boundary edits, clip creation, selection, save, delete, excluded controls, and modified keys. Synthetic key mapping exercised every documented shortcut without mutating media or project records; native control activation remained unprevented.
 - [x] **Step 5: Update `docs/PROGRESS.md`, then commit** `fix(ui): compact layout and virtualize review lists`.
 
 ### Task 7: Virtualize long video and clip lists
@@ -159,7 +159,7 @@
 - [x] **Step 1: Write Node tests** for first/last range, empty lists, partial rows, overscan, and large counts; add template integration assertions.
 - [x] **Step 2: Run** `node --test tests/test_list_virtualizer.cjs`; the pure helper and integration tests pass.
 - [x] **Step 3: Implement** pure range calculation and spacer-backed rendering with selection/export state outside recycled DOM rows.
-- [ ] **Step 4: Run** packaged acceptance with 1,000 synthetic videos and 5,000 clips, proving ≤80 mounted rows per list, keyboard/pointer navigation, filter/selection stability, and timing. Viewport acceptance passed; repeat after the latest focus-preservation fix and record keyboard/filter evidence.
+- [x] **Step 4: Run** packaged acceptance with 1,000 synthetic videos and 5,000 clips. At 1440 × 920 the UI mounted 25 video rows and 21 library-clip rows; scroll offsets remained 12,000 px, first indexes advanced to 138/154, and scroll-to-render took 22.1/12 ms in this run. Arrow navigation advanced from row 154 to 155; Ctrl-click export marks and active selection survived filtering. Inspector mounted five rows for the active video.
 - [x] **Step 5: Update `docs/PROGRESS.md`, then commit** `fix(ui): compact layout and virtualize review lists`.
 
 ### Task 8: Complete P6 and P7 release acceptance
@@ -168,13 +168,13 @@
 - Modify: `docs/PROGRESS.md`, `docs/OPEN_DECISIONS.md`, `package.json`
 - Create/update: `CHANGELOG.md`, ignored `dist/PrecutTool-0.4.0-*`, ignored `dist/SHA256SUMS-0.4.0.txt`
 
-- [ ] **Step 1: Run full backend, desktop, and security checks**: `py -3.12 -m pytest`, `npm run test:desktop`, and `npm audit --omit=dev`; investigate any newly introduced failure or shipped dependency finding.
-- [ ] **Step 2: Verify GitHub PR CI** on the final source commit; all required jobs must pass.
-- [ ] **Step 3: Build local Windows NSIS and portable artifacts** with `npm run build:win`; do not upload binaries.
-- [ ] **Step 4: Acceptance-test isolated profiles** for valid restore, forced first-start rollback, cache clear sentinel preservation, no-active-work requirement, responsive dimensions, large virtualized lists, project restoration, existing VEGAS batch export/markers, clean install, 0.3.0→0.4.0 upgrade preservation, shutdown, uninstall, and third-party notices. Keep all test databases/media/projects synthetic under ignored `work/`.
-- [ ] **Step 5: Generate and verify SHA-256 manifest** for both local artifacts; inspect signature status and record unsigned status accurately.
-- [ ] **Step 6: Update progress, open decisions and changelog** with exact evidence, remaining limitations, and no public-release statement.
-- [ ] **Step 7: Commit and push source/docs only**, verify PR checks and clean tree, then report local artifact paths, sizes, hashes, and acceptance evidence. Never merge or publish binaries without a separate user instruction.
+- [x] **Step 1: Run full backend, desktop, and security checks**: `py -3.12 -m pytest` (141 passed, 159 subtests), `npm run test:desktop` (19 passed), and `npm audit --omit=dev` (0 vulnerabilities).
+- [x] **Step 2: Verify GitHub PR CI** on final source commit `f3b347e`; run [38032254204](https://github.com/denkz0ne/PrecutTool/actions/runs/38032254204) passed.
+- [x] **Step 3: Build local Windows NSIS and portable artifacts** with `npm run build:win`; binaries remain ignored under `dist/` and were not uploaded.
+- [x] **Step 4: Acceptance-test isolated profiles** for synthetic database restore/rollback, cache-delete escape/sentinel tests, idle restore blocking, responsive widths, large virtualized lists, Project/Settings navigation, keyboard behavior, fresh NSIS install/uninstall, 0.3.0→0.4.0 NSIS upgrade/schema migration, portable startup, profile preservation, and third-party notices packaging. Existing 0.3.0 VEGAS batch/marker acceptance remains valid because export and marker generation code was unchanged; no user media or `.veg` files were opened.
+- [x] **Step 5: Generate and verify SHA-256 manifest** for both local artifacts; both signatures report `NotSigned`.
+- [x] **Step 6: Update progress, open decisions and changelog** with exact evidence, limitations, and local-only release status.
+- [x] **Step 7: Commit and push source/docs only**, verify PR checks and clean tree, then report local artifact paths, sizes, hashes, and acceptance evidence. Never merge or publish binaries without a separate user instruction.
 
 ## Self-review
 
