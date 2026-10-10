@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -140,6 +141,51 @@ def command_migrate_db(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_restore_db(args: argparse.Namespace) -> int:
+    from .restore import restore_database
+
+    config = load_config(args.config)
+    database = database_path(config)
+    try:
+        result = restore_database(database, Path(args.source), database.parent / "backups")
+    except (OSError, ValueError, sqlite3.DatabaseError) as exc:
+        print(f"Database restore failed: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({
+        "snapshot_path": str(result.snapshot_path),
+        "quarantined_sidecars": [str(path) for path in result.quarantined_sidecars],
+    }, sort_keys=True))
+    return 0
+
+
+def command_rollback_db(args: argparse.Namespace) -> int:
+    from .restore import rollback_database
+
+    config = load_config(args.config)
+    try:
+        quarantined = rollback_database(
+            database_path(config), Path(args.snapshot), [Path(path) for path in args.sidecar]
+        )
+    except (OSError, ValueError, sqlite3.DatabaseError) as exc:
+        print(f"Database rollback failed: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"quarantined_sidecars": [str(path) for path in quarantined]}, sort_keys=True))
+    return 0
+
+
+def command_finalize_restore(args: argparse.Namespace) -> int:
+    from .restore import finalize_restore
+
+    config = load_config(args.config)
+    try:
+        finalize_restore(database_path(config), [Path(path) for path in args.sidecar])
+    except (OSError, ValueError) as exc:
+        print(f"Database restore cleanup failed: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"removed": len(args.sidecar)}, sort_keys=True))
+    return 0
+
+
 def command_vegas(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     conn = connect(database_path(config))
@@ -190,6 +236,16 @@ def build_parser() -> argparse.ArgumentParser:
     migrate.add_argument("--source", required=True, help="Existing legacy SQLite database.")
     migrate.add_argument("--destination", required=True, help="New per-user database destination; must not exist.")
     migrate.set_defaults(func=command_migrate_db)
+    restore = sub.add_parser("restore-db", help="Restore a verified SQLite backup while the review service is offline.")
+    restore.add_argument("--source", required=True, help="SQLite backup to restore; the active DB is never a valid source.")
+    restore.set_defaults(func=command_restore_db)
+    rollback = sub.add_parser("rollback-db", help="Roll back a failed database restore from its preserved snapshot.")
+    rollback.add_argument("--snapshot", required=True, help="Verified pre-restore snapshot.")
+    rollback.add_argument("--sidecar", action="append", default=[], help="Quarantined sidecar path from restore JSON.")
+    rollback.set_defaults(func=command_rollback_db)
+    finalize = sub.add_parser("finalize-db-restore", help="Remove quarantined sidecars after successful startup verification.")
+    finalize.add_argument("--sidecar", action="append", default=[], help="Quarantined sidecar path from restore JSON.")
+    finalize.set_defaults(func=command_finalize_restore)
     return parser
 
 

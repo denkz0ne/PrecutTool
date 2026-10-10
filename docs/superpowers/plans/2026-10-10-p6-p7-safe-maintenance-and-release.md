@@ -66,14 +66,15 @@
 **Interfaces:**
 - `validate_restore_source(source_path: Path, active_path: Path) -> Path` returns an isolated, verified, migrated temporary DB; it never writes to `source_path` or `active_path`.
 - `restore_database(active_path: Path, source_path: Path, backup_directory: Path) -> RestoreResult` records the snapshot and sidecar quarantine paths for caller-controlled startup rollback.
-- `rollback_database(active_path: Path, snapshot_path: Path, quarantined_sidecars: Sequence[Path]) -> None` atomically restores the snapshot and applicable sidecars.
-- CLI adds `restore-db` and `rollback-db` maintenance commands with machine-readable JSON success output and nonzero failure exit codes.
+- `rollback_database(active_path: Path, snapshot_path: Path, quarantined_sidecars: Sequence[Path]) -> Sequence[Path]` atomically restores the snapshot and keeps sidecars detached for recovery.
+- `finalize_restore(active_path: Path, quarantined_sidecars: Sequence[Path]) -> None` deletes only generated, in-profile WAL/SHM quarantines after startup health succeeds.
+- CLI adds `restore-db`, `rollback-db`, and `finalize-db-restore` maintenance commands with machine-readable JSON success output and nonzero failure exit codes.
 
-- [ ] **Step 1: Write failing tests** for valid restore preserving project/video/clip/settings rows, source immutability, invalid/non-PrecutTool/newer-schema rejection, source-equals-active rejection, verified snapshot creation, atomic replace failure, sidecar quarantine, rollback, and rollback failure retaining all artifacts.
-- [ ] **Step 2: Run** `py -3.12 -m pytest tests/test_restore.py -q`; confirm feature-specific failures.
-- [ ] **Step 3: Implement** read-only inspection plus backup-API copy to a same-directory temporary DB, migration/verification only on that copy, online snapshot of active DB, atomic replacement, and reversible sidecar quarantine.
-- [ ] **Step 4: Run** restore and existing backup/migration tests; all pass and every failure leaves active/source DB bytes or row contents unchanged except after successful restore.
-- [ ] **Step 5: Update `docs/PROGRESS.md` with restore helper coverage, then commit** `feat(db): add verified offline restore and rollback`.
+- [x] **Step 1: Write failing tests** for valid restore preserving project/video/clip/settings rows, source immutability, invalid/non-PrecutTool/newer-schema rejection, source-equals-active rejection, verified snapshot creation, atomic replace failure, sidecar quarantine, rollback, and rollback failure retaining all artifacts.
+- [x] **Step 2: Run** `py -3.12 -m pytest tests/test_restore.py -q`; confirm feature-specific failures.
+- [x] **Step 3: Implement** read-only inspection plus backup-API copy to a same-directory temporary DB, migration/verification only on that copy, online snapshot of active DB, atomic replacement, and reversible sidecar quarantine.
+- [x] **Step 4: Run** restore and existing backup/migration tests; all pass and every failure leaves active/source DB bytes or row contents unchanged except after successful restore.
+- [x] **Step 5: Update `docs/PROGRESS.md` with restore helper coverage, then commit** `feat(db): add verified offline restore and rollback`.
 
 ### Task 3: Coordinate restore through the desktop shell
 
