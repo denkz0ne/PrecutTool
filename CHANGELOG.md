@@ -61,3 +61,5 @@
 - Add local publication drafts for confirmed final renders, caption/hashtags copy, cover-frame selection/JPEG download and preparation JSON export. Output variants are preparation notes; encoding remains in VEGAS, account posting is a later integration.
 - Preserve detector/export project profiles during ordinary project saves and backup/restore. Bind publishing drafts to render identity so restored/replaced records cannot inherit another render's metadata.
 - Remove implicit project saving during automatic final-render refresh; scans use saved project folders unless editing visible project settings. Align library keyboard navigation with scaled thumbnail-row geometry.
+
+- Acceptance audit fixes durable prepared-media references after export, scanner exclusions for generated assets, backward-compatible preflight settings, and visible local match start/end times. See docs/ISSUE_ACCEPTANCE_AUDIT.md for every issue's scope/evidence.

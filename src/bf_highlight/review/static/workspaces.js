@@ -839,13 +839,27 @@ renderVideoMatchPanel = function () {
   panel.append(summary);
   const provenance = document.createElement("span");
   provenance.className = "panel-subtitle";
-  provenance.textContent = `${video.recording_time_utc ? new Date(video.recording_time_utc).toLocaleString() : "Time unavailable"} · ${video.recording_time_source || "unknown"}${(video.match_candidates || []).length > 1 ? " · ambiguous" : ""}`;
+  provenance.textContent = `Recording: ${video.recording_time_utc ? new Date(video.recording_time_utc).toLocaleString() : "Time unavailable"} · ${video.recording_time_source || "unknown"}${(video.match_candidates || []).length > 1 ? " · ambiguous" : ""}`;
   panel.append(provenance);
+  const matchInterval = candidate => {
+    const end = new Date(candidate?.ended_at);
+    if (!candidate?.ended_at || !Number.isFinite(end.getTime())) return '';
+    const start = new Date(end.getTime() - Number(candidate.duration_seconds || 0) * 1000);
+    return `Match (local): ${start.toLocaleString()} → ${end.toLocaleString()}`;
+  };
+  if (video.match_id) {
+    const interval = document.createElement('span'); interval.className='panel-subtitle'; interval.textContent=matchInterval(match); panel.append(interval);
+  }
   const choices = document.createElement("div");
   choices.className = "match-choices";
   choices.hidden = !matchExpanded;
   if (select) choices.append(select);
   if (saveButton) choices.append(saveButton);
+  if (select) {
+    const interval = document.createElement('span'); interval.className='panel-subtitle';
+    const updateInterval = () => interval.textContent=matchInterval(matchArchive.find(candidate => candidate.match_id === select.value));
+    select.addEventListener('change', updateInterval); updateInterval(); choices.append(interval);
+  }
   panel.append(choices);
   summary.querySelector("button").onclick = () => {
     matchExpanded = !matchExpanded;

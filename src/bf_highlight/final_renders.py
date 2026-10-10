@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .ffmpeg import VIDEO_EXTENSIONS, probe_media
+from .export_assets import is_managed_export_asset
 
 
 def _folder_lines(value: str | None) -> list[str]:
@@ -42,6 +43,9 @@ def scan_final_renders(conn, config: dict[str, Any], project_id: int, *, now: fl
         matches: list[Path] = []
         for directory, subdirectories, filenames in os.walk(root):
             current = Path(directory)
+            if is_managed_export_asset(current):
+                subdirectories[:] = []
+                continue
             depth = len(current.relative_to(root).parts)
             if depth >= max_depth:
                 subdirectories[:] = []
