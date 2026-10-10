@@ -289,7 +289,7 @@
   </aside>
 </main>
 <script>
-let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionQueue = {paused:false, queued:0, active:0}, detectionStates = {}, appSettings = {}, diagnostics = {}, matchArchive = [], currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = null, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
+let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionQueue = {paused:false, queued:0, active:0}, detectionStates = {}, appSettings = {}, diagnostics = {}, matchArchive = [], currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = null, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used", "rejected"]);
 const virtualListItems = new WeakMap();
 function renderVirtualRows(container, rows, rowHeight, renderRow, header = null){
   virtualListItems.set(container, rows);
@@ -424,7 +424,7 @@ function formatVideoMeta(video){
 }
 function escapeHtml(value){ return String(value || "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])); }
 function statusClass(status){ return status === "selected" || status === "used" ? "selected" : status === "candidate" ? "candidate" : ""; }
-function reviewStatusLabel(status){ return status === "done" ? "DONE" : status === "in_progress" ? "DRAFT" : "NEW"; }
+function reviewStatusLabel(status){ return status === "done" ? "Reviewed" : status === "in_progress" ? "In review" : "Unreviewed"; }
 function splitTags(value){ return String(value || "").split(",").map(tag => tag.trim()).filter(Boolean); }
 function joinTags(list){ return Array.from(new Set(list.map(tag => tag.trim()).filter(Boolean))).join(", "); }
 function fallbackProjects(){
@@ -1203,7 +1203,7 @@ async function addClipAtCursor(){
   if (!response.ok) { statusLine.textContent = await response.text(); return; }
   const created = await response.json(); activeId = created.id; statusLine.textContent = "Added clip from work range"; await loadData();
 }
-function manualTogglePlay(){ if (player.paused) { clipEndStopArmed = false; player.play(); } else player.pause(); }
+function manualTogglePlay(){ if (player.paused) { clipEndStopArmed = false; player.play().catch(error => { if (error.name !== "AbortError") statusLine.textContent = `Playback unavailable: ${error.message}`; }); } else player.pause(); }
 function handleClipAutostop(){
   renderTimeline();
   const clip = activeItem(); if (!clip) return;
@@ -1281,5 +1281,6 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/review-tools.js"></script>
 <script src="/static/workflow-tools.js"></script>
 <script src="/static/range-tools.js"></script>
+<script src="/static/flag-tools.js"></script>
 </body>
 </html>

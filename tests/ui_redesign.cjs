@@ -235,10 +235,7 @@ async function api(url) {
       () =>
         activeItem()?.tags.includes("reviewed") && desktopPendingWrites === 0,
     );
-    await page
-      .locator("#statusButtons button")
-      .filter({ hasText: "candidate" })
-      .click();
+    await page.locator("#flag-candidate").click();
     await page.waitForFunction(
       () => activeItem()?.status === "candidate" && desktopPendingWrites === 0,
     );
@@ -359,7 +356,7 @@ async function api(url) {
     assert(await page.locator('#settingUiScale').isVisible(), 'Basic settings survive advanced category switches');
     await page.locator('[data-settings-category="shortcuts"]').click();
     assert(await page.locator('#saveShortcuts').isVisible(), 'Shortcut settings remain visible after workflow settings');
-    assert.equal(await page.locator('[data-shortcut]').count(), 73);
+    assert.equal(await page.locator('[data-shortcut]').count(), 74);
     await page.locator('[data-settings-category="matches"]').click();
     await screenshot("settings-desktop");
     await page.locator('[data-settings-category="naming"]').click();

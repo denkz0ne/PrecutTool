@@ -44,3 +44,7 @@ Owner follow-up (issue #16): clip thumbnails are requested in the library Clips 
 - #19: contextual right-click actions, keyboard parity, bulk selection semantics, scale/viewport-safe placement.
 - #20: unified review action strip; resolve persisted Skip semantics and Used/history compatibility before state migration.
 - OCR gap controls retries of unreadable observations only; changed notifications are read immediately. Canonical notification text plus classified types suppress spelling variations while preserving changed counts/context and resetting after excluded observations.
+
+## 0.8.0 resolved direction for #20
+
+User chose Lightroom-style flags between preview and timeline. Rejection is a durable explicit state; schema3 backup precedes upgrade and older versions reject new databases. Restore the pre-upgrade snapshot before downgrade. Used remains compatible/reversible, with successful export history counted independently. Source review is separate. Space is global by default outside text entry; Ctrl/Shift+Space selects within lists. No auto-advance; #19 context menus remain a separate open task.

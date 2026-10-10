@@ -1306,6 +1306,10 @@ def create_app(config: dict) -> FastAPI:
     def highlights():
         db = conn()
         try:
+            exported = {}
+            for job in db.execute("SELECT clip_ids_json FROM vegas_export_jobs WHERE state='succeeded'"):
+                for clip_id in set(json.loads(job["clip_ids_json"])):
+                    exported[clip_id] = exported.get(clip_id, 0) + 1
             rows = db.execute(
                 """
                 SELECT h.*, v.path, v.id AS video_id
@@ -1324,6 +1328,7 @@ def create_app(config: dict) -> FastAPI:
                     "end": row["end"],
                     "category": row["category"],
                     "status": row["status"],
+                    "export_count": exported.get(row["id"], 0),
                     "tags": row["tags"],
                     "notes": row["notes"],
                     "confidence": row["confidence"],
@@ -1553,6 +1558,22 @@ def create_app(config: dict) -> FastAPI:
                 raise HTTPException(status_code=400, detail=str(exc))
             export_master(db, project_path(config, config["paths"]["export_json"]))
             return JSONResponse({"ok": True})
+        finally:
+            db.close()
+
+    @app.post("/api/highlights/{highlight_id}/flag")
+    def flag_highlight(highlight_id: int, payload: dict[str, Any]):
+        status = payload.get("status")
+        if not isinstance(status, str) or status not in {"draft", "candidate", "selected", "rejected"}:
+            raise HTTPException(status_code=400, detail="Unsupported review flag")
+        db = conn()
+        try:
+            cursor = db.execute("UPDATE highlights SET status=?, approved=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (status, int(status == "selected"), highlight_id))
+            if cursor.rowcount != 1:
+                raise HTTPException(status_code=404, detail="Highlight not found")
+            db.commit()
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return {"ok": True, "status": status}
         finally:
             db.close()
 

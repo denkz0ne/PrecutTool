@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 
-CLIP_STATUSES = {"draft", "candidate", "selected", "used"}
+CLIP_STATUSES = {"draft", "candidate", "selected", "used", "rejected"}
 VIDEO_REVIEW_STATUSES = {"new", "in_progress", "done"}
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 SCHEMA = """
@@ -152,7 +152,16 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
-        _reject_newer_schema(conn)
+        version = _reject_newer_schema(conn)
+        if version < SCHEMA_VERSION and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone():
+            backup_dir = db_path.parent / "backups"
+            backup_dir.mkdir(exist_ok=True)
+            snapshot = backup_dir / f"before-schema-{SCHEMA_VERSION}-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.sqlite"
+            backup = sqlite3.connect(snapshot)
+            try:
+                conn.backup(backup)
+            finally:
+                backup.close()
         conn.executescript(SCHEMA)
         migrate(conn)
         return conn
@@ -171,7 +180,7 @@ def _reject_newer_schema(conn: sqlite3.Connection) -> int:
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    _reject_newer_schema(conn)
+    version = _reject_newer_schema(conn)
     default_project_id(conn)
     project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
     project_migrations = {
@@ -208,8 +217,10 @@ def migrate(conn: sqlite3.Connection) -> None:
         if column not in video_columns:
             conn.execute(statement)
     conn.execute("UPDATE highlights SET status = 'selected' WHERE approved = 1 AND status IN ('candidate', 'manual')")
-    conn.execute("UPDATE highlights SET status = 'draft' WHERE status IN ('manual', 'rejected', 'exported', 'reserve')")
-    conn.execute("UPDATE highlights SET status = 'draft' WHERE status NOT IN ('draft', 'candidate', 'selected', 'used')")
+    if version < 3:
+        conn.execute("UPDATE highlights SET status = 'draft' WHERE status = 'rejected'")
+    conn.execute("UPDATE highlights SET status = 'draft' WHERE status IN ('manual', 'exported', 'reserve')")
+    conn.execute("UPDATE highlights SET status = 'draft' WHERE status NOT IN ('draft', 'candidate', 'selected', 'used', 'rejected')")
     conn.execute("UPDATE videos SET review_status = 'new' WHERE review_status NOT IN ('new', 'in_progress', 'done')")
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()

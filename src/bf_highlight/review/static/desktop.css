@@ -1779,3 +1779,23 @@ svg.icon {
 .draft-range { position: absolute; top: 1.25rem; bottom: 1.66667rem; border: 2px dashed #86bcff; background: #398ceb44; pointer-events: none; z-index: 7; }
 .trim.selecting-range { cursor: crosshair; touch-action: none; }
 .trim.selecting-range .trim-window, .trim.selecting-range .event-marker { pointer-events: none; }
+.review-action-strip { display:flex; align-items:center; gap:.5rem; padding:.4rem .8rem; border-block:1px solid var(--border,#383b40); background:var(--panel,#202225); flex-wrap:wrap; min-width:0; }
+.review-action-strip button { display:inline-flex; align-items:center; gap:.35rem; min-height:2rem; }
+.review-flags,.review-navigation { display:flex; gap:.25rem; }
+.review-flags svg,.review-flag-badge svg { width:1.3rem; height:1.3rem; flex:none; }
+.review-flags button[aria-pressed="true"] { background:#2b4763; border-color:#65adf2; }
+.review-flags [data-review-flag="rejected"] { color:#ef9696; }
+.review-flags [data-review-flag="candidate"] { color:#e3c77b; }
+.review-action-spacer { flex:1; }
+#reviewDecisionSummary { font-size:.9rem; color:#b6bec8; }
+.review-flag-badge { display:inline-flex; align-items:center; vertical-align:middle; }
+.review-flag-badge.rejected { color:#ef9696; }
+.review-flag-badge.candidate { color:#e3c77b; }
+.review-flag-badge.draft { color:#9fa8b4; }
+.export-history-badge { color:#8fb99f; padding-left:.2rem; }
+.legacy-status-control { display:none !important; }
+@media(max-width:900px) { .review-flags button span,#reviewDecisionSummary { display:none; } .review-action-strip { gap:.25rem; padding:.25rem; } }
+.app:not(.project-mode):not(.settings-mode):not(.export-mode) .workarea { grid-template-rows:3.5rem minmax(0,1fr) auto 10rem var(--clip-pane-height); }
+.app:not(.project-mode):not(.settings-mode):not(.export-mode) .timeline { grid-template-rows:1.75rem auto minmax(0,1fr); }
+.app.project-mode .review-action-strip,.app.settings-mode .review-action-strip,.app.export-mode .review-action-strip { display:none; }
+#reviewStatusFilters button svg,[data-clip-status-filter] svg { width:1.1rem;height:1.1rem;vertical-align:middle; }

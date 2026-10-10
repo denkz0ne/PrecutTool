@@ -13,6 +13,7 @@ function updateRangeTools() {
     draftRange = false; draftAnchor = null; previousRangeClip = null;
   }
   window.precutDraftRangeActive = draftRange;
+  if(typeof renderReviewStrip==='function')renderReviewStrip();
   trim.classList.toggle('selecting-range', draftRange);
   rangeOverlay.hidden = !draftRange;
   rangeOverlay.style.left = percent(Math.min(workStart, workEnd));
