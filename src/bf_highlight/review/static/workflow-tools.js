@@ -42,12 +42,12 @@ const renderSettingsBeforeWorkflow = renderSettingsView;
 renderSettingsView = function () {
   renderSettingsBeforeWorkflow();
   if(desktopWorkspace!=='settings')return;
+  settingsView.querySelectorAll('.settings-section:not(.workflow-section)').forEach(section=>section.hidden=false);
   filterSettingsCategories();
   for(const id of ['saveGlobalSettings','revertGlobalSettings']){const button=document.getElementById(id);if(button && ['detector','exportprofiles'].includes(settingsCategory))button.hidden=true;}
   if(!['detector','exportprofiles'].includes(settingsCategory)){
     settingsView.querySelectorAll('.workflow-section').forEach(section=>section.hidden=true);return;
   }
-  settingsView.querySelectorAll('.settings-section').forEach(section=>section.hidden=true);
   let section=document.getElementById('workflowPreferencesSection');
   if(!section){section=document.createElement('section');section.id='workflowPreferencesSection';section.className='settings-section workflow-section';settingsView.append(section);}
   section.hidden=false;
