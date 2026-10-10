@@ -89,6 +89,7 @@
 - Build Windows installer and preferably portable EXE.
 - Verify no browser tab or separate terminal required; test clean Windows profile/machine, no dev dependencies, media preview, persisted data, Vegas integration, shutdown, error logging and upgrades.
 - Preserve old project data and offer safe app-data migration; document uninstall/update/repair.
+- For the owner's personal-use build, run `npm run build:win` locally and keep EXEs plus SHA-256 manifest on the owner's machine. Do not create a public GitHub release or upload application binaries.
 
 **Gate P7:** Fully usable PrecutTool EXE, can resume existing project and roundtrip a clip with markers to VEGAS on user system.
 
