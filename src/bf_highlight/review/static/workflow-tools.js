@@ -67,6 +67,8 @@ renderSettingsView = function () {
     section.querySelectorAll('[data-roi]').forEach(input=>input.oninput=()=>{if(workflowScope==='project')document.getElementById('inheritRoi').checked=false;updateRoiPreview();});
     section.querySelectorAll('[data-event-class]').forEach(input=>input.onchange=()=>{if(workflowScope==='project')document.getElementById('inheritEvents').checked=false;});
     for(const id of ['inheritRoi','inheritEvents'])section.querySelector('#'+id).parentElement.hidden=workflowScope==='global';
+    section.querySelector('#inheritRoi').onchange=event=>{if(event.target.checked){section.querySelectorAll('[data-roi]').forEach(input=>input.value=workflowData.global_effective.roi[Number(input.dataset.roi)]);updateRoiPreview();}};
+    section.querySelector('#inheritEvents').onchange=event=>{if(event.target.checked)section.querySelectorAll('[data-event-class]').forEach(input=>input.checked=workflowData.global_effective.enabled_events.includes(input.dataset.eventClass));};
     updateRoiPreview();
   } else {
     section.querySelector('#saveNamedPreset').onclick=saveNamedPreset;
@@ -151,3 +153,15 @@ async function savePublishingDraft(id){
   const status=document.getElementById('publishingStatus');
   try{const values={title:document.getElementById('publishTitle').value,caption:document.getElementById('publishCaption').value,hashtags:document.getElementById('publishHashtags').value,platform:document.getElementById('publishPlatform').value,cover_seconds:Number(document.getElementById('publishCoverTime').value),variants:document.getElementById('publishVariants').value,state:document.getElementById('publishState').value};const response=await fetch(`/api/final-renders/${id}/publishing`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});const result=await response.json();if(!response.ok)throw new Error(result.detail||'Could not save preparation');status.textContent='Preparation saved';return true;}catch(error){status.textContent=error.message;return false;}
 }
+shortcutCommands.push(
+  ['workflowSave','Workflow settings','Save current workflow preferences','',()=>document.getElementById('saveWorkflow')?.click(),'settings'],
+  ['workflowReset','Workflow settings','Reset current workflow scope','',()=>document.getElementById('resetWorkflow')?.click(),'settings'],
+  ['presetSave','Workflow settings','Save named export preset','',()=>document.getElementById('saveNamedPreset')?.click(),'settings'],
+  ['settingsSearch','Workflow settings','Search settings categories','',()=>settingsSearch.focus(),'settings'],
+  ['exportPreset','Workflow settings','Focus export preset selector','',()=>document.getElementById('workspacePreset')?.focus(),'export'],
+  ['publishingSave','Publishing preparation','Save publication draft','',()=>document.getElementById('savePublishDraft')?.click(),'global'],
+  ['publishingCopy','Publishing preparation','Copy publication caption','',()=>document.getElementById('copyPublishCaption')?.click(),'global'],
+  ['publishingMetadata','Publishing preparation','Download publication metadata','',()=>document.getElementById('downloadPublishDraft')?.click(),'global'],
+  ['publishingCover','Publishing preparation','Download cover image','',()=>document.getElementById('downloadPublishCover')?.click(),'global'],
+  ['publishingClose','Publishing preparation','Close publication preparation','',()=>document.getElementById('closePublishing')?.click(),'global'],
+);

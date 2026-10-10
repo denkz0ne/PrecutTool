@@ -209,7 +209,7 @@ def install_workflow_routes(app, db_path, config):
         finally:
             db.close()
 
-    @app.delete('/api/export-presets/{name}')
+    @app.delete('/api/export-presets/{name:path}')
     def remove_preset(name: str):
         db = connect(db_path)
         try:

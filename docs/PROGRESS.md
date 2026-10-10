@@ -59,3 +59,5 @@ Real VEGAS Pro 21: synthetic 120 FPS source, source range 6–16s, two kills at 
 VFR diagnostic fixture: a two-second 320×180 source with 60 FPS then 30 FPS sections had source PTS steps 0.017s then 0.033s. FFmpeg score-HUD sampling emitted media times [0,0.5,1,1.5] at 2 samples/s; the clock is derived from resampled media time rather than original frame ordinal or the container's nominal 60 FPS field. Event timestamp granularity follows configured sampling FPS. Existing classifier/merger/bridge correctness fixtures cover legitimate Kill+HS alongside Bot/Assist, independent repeated occurrences, overlap merging and marker persistence. No additional automated test files were added; the existing source CI remains the integration gate.
 
 Local build target: 0.7.0 installer + portable; private repository, no GitHub binaries. The build uses the existing pinned venv to avoid attempting to replace a running interpreter.
+
+0.7.0 final polish: inherited ROI/event choices update the preview immediately; named presets support slash-containing names; ten newly introduced workflow/publishing commands are available as unassigned configurable shortcuts (73 commands total).
