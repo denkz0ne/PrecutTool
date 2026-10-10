@@ -36,7 +36,7 @@ from ..export import export_master, export_vegas
 from ..final_renders import list_final_renders, scan_final_renders
 from ..statistics import project_statistics
 from ..ffmpeg import VIDEO_EXTENSIONS, iter_videos
-from ..ingest import file_hash, media_info
+from ..ingest import backfill_recording_times, file_hash, media_info
 from ..media_delete import assert_video_delete_allowed, send_to_recycle_bin
 from ..vegas_prepare import prepare_vegas_media
 from ..vegas_bridge import default_veg_output_path, launch_vegas_bridge
@@ -391,6 +391,10 @@ def create_app(config: dict) -> FastAPI:
     detection_paused_video: int | None = None
     startup_db = conn()
     try:
+        ffprobe = config.get("paths", {}).get("ffprobe")
+        if ffprobe:
+            backfill_recording_times(startup_db, Path(ffprobe))
+            startup_db.commit()
         recover_interrupted_vegas_exports(startup_db)
         for job in recover_detection_jobs(startup_db):
             video_id = int(job["video_id"])
