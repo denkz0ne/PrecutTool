@@ -27,6 +27,15 @@ const {chromium,_electron}=require('playwright');
     assert.equal(await page.locator('#notes').inputValue(),'Unsaved text stays local while flagging');
     const stored=await page.evaluate(async id=>(await(await fetch('/api/highlights')).json()).find(row=>row.id===id),original.id);
     assert.equal(stored.notes,original.notes);assert.equal(stored.tags,original.tags);assert.equal(stored.start,original.start);assert.equal(stored.end,original.end);
+    await page.locator('#flag-selected').click();await page.waitForFunction(()=>activeItem()?.status==='selected' && !flagWritePending);
+    let releaseSnapshot, snapshotReady;
+    const releasePromise=new Promise(resolve=>{releaseSnapshot=resolve;});
+    const snapshotPromise=new Promise(resolve=>{snapshotReady=resolve;});
+    await page.route('**/api/highlights',async route=>{const response=await route.fetch();snapshotReady();await releasePromise;await route.fulfill({response});});
+    await page.evaluate(()=>{window.flagRefreshTest=loadData();});await snapshotPromise;
+    await page.locator('#flag-draft').click();await page.waitForFunction(()=>activeItem()?.status==='draft' && !flagWritePending);
+    releaseSnapshot();await page.evaluate(()=>window.flagRefreshTest);await page.unroute('**/api/highlights');
+    assert.equal(await page.evaluate(()=>activeItem()?.status),'draft','An older refresh must not undo a newer flag');
     // Focus a different source row. Space plays the current preview, never opens that row.
     await page.locator('#videoList .video-row').nth(1).focus();
     const bindings=await page.evaluate(()=>appSettings.keyboard_shortcuts || {});
@@ -81,5 +90,8 @@ const {chromium,_electron}=require('playwright');
       await page.waitForFunction(id=>typeof activeItem==='function' && activeItem()?.id===id && activeItem()?.status==='candidate',original.id);
     }
     assert.deepEqual(errors,[]);console.log('Flags and global Space passed: durable choices, no metadata overwrite, row/checkbox/button focus, modifier batch selection, text entry and cross-workspace playback.');
+  }catch(error){
+    console.error(await page.evaluate(async()=>({uiStatus:activeItem()?.status,flagWritePending,workspace:desktopWorkspace,focus:document.activeElement?.outerHTML.slice(0,250),bindings:shortcutValues(),stored:(await(await fetch('/api/highlights')).json()).find(row=>row.id===activeId)?.status})));
+    throw error;
   }finally{if(desktop)await desktop.close();if(browser)await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

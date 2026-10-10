@@ -17,12 +17,18 @@ document.querySelector('.timeline').before(reviewStrip);
 reviewStrip.append(markDoneTop);
 statusButtons.closest('.field').classList.add('legacy-status-control');
 let flagWritePending = false;
+function recordReviewDecision(id, source, status) {
+  window.precutReviewDecisionEpoch=(window.precutReviewDecisionEpoch || 0)+1;
+  window.precutReviewDecisions ||= new Map();
+  window.precutReviewDecisions.set(id,{source,status,epoch:window.precutReviewDecisionEpoch});
+}
 async function setReviewFlag(state) {
   const clip = activeItem(); if (!clip || flagWritePending || window.precutDraftRangeActive) return;
   flagWritePending=true; renderReviewStrip();
   try {
     const response=await fetch(`/api/highlights/${clip.id}/flag`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:state})});
     if(!response.ok)throw new Error(await response.text());
+    recordReviewDecision(clip.id,clip.source,state);
     clip.status=state; clip.approved=state==='selected';
     const currentRecord=items.find(item=>item.id===clip.id);
     if(currentRecord){currentRecord.status=state;currentRecord.approved=state==='selected';}
