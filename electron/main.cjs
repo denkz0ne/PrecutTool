@@ -51,13 +51,14 @@ async function prepareConfig(port) {
     config = yaml.parse(fs.readFileSync(userConfigPath, 'utf8')) || {};
   } else {
     config = yaml.parse(fs.readFileSync(examplePath, 'utf8')) || {};
+    configureMediaTools(config, { packaged: app.isPackaged, resourcesPath: process.resourcesPath });
     if (!fs.existsSync(databasePath)) {
       const legacy = await chooseLegacySource();
       if (legacy) {
         if (!fs.existsSync(legacy.databasePath)) {
           throw new Error('The selected legacy configuration points to a database that does not exist. No data was copied.');
         }
-        const counts = migrateLegacyDatabase(legacy.databasePath, databasePath);
+        const counts = migrateLegacyDatabase(legacy.databasePath, databasePath, config.paths.ffprobe);
         config = legacy.config || config;
         await dialog.showMessageBox({
           type: 'info',
@@ -107,8 +108,9 @@ async function chooseLegacySource() {
   return loadLegacySource(selection.filePaths[0]);
 }
 
-function migrateLegacyDatabase(sourcePath, destinationPath) {
+function migrateLegacyDatabase(sourcePath, destinationPath, ffprobePath) {
   const args = ['migrate-db', '--source', sourcePath, '--destination', destinationPath];
+  if (ffprobePath) args.push('--ffprobe', ffprobePath);
   let result;
   if (app.isPackaged) {
     const executable = path.join(process.resourcesPath, 'server', 'PrecutToolServer.exe');

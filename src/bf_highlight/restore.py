@@ -84,7 +84,7 @@ def _preserve_current_app_settings(snapshot_path: Path, staged_path: Path) -> No
         snapshot.close()
 
 
-def validate_restore_source(source_path: Path, active_path: Path) -> Path:
+def validate_restore_source(source_path: Path, active_path: Path, ffprobe: Path | None = None) -> Path:
     """Return a current-schema temporary copy; never modify source or active DB."""
     source_path = Path(source_path).expanduser().resolve(strict=True)
     active_path = Path(active_path).expanduser().resolve(strict=False)
@@ -119,6 +119,11 @@ def validate_restore_source(source_path: Path, active_path: Path) -> Path:
 
         migrated = connect(temporary_path)
         try:
+            if ffprobe is not None:
+                from .ingest import backfill_recording_times
+
+                backfill_recording_times(migrated, Path(ffprobe))
+                migrated.commit()
             migrated.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             migrated.execute("PRAGMA journal_mode=DELETE")
             _check_integrity(migrated)
@@ -154,12 +159,12 @@ def _quarantine_sidecars(database_path: Path, suffix: str) -> tuple[Path, ...]:
     return tuple(moved)
 
 
-def restore_database(active_path: Path, source_path: Path, backup_directory: Path) -> RestoreResult:
+def restore_database(active_path: Path, source_path: Path, backup_directory: Path, ffprobe: Path | None = None) -> RestoreResult:
     """Restore an offline database from a verified backup and preserve rollback state."""
     active_path = Path(active_path).expanduser().resolve(strict=True)
     source_path = Path(source_path).expanduser().resolve(strict=True)
     backup_directory = Path(backup_directory).expanduser().resolve(strict=False)
-    staged_path = validate_restore_source(source_path, active_path)
+    staged_path = validate_restore_source(source_path, active_path, ffprobe=ffprobe)
     quarantined: tuple[Path, ...] = ()
     replaced = False
     try:

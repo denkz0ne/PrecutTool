@@ -11,7 +11,7 @@ LEGACY_TABLES = {"projects", "videos", "events", "highlights"}
 COUNTED_TABLES = ("projects", "videos", "events", "highlights")
 
 
-def migrate_legacy_database(source: str | Path, destination: str | Path) -> dict[str, int]:
+def migrate_legacy_database(source: str | Path, destination: str | Path, ffprobe: str | Path | None = None) -> dict[str, int]:
     """Copy a legacy PrecutTool SQLite snapshot and migrate only the copy."""
     source_path = Path(source).expanduser().resolve()
     destination_path = Path(destination).expanduser().resolve()
@@ -45,6 +45,11 @@ def migrate_legacy_database(source: str | Path, destination: str | Path) -> dict
                 source_db.backup(copied_db)
 
         migrated_db = connect(temporary_path)
+        if ffprobe is not None:
+            from .ingest import backfill_recording_times
+
+            backfill_recording_times(migrated_db, Path(ffprobe))
+            migrated_db.commit()
         migrated_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         migrated_db.execute("PRAGMA journal_mode=DELETE")
         migrated_db.close()

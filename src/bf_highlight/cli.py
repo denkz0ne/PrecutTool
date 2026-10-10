@@ -153,7 +153,7 @@ def command_migrate_db(args: argparse.Namespace) -> int:
     from .migration import migrate_legacy_database
 
     try:
-        counts = migrate_legacy_database(args.source, args.destination)
+        counts = migrate_legacy_database(args.source, args.destination, ffprobe=args.ffprobe)
     except (OSError, ValueError) as exc:
         print(f"Database migration failed: {exc}", file=sys.stderr)
         return 1
@@ -167,7 +167,7 @@ def command_restore_db(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     database = database_path(config)
     try:
-        result = restore_database(database, Path(args.source), database.parent / "backups")
+        result = restore_database(database, Path(args.source), database.parent / "backups", ffprobe=Path(config["paths"]["ffprobe"]))
     except (OSError, ValueError, sqlite3.DatabaseError) as exc:
         print(f"Database restore failed: {exc}", file=sys.stderr)
         return 1
@@ -255,6 +255,7 @@ def build_parser() -> argparse.ArgumentParser:
     migrate = sub.add_parser("migrate-db", help="Safely copy and migrate an existing PrecutTool SQLite database.")
     migrate.add_argument("--source", required=True, help="Existing legacy SQLite database.")
     migrate.add_argument("--destination", required=True, help="New per-user database destination; must not exist.")
+    migrate.add_argument("--ffprobe", default=None, help="Optional ffprobe executable for recovering missing video timestamps.")
     migrate.set_defaults(func=command_migrate_db)
     restore = sub.add_parser("restore-db", help="Restore a verified SQLite backup while the review service is offline.")
     restore.add_argument("--source", required=True, help="SQLite backup to restore; the active DB is never a valid source.")

@@ -664,14 +664,15 @@ function renderSettingsView(){
   settingsView.querySelector("#downloadThirdPartyNotices").onclick = downloadThirdPartyNotices;
   settingsView.querySelector("#diagnosticsText").textContent = JSON.stringify(diagnostics, null, 2);
 }
-async function saveGlobalSettings(){
+async function saveGlobalSettings(refresh=true){
   const values = {auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), vegas_width:Number(document.getElementById("settingVegasWidth").value), vegas_height:Number(document.getElementById("settingVegasHeight").value), vegas_fps:Number(document.getElementById("settingVegasFps").value), slow_motion_high_fps:document.getElementById("settingSlowMotionHfr").checked, preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value), clip_name_pattern:document.getElementById("settingClipNamePattern").value, blockfront_player_uuid:document.getElementById("settingPlayerUuid").value, match_padding_before_seconds:Number(document.getElementById("settingMatchPaddingBefore").value), match_padding_after_seconds:Number(document.getElementById("settingMatchPaddingAfter").value)};
   const response = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({settings:values})});
   const result = await response.json();
-  if (!response.ok) { document.getElementById("settingsStatus").textContent = result.detail || "Could not save settings"; return; }
+  if (!response.ok) { document.getElementById("settingsStatus").textContent = result.detail || "Could not save settings"; return false; }
   appSettings = result; player.volume = Number(result.preview_volume); document.documentElement.style.zoom = String(Number(result.ui_scale));
-  await loadData();
+  if (refresh) await loadData();
   settingsView.querySelector("#settingsStatus").textContent = "Settings saved";
+  return true;
 }
 function updateClipNamePatternPreview(){
   const field = document.getElementById("settingClipNamePattern"), output = document.getElementById("clipNamePatternPreview");
@@ -687,7 +688,7 @@ async function refreshMatchSyncStatus(){
 async function syncMatchesFromSettings(){
   const button = document.getElementById("syncMatches"), output = document.getElementById("matchSyncStatus");
   button.disabled = true; output.textContent = "Syncing recent matches...";
-  try { const response = await fetch("/api/matches/sync", {method:"POST"}); const result = await response.json(); output.textContent = result.ok ? `Synced ${result.fetched} recent matches; older local matches were kept.` : `Sync failed; cached matches remain. ${result.status?.error || result.detail || "API unavailable"}`; await loadData(); }
+  try { if (!await saveGlobalSettings(false)) { output.textContent = "Settings could not be saved; matches were not synced."; return; } const response = await fetch("/api/matches/sync", {method:"POST"}); const result = await response.json(); output.textContent = result.ok ? `Synced ${result.fetched} recent matches; older local matches were kept.` : `Sync failed; cached matches remain. ${result.status?.error || result.detail || "API unavailable"}`; await loadData(); }
   catch (error) { output.textContent = `Sync failed; cached matches remain. ${error.message}`; }
   finally { if (document.getElementById("syncMatches")) document.getElementById("syncMatches").disabled = false; }
 }

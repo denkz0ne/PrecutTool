@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from bf_highlight.cli import build_parser
 from bf_highlight.migration import migrate_legacy_database
@@ -88,6 +89,29 @@ class LegacyDatabaseMigrationTests(unittest.TestCase):
                 self.assertEqual((42.25, "kill"), migrated.execute("SELECT timestamp, event_type FROM events WHERE id=1").fetchone())
                 self.assertEqual(("selected", "ace", "keep"), migrated.execute("SELECT status, tags, notes FROM highlights WHERE id=1").fetchone())
                 self.assertIn("render_dirs", {row[1] for row in migrated.execute("PRAGMA table_info(projects)")})
+
+    def test_migration_backfills_recording_timestamp_from_existing_video_metadata(self):
+        with tempfile.TemporaryDirectory(prefix="PrecutTool migration time ") as tmp:
+            root = Path(tmp)
+            source = root / "legacy.sqlite"
+            destination = root / "new-profile" / "precuttool.sqlite"
+            video = root / "Minecraft 2026.10.08 - 20.46.23.47.DVR.mp4"
+            video.write_bytes(b"synthetic video file")
+            create_legacy_database(source)
+            legacy = sqlite3.connect(source)
+            legacy.execute("UPDATE videos SET path = ? WHERE id = 1", (str(video),))
+            legacy.commit()
+            legacy.close()
+
+            probe = {"format": {"tags": {"creation_time": "2026-10-08T18:46:23.000000Z"}}, "streams": []}
+            with patch("bf_highlight.ingest.probe_media", return_value=probe):
+                migrate_legacy_database(source, destination, ffprobe=Path("ffprobe"))
+
+            with closing(sqlite3.connect(destination)) as migrated:
+                self.assertEqual(
+                    ("2026-10-08T18:46:23Z", "metadata"),
+                    migrated.execute("SELECT recording_time_utc, recording_time_source FROM videos WHERE id=1").fetchone(),
+                )
 
     def test_rejects_a_non_precut_database_without_creating_a_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
