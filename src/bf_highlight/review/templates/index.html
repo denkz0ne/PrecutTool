@@ -104,6 +104,9 @@
     .app.settings-mode .project-view, .app.settings-mode .viewer, .app.settings-mode .timeline, .app.settings-mode .work-spacer, .app.settings-mode #clipToolbar, .app.settings-mode #projectToolbar, .app.settings-mode #projectInspector, .app.settings-mode #clipInspector { display: none !important; }
     .app.settings-mode #settingsToolbar { display: flex; }
     .settings-section { display: grid; gap: 10px; background: #101b2d; border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+    .proposal-panel { border-color: #3478e5; background: #12213a; }
+    .proposal-panel ul { margin: 6px 0 12px; padding-left: 20px; }
+    .proposal-panel details { color: var(--muted); }
     .settings-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     .settings-diagnostics { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); }
     #projectToolbar, #projectInspector { display: none; }
@@ -259,7 +262,7 @@
     <div class="inspector-body" id="clipInspector">
       <button id="detectEvents" class="wide">Detect events</button>
       <section id="videoMatchPanel" class="settings-section"></section>
-      <div class="statusline" id="proposalPanel" hidden></div>
+      <div class="settings-section proposal-panel" id="proposalPanel" role="status" hidden></div>
       <div class="clip-list" id="clipList"></div>
       <label class="field"><span>Name</span><input id="category" type="text"></label>
       <label class="field"><span>Status</span><input id="status" type="hidden"><div class="segmented" id="statusButtons"></div></label>
@@ -396,7 +399,17 @@ function renderProposalPanel(){
   const currentClipList = currentClips.map(clip => `<li>${formatClipTime(clip.start)}–${formatClipTime(clip.end)} · ${escapeHtml(clip.category)} · ${escapeHtml(clip.status)}</li>`).join("") || "<li>No current clips</li>";
   const clipList = clips.map(clip => `<li>${formatClipTime(clip.start)}–${formatClipTime(clip.end)} · ${escapeHtml(clip.category)} · ${escapeHtml(clip.tags)}</li>`).join("") || "<li>No proposed clips</li>";
   panel.hidden = false;
-  panel.innerHTML = `<strong>Redetect proposal · review only</strong><div>Current: ${baseline.length} event(s), ${currentClips.length} clip(s) · Proposed: ${proposed.length} event(s), ${clips.length} clip(s)</div><details><summary>Compare current and proposed events and clips</summary><div>Current event markers</div><ul>${baselineList}</ul><div>Proposed event markers</div><ul>${eventList}</ul><div>Current clip ranges</div><ul>${currentClipList}</ul><div>Proposed clip ranges</div><ul>${clipList}</ul></details><div>Current clips and manual edits have been kept.</div>`;
+  panel.innerHTML = `<strong>Detection found ${proposed.length} event(s) and ${clips.length} proposed clip(s)</strong><div>Current: ${baseline.length} event(s), ${currentClips.length} clip(s) · Proposed results are waiting for your review.</div><details><summary>Compare current and proposed events and clips</summary><div>Current event markers</div><ul>${baselineList}</ul><div>Proposed event markers</div><ul>${eventList}</ul><div>Current clip ranges</div><ul>${currentClipList}</ul><div>Proposed clip ranges</div><ul>${clipList}</ul></details><div>Accepting adds missing events and draft clips. Existing clips and manual edits stay unchanged.</div><button id="applyProposal" class="primary" ${clips.length ? "" : "disabled"}>Create ${clips.length} proposed draft clip(s)</button>`;
+  panel.querySelector("#applyProposal").onclick = async () => {
+    const button = panel.querySelector("#applyProposal"); button.disabled = true;
+    try {
+      const response = await fetch(`/api/videos/${video.id}/detection-proposals/${currentProposal.id}/apply`, {method:"POST"});
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail || "Could not apply proposal");
+      statusLine.textContent = `Created ${result.clips_added} draft clip(s) and added ${result.events_added} event(s)`;
+      await loadData();
+    } catch (error) { statusLine.textContent = error.message; button.disabled = false; }
+  };
 }
 function sourceItems(){ return projectItems().filter(item => item.source === currentSource); }
 function fileName(path){ return path ? path.split(/[\\/]/).pop() : ""; }

@@ -307,6 +307,69 @@ def latest_detection_proposal(conn: sqlite3.Connection, video_id: int) -> dict[s
     }
 
 
+def apply_detection_proposal(conn: sqlite3.Connection, video_id: int, proposal_id: int) -> dict[str, int] | None:
+    """Append a pending detector proposal while preserving all existing review data."""
+    proposal = conn.execute(
+        "SELECT proposed_events_json, proposed_clips_json FROM detection_proposals WHERE id=? AND video_id=? AND status='pending'",
+        (proposal_id, video_id),
+    ).fetchone()
+    if proposal is None:
+        return None
+    events = json.loads(proposal["proposed_events_json"])
+    clips = json.loads(proposal["proposed_clips_json"])
+    existing_events = conn.execute(
+        "SELECT timestamp, event_type FROM events WHERE video_id=?", (video_id,)
+    ).fetchall()
+    event_keys = {(round(float(row["timestamp"]), 3), str(row["event_type"])) for row in existing_events}
+    existing_clips = conn.execute(
+        "SELECT start, end FROM highlights WHERE video_id=?", (video_id,)
+    ).fetchall()
+    clip_ranges = {(round(float(row["start"]), 3), round(float(row["end"]), 3)) for row in existing_clips}
+
+    events_to_add = []
+    for event in events:
+        key = (round(float(event["timestamp"]), 3), str(event["event_type"]))
+        if key in event_keys:
+            continue
+        event_keys.add(key)
+        events_to_add.append((video_id, event["timestamp"], event["event_type"], event["confidence"], json.dumps(event.get("signals", {}), ensure_ascii=False)))
+
+    clips_to_add = []
+    for clip in clips:
+        start, end = round(float(clip["start"]), 3), round(float(clip["end"]), 3)
+        if start < 0 or end <= start:
+            continue
+        key = (start, end)
+        if key in clip_ranges:
+            continue
+        clip_ranges.add(key)
+        clips_to_add.append((
+            video_id, start, end, str(clip.get("category") or "HIGHLIGHT"), "draft",
+            str(clip.get("tags") or ""), str(clip.get("notes") or "AUTO_SCORE: accepted detection proposal"),
+            float(clip.get("confidence") or 0), 0, json.dumps(clip.get("kills", []), ensure_ascii=False),
+        ))
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.executemany(
+            "INSERT INTO events(video_id, timestamp, event_type, confidence, signals_json) VALUES(?, ?, ?, ?, ?)",
+            events_to_add,
+        )
+        conn.executemany(
+            "INSERT INTO highlights(video_id, start, end, category, status, tags, notes, confidence, approved, kills_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            clips_to_add,
+        )
+        cursor = conn.execute("UPDATE detection_proposals SET status='applied' WHERE id=? AND video_id=? AND status='pending'", (proposal_id, video_id))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            return None
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"events_added": len(events_to_add), "clips_added": len(clips_to_add)}
+
+
 def set_detection_job(conn: sqlite3.Connection, video_id: int, state: str, mode: str = "detect", error: str = "") -> None:
     conn.execute(
         """INSERT INTO detection_jobs(video_id, mode, state, error, updated_at) VALUES(?, ?, ?, ?, CURRENT_TIMESTAMP)
