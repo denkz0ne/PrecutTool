@@ -1267,8 +1267,8 @@ document.addEventListener("keydown", async event => {
 showSettings.addEventListener("click", () => app.classList.remove("compact-media-open", "compact-inspector-open"));
 videoList.addEventListener("scroll", () => renderVideoList());
 clipList.addEventListener("scroll", () => renderClipList());
-videoList.addEventListener("keydown", event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); event.stopPropagation(); moveVirtualListFocus(videoList, mediaMode === "clips" ? 74 : 82, event.key === "ArrowDown" ? 1 : -1, renderVideoList); } });
-clipList.addEventListener("keydown", event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); event.stopPropagation(); moveVirtualListFocus(clipList, 76, event.key === "ArrowDown" ? 1 : -1, renderClipList); } });
+videoList.addEventListener("keydown", event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); event.stopPropagation(); moveVirtualListFocus(videoList, (mediaMode === "clips" ? 82 : 66) * desktopScale(), event.key === "ArrowDown" ? 1 : -1, renderVideoList); } });
+clipList.addEventListener("keydown", event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); event.stopPropagation(); moveVirtualListFocus(clipList, 30 * desktopScale(), event.key === "ArrowDown" ? 1 : -1, renderClipList); } });
 window.matchMedia("(max-width: 1278px)").addEventListener("change", () => { app.classList.remove("compact-media-open", "compact-inspector-open"); syncRailButtons(); });
 document.addEventListener("keydown", event => { if (event.key === "Escape") { app.classList.remove("compact-media-open", "compact-inspector-open"); syncRailButtons(); } });
 document.addEventListener("keyup", event => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); finishArrowHold(event.key); } });
