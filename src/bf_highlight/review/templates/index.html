@@ -187,9 +187,17 @@
     .activity-time { flex: 0 0 auto; color: var(--text); font-variant-numeric: tabular-nums; }
     .activity-message { color: #9ff2b6; overflow-wrap: anywhere; }
     .work-spacer { min-height: 0; background: #08111f; }
+    @media (max-width: 1278px) {
+      .app { grid-template-columns: 68px minmax(0, 1fr); }
+      .workarea { grid-column: 2; }
+      .media-panel, .inspector-panel { display: none; position: fixed; top: 0; bottom: 0; z-index: 20; width: min(360px, calc(100vw - 68px)); box-shadow: 12px 0 28px rgba(0,0,0,.45); }
+      .app.compact-media-open .media-panel { display: block; left: 68px; }
+      .app.compact-inspector-open .inspector-panel { display: block; right: 0; }
+    }
   </style>
 </head>
 <body>
+<script src="/static/list_virtualizer.js"></script>
 <main class="app" id="app">
   <nav class="rail">
     <div class="brand">PT</div>
@@ -283,6 +291,26 @@
 </main>
 <script>
 let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionQueue = {paused:false, queued:0, active:0}, detectionStates = {}, appSettings = {}, diagnostics = {}, currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = null, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
+const virtualListItems = new WeakMap();
+function renderVirtualRows(container, rows, rowHeight, renderRow, header = null){
+  virtualListItems.set(container, rows);
+  const scrollTop = container.scrollTop, range = window.PreCutListVirtualizer.visibleRange({count:rows.length,scrollTop,viewportHeight:container.clientHeight,rowHeight,overscan:8});
+  container.replaceChildren();
+  if (header) container.appendChild(header);
+  const top = document.createElement("div"); top.className = "virtual-spacer"; top.style.height = `${range.topSpacer}px`; top.setAttribute("aria-hidden", "true"); container.appendChild(top);
+  for(let index=range.start; index<range.end; index++) { const row=renderRow(rows[index]); row.dataset.virtualIndex=String(index); container.appendChild(row); }
+  const bottom = document.createElement("div"); bottom.className = "virtual-spacer"; bottom.style.height = `${range.bottomSpacer}px`; bottom.setAttribute("aria-hidden", "true"); container.appendChild(bottom);
+  container.scrollTop = scrollTop;
+}
+function moveVirtualListFocus(container, rowHeight, direction, render){
+  const current = Number(container.querySelector(":focus")?.closest("[data-virtual-index]")?.dataset.virtualIndex ?? -1);
+  const count = virtualListItems.get(container)?.length || 0;
+  const next = Math.max(0, Math.min(count - 1, current < 0 ? 0 : current + direction));
+  if (!count) return;
+  container.scrollTop = next * rowHeight; render();
+  const row = container.querySelector(`[data-virtual-index="${next}"]`);
+  (row?.matches("button") ? row : row?.querySelector("button"))?.focus();
+}
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
 const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), settingsView = document.getElementById("settingsView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject"), showSettings = document.getElementById("showSettings");
 async function loadData() {
@@ -391,12 +419,22 @@ for (const statusTarget of [statusLine, projectStatusLine]) {
   new MutationObserver(() => persistStatus(statusTarget.textContent)).observe(statusTarget, {childList: true, characterData: true, subtree: true});
 }
 function syncRailButtons(){
-  showLeft.classList.toggle("active", true);
-  showRight.classList.toggle("active", true);
+  const compact = window.matchMedia("(max-width: 1278px)").matches;
+  showLeft.classList.toggle("active", compact ? app.classList.contains("compact-media-open") : true);
+  showRight.classList.toggle("active", compact ? app.classList.contains("compact-inspector-open") : true);
   showProject.classList.toggle("active", app.classList.contains("project-mode"));
   showSettings.classList.toggle("active", app.classList.contains("settings-mode"));
   inspectorTitle.textContent = app.classList.contains("project-mode") ? "Project settings" : "Inspector";
   inspectorSubtitle.textContent = app.classList.contains("project-mode") ? "Project metadata" : "Clip metadata";
+}
+function toggleCompactDrawer(which){
+  if (!window.matchMedia("(max-width: 1278px)").matches) { showEditor(); return; }
+  const own = which === "media" ? "compact-media-open" : "compact-inspector-open";
+  const other = which === "media" ? "compact-inspector-open" : "compact-media-open";
+  const opening = !app.classList.contains(own);
+  app.classList.remove(other);
+  app.classList.toggle(own, opening);
+  syncRailButtons();
 }
 function setEditorFromClip(clip){
   if (clip) { category.value = clip.category || "HIGHLIGHT"; statusField.value = clip.status || "draft"; tags.value = clip.tags || ""; notes.value = clip.notes || ""; start.value = Number(clip.start).toFixed(2); end.value = Number(clip.end).toFixed(2); }
@@ -407,9 +445,10 @@ function renderVideoList(){
   mediaModeVideos.classList.toggle("active", mediaMode === "videos"); mediaModeClips.classList.toggle("active", mediaMode === "clips");
   renderClipExportActions();
   if (mediaMode === "clips") { renderLibraryClips(); return; }
-  const query = videoSearch.value.trim().toLowerCase(); videoList.innerHTML = "";
-  for (const video of projectVideos()) {
-    if (query && !fileName(video.source).toLowerCase().includes(query)) continue;
+  const query = videoSearch.value.trim().toLowerCase();
+  const filtered = projectVideos().filter(video => !query || fileName(video.source).toLowerCase().includes(query));
+  if (!filtered.length) { videoList.innerHTML = '<div class="row-meta">No videos found.</div>'; return; }
+  renderVirtualRows(videoList, filtered, 82, video => {
     const row = document.createElement("button");
     row.className = `video-row${video.source === currentSource ? " active" : ""}`;
     const doneMark = video.review_status === "done" ? `<span class="done-mark" title="Precut done">OK</span>` : "";
@@ -427,8 +466,8 @@ function renderVideoList(){
       relinkButton.onclick = event => { event.preventDefault(); event.stopPropagation(); relinkVideo(video.id, relinkButton); };
       relinkButton.onkeydown = event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); relinkVideo(video.id, relinkButton); } };
     }
-    row.onclick = () => selectVideo(video.source); videoList.appendChild(row);
-  }
+    row.onclick = () => selectVideo(video.source); return row;
+  });
 }
 function renderClipExportActions(){
   const clipsMode = mediaMode === "clips";
@@ -464,28 +503,27 @@ function renderProjectSelector(){
   projectSelector.value = projects.some(project => String(project.id) === currentValue) ? currentValue : String(activeProjectId);
 }
 function renderLibraryClips(){
-  const query = videoSearch.value.trim().toLowerCase(); videoList.innerHTML = "";
+  const query = videoSearch.value.trim().toLowerCase();
   const clips = projectItems().filter(clip => {
     const text = `${fileName(clip.source)} ${clip.category} ${clip.status} ${clip.tags}`.toLowerCase();
     return clipStatusFilters.has(clip.status) && (!query || text.includes(query));
   });
   if (!clips.length) { const empty = document.createElement("div"); empty.className = "row-meta"; empty.textContent = "No clips found."; videoList.appendChild(empty); return; }
-  for (const clip of clips) {
+  renderVirtualRows(videoList, clips, 74, clip => {
     const marked = exportSelection.has(clip.id);
     const row = document.createElement("button"); row.className = `clip-row${clip.id === activeId ? " active" : ""}${marked ? " export-marked" : ""}`;
     row.innerHTML = `<span class="title-line">${marked ? '<span class="export-mark" title="Marked for VEGAS export">&#10003;</span>' : ""}<span class="row-title">${escapeHtml(labelFor(clip))}</span></span><span class="row-meta"><span class="pill ${statusClass(clip.status)}">${escapeHtml(clip.status)}</span><span>${escapeHtml(fileName(clip.source))}</span><span>${Number(clip.start).toFixed(2)} - ${Number(clip.end).toFixed(2)}s</span>${clip.tags ? `<span>${escapeHtml(clip.tags)}</span>` : ""}</span>`;
     row.onclick = event => { if (event.ctrlKey || event.metaKey) { toggleExportSelection(clip.id); return; } selectClipFromLibrary(clip.id); };
-    videoList.appendChild(row);
-  }
+    return row;
+  });
 }
 function renderClipList(){
-  const clips = sourceItems(); clipList.innerHTML = "";
+  const clips = sourceItems();
   const header = document.createElement("div");
   header.className = "clip-navigator-header";
   header.innerHTML = `<span>Clips in this video</span><span class="clip-navigator-count">${clips.length}</span>`;
-  clipList.appendChild(header);
-  if (!clips.length) { const empty = document.createElement("div"); empty.className = "row-meta"; empty.textContent = "No clips yet. Move playhead and use Add new."; clipList.appendChild(empty); return; }
-  for (const clip of clips) {
+  if (!clips.length) { clipList.replaceChildren(header); const empty = document.createElement("div"); empty.className = "row-meta"; empty.textContent = "No clips yet. Move playhead and use Add new."; clipList.appendChild(empty); return; }
+  renderVirtualRows(clipList, clips, 76, clip => {
     const row = document.createElement("div");
     const isActive = clip.id === activeId;
     const status = clip.status || "draft";
@@ -496,8 +534,8 @@ function renderClipList(){
     row.querySelector("[data-play-clip]").onclick = () => playClip(clip.id);
     const exportButton = row.querySelector("[data-export-clip]");
     if (exportButton) exportButton.onclick = () => exportSelectedClip(clip.id, exportButton);
-    clipList.appendChild(row);
-  }
+    return row;
+  }, header);
 }
 function renderStatusButtons(){
   const current = statusField.value || "draft"; statusButtons.innerHTML = "";
@@ -586,6 +624,7 @@ function renderSettingsView(){
     <section class="settings-section"><h3>Playback & display</h3><label class="field"><span>Preview volume</span><input id="settingPreviewVolume" type="range" min="0" max="1" step="0.05" value="${Number(s.preview_volume ?? 1)}"></label><label class="field"><span>Interface scale</span><input id="settingUiScale" type="number" min="0.8" max="1.5" step="0.05" value="${Number(s.ui_scale ?? 1)}"></label></section>
     <div class="actions"><button id="saveGlobalSettings" class="primary">Save settings</button><span id="settingsStatus" class="statusline"></span></div>
     <section class="settings-section"><h3>Diagnostics & data safety</h3><div class="settings-row"><button id="refreshDiagnostics">Refresh diagnostics</button><button id="clearTemporaryCache">Clear temporary cache</button><button id="downloadDatabaseBackup">Download database backup</button><button id="restoreDatabaseBackup">Restore database backup</button><button id="downloadDiagnosticsBundle">Download redacted diagnostics</button><span id="backupStatus" class="statusline" role="status" aria-live="polite"></span></div><div class="settings-diagnostics" id="diagnosticsText"></div><p class="panel-subtitle">Cache clearing removes only Chromium caches. Restore replaces project data from a selected SQLite backup. Current global settings and local app profile are preserved; a verified snapshot of the current database is kept for rollback. Media and VEGAS projects are not changed.</p></section>
+    <section class="settings-section"><h3>Keyboard shortcuts</h3><div class="row-meta"><span>Space: play/pause</span><span>← / →: seek</span><span>A / S: seek one second</span><span>Q / W: seek one frame</span><span>X / C: set clip start/end</span><span>N: add clip</span><span>P: mark selected</span><span>Enter: save selection</span><span>Delete: delete current clip</span></div><p class="panel-subtitle">Shortcuts pause while a button, link, or text field has focus. Use unmodified keys.</p></section>
     <section class="settings-section"><h3>Third-party licenses</h3><div class="settings-row"><button id="downloadThirdPartyNotices">Download third-party notices</button></div><p class="panel-subtitle">PrecutTool uses FFmpeg under LGPL v3. This bundle includes the shipped FFmpeg, Python, Electron/Chromium and YAML license notices. The matching FFmpeg source offer is published beside the Windows release assets.</p></section>`;
   document.documentElement.style.zoom = String(Number(s.ui_scale ?? 1));
   settingsView.querySelector("#saveGlobalSettings").onclick = saveGlobalSettings;
@@ -1146,10 +1185,11 @@ document.getElementById("save").onclick = () => save(false); document.getElement
 document.getElementById("newProjectTop").onclick = createProject; document.getElementById("archiveProjectTop").onclick = archiveProject; document.getElementById("deleteProjectTop").onclick = deleteProject; document.getElementById("scanFoldersTop").onclick = scanProjectFolders; document.getElementById("saveProject").onclick = () => saveProjectSettings(false); document.getElementById("addProjectFolder").onclick = () => browseFolder("projectInputFolders", true);
 document.querySelectorAll(".browse-folder").forEach(button => { button.onclick = () => browseFolder(button.dataset.folderTarget, button.dataset.folderAppend === "true"); });
 function showEditor(){ app.classList.remove("project-mode", "settings-mode"); syncRailButtons(); }
-document.getElementById("showLeft").onclick = showEditor; document.getElementById("showRight").onclick = showEditor; showProject.onclick = () => { app.classList.remove("settings-mode"); app.classList.add("project-mode"); syncRailButtons(); renderProjectView(); renderProjectInspector(); autoRefreshProjectRenders(); };
+document.getElementById("showLeft").onclick = () => toggleCompactDrawer("media"); document.getElementById("showRight").onclick = () => toggleCompactDrawer("inspector"); showProject.onclick = () => { app.classList.remove("settings-mode", "compact-media-open", "compact-inspector-open"); app.classList.add("project-mode"); syncRailButtons(); renderProjectView(); renderProjectInspector(); autoRefreshProjectRenders(); };
 showSettings.onclick = () => { app.classList.remove("project-mode"); app.classList.add("settings-mode"); syncRailButtons(); renderSettingsView(); };
 document.addEventListener("keydown", async event => {
-  const target = event.target, isTyping = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable;
+  const target = event.target, isTyping = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable || target.tagName === "BUTTON" || target.tagName === "A";
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   if (isTyping) return;
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); if (!event.repeat) startArrowHold(event.key); return; }
   if (event.code === "Space") { event.preventDefault(); manualTogglePlay(); return; }
@@ -1167,6 +1207,13 @@ document.addEventListener("keydown", async event => {
     case "p": event.preventDefault(); if (activeItem()) { statusField.value = "selected"; save(true); } break;
   }
 });
+showSettings.addEventListener("click", () => app.classList.remove("compact-media-open", "compact-inspector-open"));
+videoList.addEventListener("scroll", () => renderVideoList());
+clipList.addEventListener("scroll", () => renderClipList());
+videoList.addEventListener("keydown", event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); event.stopPropagation(); moveVirtualListFocus(videoList, mediaMode === "clips" ? 74 : 82, event.key === "ArrowDown" ? 1 : -1, renderVideoList); } });
+clipList.addEventListener("keydown", event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); event.stopPropagation(); moveVirtualListFocus(clipList, 76, event.key === "ArrowDown" ? 1 : -1, renderClipList); } });
+window.matchMedia("(max-width: 1278px)").addEventListener("change", () => { app.classList.remove("compact-media-open", "compact-inspector-open"); syncRailButtons(); });
+document.addEventListener("keydown", event => { if (event.key === "Escape") { app.classList.remove("compact-media-open", "compact-inspector-open"); syncRailButtons(); } });
 document.addEventListener("keyup", event => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); finishArrowHold(event.key); } });
 syncRailButtons();
 loadData();

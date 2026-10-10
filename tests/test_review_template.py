@@ -16,6 +16,23 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertIn('clearTemporaryCacheFromSettings()', html)
         self.assertIn('precutToolDesktop.clearTemporaryCache()', html)
 
+    def test_compact_layout_uses_exclusive_overlay_drawers(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+        self.assertIn("@media (max-width: 1278px)", html)
+        self.assertIn("compact-media-open .media-panel", html)
+        self.assertIn("compact-inspector-open .inspector-panel", html)
+        self.assertIn('app.classList.remove(other)', html)
+        self.assertIn('event.key === "Escape"', html)
+
+    def test_virtualized_lists_and_shortcut_focus_guards_are_present(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+        self.assertIn('src="/static/list_virtualizer.js"', html)
+        self.assertIn("renderVirtualRows(videoList, filtered, 82", html)
+        self.assertIn("renderVirtualRows(videoList, clips, 74", html)
+        self.assertIn("renderVirtualRows(clipList, clips, 76", html)
+        self.assertIn('target.tagName === "BUTTON" || target.tagName === "A"', html)
+        self.assertIn("Shortcuts pause while a button, link, or text field has focus", html)
+
     def test_keyboard_shortcuts_are_present(self):
         html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
 

@@ -16,6 +16,23 @@ import bf_highlight.review.app as review_app
 
 
 class SettingsTests(unittest.TestCase):
+    def test_virtualizer_asset_is_served_with_review_app(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root), "paths": {"database": str(root / "state.sqlite"), "export_json": str(root / "export.json")}}
+            logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
+            try:
+                with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
+                    with TestClient(create_app(config)) as client:
+                        response = client.get("/static/list_virtualizer.js", headers={"Authorization": "Bearer test-only-token"})
+                        self.assertEqual(200, response.status_code)
+                        self.assertIn("visibleRange", response.text)
+            finally:
+                for handler in list(logger.handlers):
+                    if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):
+                        logger.removeHandler(handler)
+                        handler.close()
+
     def test_settings_defaults_and_values_survive_database_reopen(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.sqlite"

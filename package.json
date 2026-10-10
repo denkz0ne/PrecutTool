@@ -8,7 +8,7 @@
     "build:server": "py -3.12 -m venv .venv-build && .venv-build\\Scripts\\python.exe -m pip install -r requirements-desktop-lock.txt && .venv-build\\Scripts\\python.exe scripts/build_server.py",
     "prepare:ffmpeg": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Prepare-FFmpeg.ps1",
     "build:win": "npm run build:server && npm run prepare:ffmpeg && electron-builder --win nsis portable",
-    "test:desktop": "node --test tests/electron_migration.test.cjs",
+    "test:desktop": "node --test tests/electron_migration.test.cjs tests/database_restore_coordinator.test.cjs tests/electron_maintenance.test.cjs tests/test_list_virtualizer.cjs",
     "start": "electron ."
   },
   "dependencies": {

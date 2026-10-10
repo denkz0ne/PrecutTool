@@ -19,6 +19,7 @@ from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
@@ -312,6 +313,7 @@ def project_export_defaults(project_id: int) -> tuple[str, str]:
 def create_app(config: dict) -> FastAPI:
     app = FastAPI(title="PrecutTool")
     templates = Jinja2Templates(directory=str(ROOT / "src" / "bf_highlight" / "review" / "templates"))
+    app.mount("/static", StaticFiles(directory=str(ROOT / "src" / "bf_highlight" / "review" / "static")), name="static")
     db_path = project_path(config, config["paths"]["database"])
     desktop_token = os.environ.get("PRECUTTOOL_AUTH_TOKEN", "")
     staged_exports: dict[str, dict[str, Any]] = {}

@@ -37,6 +37,8 @@ command = [
     "--add-data",
     "src/bf_highlight/review/templates;src/bf_highlight/review/templates",
     "--add-data",
+    "src/bf_highlight/review/static;src/bf_highlight/review/static",
+    "--add-data",
     "scripts/BuildBlockFrontProject.cs;scripts",
     "--add-data",
     "scripts/ValidateVegasMarkers.cs;scripts",
