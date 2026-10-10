@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, nativeTheme } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -165,13 +165,17 @@ async function waitForBackend(url) {
 }
 
 function createWindow() {
+  nativeTheme.themeSource = 'dark';
   appWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
+    width: 1600,
+    height: 1000,
     minWidth: 960,
     minHeight: 640,
     show: false,
     title: 'PrecutTool',
+    backgroundColor: '#191a1c',
+    autoHideMenuBar: true,
+    icon: path.join(__dirname, 'assets', 'precuttool.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       additionalArguments: [`--precuttool-version=${APP_VERSION}`],
@@ -181,6 +185,25 @@ function createWindow() {
       webSecurity: true,
     },
   });
+  const interfaceScale = step => appWindow?.webContents.send('precuttool:interface-scale-step', step);
+  appWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
+    if (['=', '+', '-', '0'].includes(input.key)) {
+      event.preventDefault();
+      interfaceScale(input.key === '0' ? 0 : input.key === '-' ? -0.05 : 0.05);
+    }
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'fileMenu' }, { role: 'editMenu' },
+    { label: 'View', submenu: [
+      { label: 'Increase interface size', accelerator: 'CmdOrCtrl+=', click: () => interfaceScale(0.05) },
+      { label: 'Decrease interface size', accelerator: 'CmdOrCtrl+-', click: () => interfaceScale(-0.05) },
+      { label: 'Reset interface size', accelerator: 'CmdOrCtrl+0', click: () => interfaceScale(0) },
+      { type: 'separator' }, { role: 'togglefullscreen' },
+    ] }, { role: 'windowMenu' },
+  ]));
+  appWindow.webContents.setZoomFactor(1);
+  appWindow.webContents.setVisualZoomLevelLimits(1, 1);
   appWindow.webContents.session.webRequest.onBeforeSendHeaders(
     { urls: [`${baseUrl}/*`] },
     (details, callback) => {

@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any, Callable
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -35,6 +35,7 @@ from ..engagement import make_highlights
 from ..export import export_master, export_vegas
 from ..final_renders import list_final_renders, scan_final_renders
 from ..statistics import project_statistics
+from ..thumbnails import source_thumbnail
 from ..ffmpeg import VIDEO_EXTENSIONS, iter_videos
 from ..ingest import backfill_recording_times, file_hash, media_info
 from ..media_delete import assert_video_delete_allowed, send_to_recycle_bin
@@ -1317,6 +1318,33 @@ def create_app(config: dict) -> FastAPI:
             return result
         finally:
             db.close()
+
+    @app.get("/api/videos/{video_id}/events")
+    def source_events(video_id: int):
+        db = conn()
+        try:
+            if not db.execute("SELECT id FROM videos WHERE id=?", (video_id,)).fetchone():
+                raise HTTPException(status_code=404, detail="Video not found.")
+            return [dict(row) for row in db.execute("SELECT id, timestamp, event_type, confidence FROM events WHERE video_id=? ORDER BY timestamp, id", (video_id,))]
+        finally:
+            db.close()
+
+    @app.get("/api/videos/{video_id}/thumbnail")
+    def thumbnail(video_id: int, time: float = Query(default=0, ge=0, le=864000)):
+        db = conn()
+        try:
+            video = db.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+        finally:
+            db.close()
+        if video is None:
+            raise HTTPException(status_code=404, detail="Video not found.")
+        try:
+            path = source_thumbnail(dict(video), time, str(config["paths"].get("ffmpeg", "ffmpeg")), db_path.parent / "thumbnails")
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (ValueError, subprocess.SubprocessError, OSError) as exc:
+            raise HTTPException(status_code=422, detail="Source preview could not be decoded. The original video is unchanged.") from exc
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.post("/api/videos/{video_id}/match")
     def update_video_match(video_id: int, request: VideoMatchUpdate):

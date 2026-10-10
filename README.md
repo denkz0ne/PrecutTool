@@ -2,7 +2,7 @@
 
 **PrecutTool** je lokálna desktopová aplikácia pre Windows, ktorá zrýchľuje cestu od dlhých herných záznamov cez detekciu udalostí a ručný výber highlightov až po strih v **VEGAS Pro** a kontrolu finálnych renderov.
 
-> **Stav repozitára (2026-10-10):** Repozitár je súkromný a aplikácia je určená len na osobné použitie; PrecutTool nemá produktovú licenciu a distribúcia aplikácie nie je plánovaná. Lokálne projekty, databázy, nahrávky a exporty zostávajú mimo Git. Redizajn Review workflowu je samostatne sledovaný v [issue #4](https://github.com/denkz0ne/PrecutTool/issues/4).
+> **Stav repozitára (2026-10-10):** Repozitár je súkromný a aplikácia je určená len na osobné použitie; PrecutTool nemá produktovú licenciu a distribúcia aplikácie nie je plánovaná. Lokálne projekty, databázy, nahrávky a exporty zostávajú mimo Git. Schválený desktopový redizajn pracovných plôch je implementovaný vo verzii 0.6.0; vizuálne a workflow overenie je v [issue #4](https://github.com/denkz0ne/PrecutTool/issues/4).
 
 ## Cieľový workflow
 
@@ -85,3 +85,7 @@ Audit, obmedzenia migrácie a rollback sú v [docs/BASELINE_AUDIT.md](docs/BASEL
 ## Repozitár
 
 https://github.com/denkz0ne/PrecutTool
+
+### Desktop UI acceptance (synthetic profile only)
+
+Generate an isolated profile with `py -3.12 scripts/create_ui_fixture.py --root work/ui-profile --ffmpeg dist/ffmpeg/ffmpeg.exe`, start the review service from its generated YAML, and run `npm run test:ui`. The test requires Chrome (or Playwright Chromium with `PRECUTTOOL_TEST_BROWSER=chromium`). For the packaged app run `node tests/ui_redesign.cjs --exe dist/win-unpacked/PrecutTool.exe --profile work/ui-profile`; it controls and restarts only that explicit synthetic profile. Screenshots go to ignored `work/ui-acceptance/`. The test covers real clip/match editing and preflight cancellation, timeline drag, three-video resume, settings, responsive scale/ratios, compact panes, empty/error states and virtualization.

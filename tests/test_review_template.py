@@ -27,9 +27,11 @@ class ReviewTemplateTests(unittest.TestCase):
 
     def test_compact_layout_uses_exclusive_overlay_drawers(self):
         html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
-        self.assertIn("@media (max-width: 1278px)", html)
-        self.assertIn("compact-media-open .media-panel", html)
-        self.assertIn("compact-inspector-open .inspector-panel", html)
+        css = Path("src/bf_highlight/review/static/desktop.css").read_text(encoding="utf-8")
+        workspaces = Path("src/bf_highlight/review/static/workspaces.js").read_text(encoding="utf-8")
+        self.assertIn("innerWidth / scale <= 1278", workspaces)
+        self.assertIn("compact-media-open .media-panel", css)
+        self.assertIn("compact-inspector-open .inspector-panel", css)
         self.assertIn('app.classList.remove(other)', html)
         self.assertIn('event.key === "Escape"', html)
 

@@ -1,6 +1,6 @@
 {
   "name": "precuttool-desktop",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "private": true,
   "description": "PrecutTool desktop shell for Windows",
   "main": "electron/main.cjs",
@@ -9,14 +9,16 @@
     "prepare:ffmpeg": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Prepare-FFmpeg.ps1",
     "build:win": "npm run build:server && npm run prepare:ffmpeg && electron-builder --win nsis portable",
     "test:desktop": "node --test tests/electron_migration.test.cjs tests/database_restore_coordinator.test.cjs tests/electron_maintenance.test.cjs tests/test_list_virtualizer.cjs",
-    "start": "electron ."
+    "start": "electron .",
+    "test:ui": "node tests/ui_redesign.cjs"
   },
   "dependencies": {
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "electron": "44.7.0",
-    "electron-builder": "26.15.3"
+    "electron-builder": "26.15.3",
+    "playwright": "1.62.1"
   },
   "build": {
     "appId": "com.denkz0ne.precuttool",
@@ -49,7 +51,8 @@
         "nsis",
         "portable"
       ],
-      "artifactName": "PrecutTool-${version}-${arch}.${ext}"
+      "artifactName": "PrecutTool-${version}-${arch}.${ext}",
+      "icon": "electron/assets/precuttool.ico"
     },
     "nsis": {
       "artifactName": "PrecutTool-${version}-Setup-${arch}.${ext}",

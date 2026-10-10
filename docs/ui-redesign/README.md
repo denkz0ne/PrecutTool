@@ -92,3 +92,7 @@ Use Settings v1: task categories at left, compact aligned controls, clear save/s
 - [ ] Show Project, Review, Export and Settings in the packaged app at desktop and compact sizes using synthetic data, including empty/loading/error/large-library states.
 - [ ] Existing regression and relevant UI checks pass; include before/after visual comparisons in issue #4.
 - [ ] Keep issue #4 open until the full visual and workflow acceptance is demonstrated; incremental styling alone does not satisfy it.
+
+## Additional owner requirement — responsive interface scale
+
+The owner requires adaptation to window width, height and aspect ratio. Settings scale must size text, controls and spacing independently of viewport/media sizing; whole-page zoom is not acceptable. Compact drawers, scrolling tables and pane resizing retain accessible operations at 0.8–1.5 scale. Native Ctrl +/− and Ctrl 0 use this same preference.

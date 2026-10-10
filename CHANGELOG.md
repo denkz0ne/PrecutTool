@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 — 2026-10-10
+
+- Implemented the approved compact desktop redesign: persistent Projects / Review / Export / Settings workspaces, neutral flat surfaces, slim commands and a persistent status bar.
+- Review now has source thumbnails, individual source-event markers, a dense clip table below the timeline and a compact text-only match/clip inspector. Existing source-time editing, event timestamps and detector proposals are retained.
+- Added persistent per-project/per-video review context, resizable panes, cross-video export filters/selection and a dense durable export history. Settings are grouped by task and retain unsaved values across categories.
+- Interface scale changes fonts, controls and spacing through relative units instead of page zoom. Layout responds to width, height and aspect ratio; compact drawers retain access to sources and options. Native Ctrl +/− and Ctrl 0 use the same saved scale preference.
+- Added synthetic browser/desktop acceptance for edits, marker/range fidelity, restart context, six window/scale combinations, empty/error states and a 5,000-row library.
+
 ## 0.5.3 — 2026-10-10
 
 - Made pending redetection results visible in the clip Inspector; the previous proposal element inherited a visually hidden status-text style.
