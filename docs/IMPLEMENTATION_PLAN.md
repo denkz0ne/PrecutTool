@@ -119,7 +119,7 @@ Use code review and passing tests before merging high-risk schema/export/packagi
 
 ## Test data policy
 
-Keep large recordings, proprietary game footage, local `.veg` projects, secrets, application DB and rendered outputs **outside public repo**. Prefer tiny generated test data for algorithm tests. When sample frames from gameplay are truly necessary, obtain user approval and anonymize names and sensitive overlays. `.gitignore` must exclude local DBs, renders and cache.
+Keep large recordings, proprietary game footage, local `.veg` projects, secrets, application DB and rendered outputs **outside the repository**, regardless of its visibility. Prefer tiny generated test data for algorithm tests. When sample frames from gameplay are truly necessary, obtain user approval and anonymize names and sensitive overlays. `.gitignore` must exclude local DBs, renders and cache.
 
 ## Progress ledger to maintain
 

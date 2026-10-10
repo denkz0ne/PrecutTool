@@ -35,7 +35,7 @@ Baseline tests on the original source passed: `py -3.12 -m pytest -q` → 47 pas
 - Preserve video metadata, review states, clip boundaries, names, tags, notes, event timestamps, and export history.
 - Preserve manual clip editing, candidate/selected/used status controls, keyboard editing, folder browsing, safe video deletion, and scan/detection queue behavior.
 - Preserve the working VEGAS bridge and its media preparation path until a replacement passes real VEGAS 21 acceptance.
-- Keep recordings, generated media, local settings, SQLite files, logs, and `.veg` files outside this public repository.
+- Keep recordings, generated media, local settings, SQLite files, logs, and `.veg` files outside the repository, including while it is private.
 
 ## Migration and rollback
 

@@ -2,7 +2,7 @@
 
 **PrecutTool** je lokálna desktopová aplikácia pre Windows, ktorá zrýchľuje cestu od dlhých herných záznamov cez detekciu udalostí a ručný výber highlightov až po strih v **VEGAS Pro** a kontrolu finálnych renderov.
 
-> **Stav repozitára (2026-10-09):** Migrovaný baseline sa postupne prerába pre desktopovú aplikáciu. Záloha zdrojového stavu je vo vetve `chore/import-legacy-source`; lokálne projekty, databázy, nahrávky, exporty a osobná konfigurácia zostávajú mimo verejného repozitára. Windows balenie je vo vývoji a zatiaľ nejde o finálny release.
+> **Stav repozitára (2026-10-10):** Repozitár je súkromný a aplikácia je určená len na osobné použitie; PrecutTool nemá otvorenú produktovú licenciu a distribúcia aplikácie nie je plánovaná. Záloha zdrojového stavu je vo vetve `chore/import-legacy-source`; lokálne projekty, databázy, nahrávky, exporty a osobná konfigurácia zostávajú mimo Git. Windows balenie ešte prechádza akceptačnými bránami.
 
 ## Cieľový workflow
 

@@ -40,7 +40,7 @@ Start from:
 
 ## Security and repo hygiene
 
-- Repository is **PUBLIC**. Never push recordings, personal clips, screenshots containing account details, full system paths with personal info, API keys, `.env`, databases, FFmpeg binaries without license checks, `.veg` originals or finished renders.
+- Repository is **PRIVATE** for the owner's personal use. Keep it private; never push recordings, personal clips, screenshots containing account details, full system paths with personal info, API keys, `.env`, databases, FFmpeg binaries without license checks, `.veg` originals or finished renders. Do not add a PrecutTool product license or publish the app unless the owner changes this direction.
 - Avoid storing filenames/paths/usernames from the user's workstation in issue bodies or diagnostic examples.
 - Use secret-free fixtures with synthetic/test generated video sequences where possible. Keep local media outside repo with ignored folder.
 - Prefer low-privilege local IPC; secure Electron preload, isolate renderer, don't load external HTML or enable Node in renderer.
