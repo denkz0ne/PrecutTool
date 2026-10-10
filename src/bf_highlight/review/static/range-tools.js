@@ -28,7 +28,7 @@ function beginNewRange() {
   previousRangeClip = activeId; draftRange = true; window.precutDraftRangeActive = true; activeId = null;
   draftProject = activeProjectId; draftSource = currentSource;
   workStart = clampTime(player.currentTime || 0); workEnd = Math.min(durationLimit(), workStart + 1);
-  setEditorFromClip(null);
+  editorFieldsBeforeRangeTools(null);
   render(); updateRangeTools();
 }
 function cancelNewRange() {
@@ -79,6 +79,13 @@ for (const [field, boundary] of [[start, 'start'], [end, 'end']]) field.addEvent
 });
 const timelineBeforeRangeTools = renderTimeline;
 renderTimeline = function () { timelineBeforeRangeTools(); updateRangeTools(); };
+const editorFieldsBeforeRangeTools = setEditorFromClip;
+setEditorFromClip = function (clip) {
+  if (draftRange && !clip) {
+    start.value = workStart.toFixed(3); end.value = workEnd.toFixed(3);
+    renderStatusButtons(); renderTagBadges();
+  } else editorFieldsBeforeRangeTools(clip);
+};
 const editorBeforeRangeTools = renderEditor;
 renderEditor = function () {
   updateRangeTools();
