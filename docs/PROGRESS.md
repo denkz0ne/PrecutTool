@@ -61,3 +61,5 @@ VFR diagnostic fixture: a two-second 320×180 source with 60 FPS then 30 FPS sec
 Local build target: 0.7.0 installer + portable; private repository, no GitHub binaries. The build uses the existing pinned venv to avoid attempting to replace a running interpreter.
 
 0.7.0 final polish: inherited ROI/event choices update the preview immediately; named presets support slash-containing names; ten newly introduced workflow/publishing commands are available as unassigned configurable shortcuts (73 commands total).
+
+CI installation correction: broad text replacement during the 0.7.0 version bump had also changed transitive source-map metadata without its matching integrity hash. Restored all dependency entries from the verified main lockfile and updated only the root application version. Shipped app code and runtime dependencies are unchanged by this correction.
