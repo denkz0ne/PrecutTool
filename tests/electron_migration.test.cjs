@@ -54,6 +54,11 @@ test('preload exposes only the narrow database restore IPC operation', async () 
   assert.equal(exposed.deletePath, undefined);
 });
 
+test('packaged app supports an explicit isolated user-data profile before startup', () => {
+  const main = fs.readFileSync(path.resolve(__dirname, '../electron/main.cjs'), 'utf8');
+  assert.match(main, /PRECUTTOOL_USER_DATA[\s\S]*?app\.setPath\('userData', isolatedUserData\)/);
+});
+
 test('packaged runtime uses bundled FFmpeg tools while development keeps configured paths', () => {
   const packaged = configureMediaTools({ paths: { ffmpeg: 'external-ffmpeg', ffprobe: 'external-ffprobe' } }, {
     packaged: true,

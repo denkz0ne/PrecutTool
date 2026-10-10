@@ -31,4 +31,4 @@ This file lists **unresolved** decisions, not assumptions to be implemented as s
 
 No change to legacy data and no destructive choice should be made from these open questions.
 
-- **2026-10-10 — Local restore preference behavior:** database restore imports project records/settings from the selected backup while preserving current global pp_settings (including last active project selection) from a verified current snapshot. This implements the previously authorized preservation scope. No open decision remains.
+- **2026-10-10 — Local restore preference behavior:** database restore imports project records and project-level settings from the selected backup while preserving current global app_settings (including last active project selection) from a verified current snapshot. This implements the previously authorized preservation scope. No open decision remains.

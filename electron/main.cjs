@@ -11,6 +11,12 @@ const { chooseDatabaseBackup, coordinateDatabaseRestore } = require('./database-
 const { clearChromiumCache } = require('./maintenance.cjs');
 const APP_VERSION = require('../package.json').version;
 
+if (process.env.PRECUTTOOL_USER_DATA) {
+  const isolatedUserData = path.resolve(process.env.PRECUTTOOL_USER_DATA);
+  fs.mkdirSync(isolatedUserData, { recursive: true });
+  app.setPath('userData', isolatedUserData);
+}
+
 let backend = null;
 let authToken = null;
 let appWindow = null;
