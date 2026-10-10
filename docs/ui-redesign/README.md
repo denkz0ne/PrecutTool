@@ -82,13 +82,21 @@ Use Settings v1: task categories at left, compact aligned controls, clear save/s
 
 ## Acceptance checklist
 
-- [ ] Packaged desktop UI closely matches Review v2 and the approved Project / Export / Settings references, with consistent shared controls.
-- [ ] Source library, player, timeline, clip table and inspector form one coherent Review workspace.
-- [ ] Timeline source-time semantics, individual markers, independent playhead and draggable clip bounds retain existing behavior.
-- [ ] Compact clip table shows five or more rows at the reference size, with aligned times, concise event/state summaries and no thumbnails.
-- [ ] Match and duplicate selected-clip thumbnails are absent; the inspector follows v2 density and hierarchy.
-- [ ] Review three or more videos without losing project/filter/video/clip/playhead context; verify selection synchronizes across panes.
-- [ ] DONE → UnDONE/DRAFT, edited bounds, tags, titles, match corrections and export history retain their existing semantics and survive restart.
-- [ ] Show Project, Review, Export and Settings in the packaged app at desktop and compact sizes using synthetic data, including empty/loading/error/large-library states.
-- [ ] Existing regression and relevant UI checks pass; include before/after visual comparisons in issue #4.
-- [ ] Keep issue #4 open until the full visual and workflow acceptance is demonstrated; incremental styling alone does not satisfy it.
+- [x] Packaged desktop UI closely matches Review v2 and the approved Project / Export / Settings references, with consistent shared controls.
+- [x] Source library, player, timeline, clip table and inspector form one coherent Review workspace.
+- [x] Timeline source-time semantics, individual markers, independent playhead and draggable clip bounds retain existing behavior.
+- [x] Compact clip table shows five or more rows at the reference size, with aligned times, concise event/state summaries and no thumbnails.
+- [x] Match and duplicate selected-clip thumbnails are absent; the inspector follows v2 density and hierarchy.
+- [x] Review three or more videos without losing project/filter/video/clip/playhead context; verify selection synchronizes across panes.
+- [x] DONE → UnDONE/DRAFT, edited bounds, tags, titles, match corrections and export history retain their existing semantics and survive restart.
+- [x] Show Project, Review, Export and Settings in the packaged app at desktop and compact sizes using synthetic data, including empty/loading/error/large-library states.
+- [x] Existing regression and relevant UI checks pass; include before/after visual comparisons in issue #4.
+- [x] Keep issue #4 open until the full visual and workflow acceptance is demonstrated; incremental styling alone does not satisfy it.
+
+## Additional owner requirement — responsive interface scale
+
+The owner requires adaptation to window width, height and aspect ratio. Settings scale must size text, controls and spacing independently of viewport/media sizing; whole-page zoom is not acceptable. Compact drawers, scrolling tables and pane resizing retain accessible operations at 0.8–1.5 scale. Native Ctrl +/− and Ctrl 0 use this same preference.
+
+## Implementation evidence
+
+The approved redesign is implemented in local 0.6.0. See [packaged screenshots, visual comparison and workflow acceptance](acceptance-0.6.0/README.md). Source CI/merge is tracked in [PR #15](https://github.com/denkz0ne/PrecutTool/pull/15); issue #4 is closed only after that final gate.

@@ -190,14 +190,9 @@
     .activity-time { flex: 0 0 auto; color: var(--text); font-variant-numeric: tabular-nums; }
     .activity-message { color: #9ff2b6; overflow-wrap: anywhere; }
     .work-spacer { min-height: 0; background: #08111f; }
-    @media (max-width: 1278px) {
-      .app { grid-template-columns: 68px minmax(0, 1fr); }
-      .workarea { grid-column: 2; }
-      .media-panel, .inspector-panel { display: none; position: fixed; top: 0; bottom: 0; z-index: 20; width: min(360px, calc(100vw - 68px)); box-shadow: 12px 0 28px rgba(0,0,0,.45); }
-      .app.compact-media-open .media-panel { display: block; left: 68px; }
-      .app.compact-inspector-open .inspector-panel { display: block; right: 0; }
-    }
+
   </style>
+  <link rel="stylesheet" href="/static/desktop.css">
 </head>
 <body>
 <script src="/static/list_virtualizer.js"></script>
@@ -267,7 +262,7 @@
       <label class="field"><span>Name</span><input id="category" type="text"></label>
       <label class="field"><span>Status</span><input id="status" type="hidden"><div class="segmented" id="statusButtons"></div></label>
       <label class="field"><span>Tags</span><input id="tags" type="hidden"><div class="tag-editor" id="tagBadges"></div><div class="tag-row"><input id="tagInput" type="text" placeholder="HS, kill, first blood..."><button id="addTagButton">Add</button></div></label>
-      <label class="field"><span>Notes</span><input id="notes" type="text"></label>
+      <label class="field"><span>Notes</span><textarea id="notes" rows="3"></textarea></label>
       <div class="two"><label class="field"><span>Start</span><input id="start" type="number" step="0.25"></label><label class="field"><span>End</span><input id="end" type="number" step="0.25"></label></div>
       <div class="actions"><button id="save" class="primary">Save</button><button id="delete" class="danger">Delete</button><button id="add" class="wide">Add new</button></div>
       <div class="statusline" id="statusLine"></div>
@@ -662,9 +657,9 @@ function renderSettingsView(){
     <section class="settings-section"><h3>Playback & display</h3><label class="field"><span>Preview volume</span><input id="settingPreviewVolume" type="range" min="0" max="1" step="0.05" value="${Number(s.preview_volume ?? 1)}"></label><label class="field"><span>Interface scale</span><input id="settingUiScale" type="number" min="0.8" max="1.5" step="0.05" value="${Number(s.ui_scale ?? 1)}"></label></section>
     <div class="actions"><button id="saveGlobalSettings" class="primary">Save settings</button><span id="settingsStatus" class="statusline"></span></div>
     <section class="settings-section"><h3>Diagnostics & data safety</h3><div class="settings-row"><button id="refreshDiagnostics">Refresh diagnostics</button><button id="clearTemporaryCache">Clear temporary cache</button><button id="downloadDatabaseBackup">Download database backup</button><button id="restoreDatabaseBackup">Restore database backup</button><button id="downloadDiagnosticsBundle">Download redacted diagnostics</button><span id="backupStatus" class="statusline" role="status" aria-live="polite"></span></div><div class="settings-diagnostics" id="diagnosticsText"></div><p class="panel-subtitle">Cache clearing removes only Chromium caches. Restore replaces project data from a selected SQLite backup. Current global settings and local app profile are preserved; a verified snapshot of the current database is kept for rollback. Media and VEGAS projects are not changed.</p></section>
-    <section class="settings-section"><h3>Keyboard shortcuts</h3><div class="row-meta"><span>Space: play/pause</span><span>← / →: seek</span><span>A / S: seek one second</span><span>Q / W: seek one frame</span><span>X / C: set clip start/end</span><span>N: add clip</span><span>P: mark selected</span><span>Enter: save selection</span><span>Delete: delete current clip</span></div><p class="panel-subtitle">Shortcuts pause while a button, link, or text field has focus. Use unmodified keys.</p></section>
+    <section class="settings-section"><h3>Keyboard shortcuts</h3><div class="row-meta"><span>Ctrl + / −: interface size</span><span>Ctrl 0: reset interface size</span><span>Space: play/pause</span><span>← / →: seek</span><span>A / S: seek one second</span><span>Q / W: seek one frame</span><span>X / C: set clip start/end</span><span>N: add clip</span><span>P: mark selected</span><span>Enter: save selection</span><span>Delete: delete current clip</span></div><p class="panel-subtitle">Shortcuts pause while a button, link, or text field has focus. Use unmodified keys.</p></section>
     <section class="settings-section"><h3>Third-party licenses</h3><div class="settings-row"><button id="downloadThirdPartyNotices">Download third-party notices</button></div><p class="panel-subtitle">PrecutTool uses FFmpeg under LGPL v3. This bundle includes the shipped FFmpeg, Python, Electron/Chromium and YAML license notices. The matching FFmpeg source offer is published beside the Windows release assets.</p></section>`;
-  document.documentElement.style.zoom = String(Number(s.ui_scale ?? 1));
+  document.documentElement.style.setProperty("--ui-scale", String(Number(s.ui_scale ?? 1)));
   settingsView.querySelector("#saveGlobalSettings").onclick = saveGlobalSettings;
   settingsView.querySelector("#syncMatches").onclick = syncMatchesFromSettings;
   settingsView.querySelector("#settingClipNamePattern").oninput = updateClipNamePatternPreview;
@@ -682,7 +677,7 @@ async function saveGlobalSettings(refresh=true){
   const response = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({settings:values})});
   const result = await response.json();
   if (!response.ok) { document.getElementById("settingsStatus").textContent = result.detail || "Could not save settings"; return false; }
-  appSettings = result; player.volume = Number(result.preview_volume); document.documentElement.style.zoom = String(Number(result.ui_scale));
+  appSettings = result; player.volume = Number(result.preview_volume); document.documentElement.style.setProperty("--ui-scale", String(Number(result.ui_scale)));
   if (refresh) await loadData();
   settingsView.querySelector("#settingsStatus").textContent = "Settings saved";
   return true;
@@ -1248,7 +1243,8 @@ function showEditor(){ app.classList.remove("project-mode", "settings-mode"); sy
 document.getElementById("showLeft").onclick = () => toggleCompactDrawer("media"); document.getElementById("showRight").onclick = () => toggleCompactDrawer("inspector"); showProject.onclick = () => { app.classList.remove("settings-mode", "compact-media-open", "compact-inspector-open"); app.classList.add("project-mode"); syncRailButtons(); renderProjectView(); renderProjectInspector(); autoRefreshProjectRenders(); };
 showSettings.onclick = () => { app.classList.remove("project-mode"); app.classList.add("settings-mode"); syncRailButtons(); renderSettingsView(); };
 document.addEventListener("keydown", async event => {
-  const target = event.target, isTyping = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable || target.tagName === "BUTTON" || target.tagName === "A";
+  if (app.classList.contains("project-mode") || app.classList.contains("settings-mode") || app.classList.contains("export-mode")) return;
+  const target = event.target, isTyping = target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable || target.getAttribute("role") === "separator" || target.tagName === "BUTTON" || target.tagName === "A" || target.tagName === "SUMMARY" || target.getAttribute("role") === "button";
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   if (isTyping) return;
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); if (!event.repeat) startArrowHold(event.key); return; }
@@ -1276,8 +1272,9 @@ window.matchMedia("(max-width: 1278px)").addEventListener("change", () => { app.
 document.addEventListener("keydown", event => { if (event.key === "Escape") { app.classList.remove("compact-media-open", "compact-inspector-open"); syncRailButtons(); } });
 document.addEventListener("keyup", event => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); finishArrowHold(event.key); } });
 syncRailButtons();
-loadData();
+// Workspace initialization performs the initial data request.
 setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 </script>
+<script src="/static/workspaces.js"></script>
 </body>
 </html>

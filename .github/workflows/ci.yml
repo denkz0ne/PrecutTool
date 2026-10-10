@@ -32,5 +32,33 @@ jobs:
         run: py -3.12 -m pytest -q
       - name: Run desktop checks
         run: npm run test:desktop
+      - name: Prepare synthetic UI acceptance
+        run: |
+          npm run prepare:ffmpeg
+          npx playwright install chromium
+      - name: Check desktop workspaces and responsive scale
+        shell: pwsh
+        run: |
+          $uiProfile = Join-Path $env:RUNNER_TEMP 'precut-ui-acceptance'
+          py -3.12 scripts/create_ui_fixture.py --root $uiProfile --ffmpeg dist/ffmpeg/ffmpeg.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Synthetic fixture creation failed' }
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          $env:PRECUTTOOL_TEST_BROWSER = 'chromium'
+          $python = Join-Path $env:pythonLocation 'python.exe'
+          New-Item -ItemType Directory -Force -Path work | Out-Null
+          $server = Start-Process -FilePath $python -ArgumentList @('-m', 'bf_highlight.cli', '--config', (Join-Path $uiProfile 'config/pipeline.yaml'), 'review') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $PWD 'work/ui-server-stdout.log') -RedirectStandardError (Join-Path $PWD 'work/ui-server-stderr.log') -PassThru
+          try {
+            npm run test:ui
+            if ($LASTEXITCODE -ne 0) { throw 'UI acceptance failed' }
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-ui-acceptance
+          path: |
+            work/ui-acceptance/*.png
+            work/ui-server-*.log
       - name: Audit shipped npm dependencies
         run: npm audit --omit=dev --audit-level=moderate

@@ -4,11 +4,11 @@ This file lists **unresolved** decisions, not assumptions to be implemented as s
 
 | ID | Topic | Current safe direction | Resolution owner |
 | --- | --- | --- | --- |
-| D-01 | `Redetect` handling of manually edited events/clips | Implemented safe default: redetection stores a separate pending proposal with baseline/proposed event and clip data; current events/clips remain untouched. Applying a proposal stays disabled until the user chooses the conflict policy after reviewing the UI. | User, after proposal preview |
+| D-01 | `Redetect` handling of manually edited events/clips | Implemented safe default: redetection stores a separate pending proposal with baseline/proposed event and clip data; current events/clips remain untouched. Since 0.5.3, explicit acceptance appends only missing events and draft clips without replacing current clips or manual edits; the same pending proposal cannot be accepted twice. | User, after proposal preview |
 | D-02 | Existing detector architecture and actual video HUD observations | Audit source and collect permissioned test clips; preserve old detector until replacement is better. | Agent |
 | D-03 | Default pre/post event padding | Preserve existing values unless user changes them; spec's 5s/4s is illustrative, not authorized migration. | Agent then user |
 | D-04 | Dedup vs true successive kills | Synthetic tests now prove distinct nearby timestamped observations survive. The detector no longer collapses events by proximity alone; recording-based OCR repeat/animation behavior still needs validation before choosing a stronger dedupe identity. | Agent, with representative recordings |
-| D-05 | Which existing states/tags/hotkeys must be preserved | Audit local app and document full compatibility map. | Agent |
+| D-05 | Which existing states/tags/hotkeys must be preserved | Approved redesign preservation map is recorded in the 2026-10-10 UI implementation plan. All existing project, review, match, proposal, export and settings actions remain available; synthetic workflow and restart acceptance covers the redesigned presentation. | Agent |
 | D-06 | Direct VEGAS project timeline/marker implementation | **Acceptance complete.** Current bridge exports each occurrence as a VEGAS project marker and retains clip regions. Local Pro 21 save/reopen tests verified marker positions. For 0.5.0, a synthetic 120 FPS/480-frame source was saved and reopened at both 30 FPS (`0.25×`, 16.000s timeline) and 60 FPS (`0.5×`, 8.000s timeline); bridge readback confirms rate and duration. | Agent |
 | D-07 | VEGAS name conventions, project naming defaults | User-adjustable templates; select initial defaults based on current exporter. | Agent then user |
 | D-08 | Export output media policy | Prefer non-destructive references/current working behavior; expose alternative only if supported. | Agent |
@@ -32,3 +32,5 @@ This file lists **unresolved** decisions, not assumptions to be implemented as s
 No change to legacy data and no destructive choice should be made from these open questions.
 
 - **2026-10-10 — Local restore preference behavior:** database restore imports project records and project-level settings from the selected backup while preserving current global app_settings (including last active project selection) from a verified current snapshot. This implements the previously authorized preservation scope. No open decision remains.
+
+- **2026-10-10 — Interface scale:** owner explicitly requires responsive width/height/aspect-ratio layouts and element/text scaling rather than zooming the whole page. Implement relative CSS units, fixed viewport dimensions and the same saved scale preference for native menu/keyboard actions. No open decision remains.
