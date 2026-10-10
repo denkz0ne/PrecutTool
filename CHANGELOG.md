@@ -63,3 +63,9 @@
 - Remove implicit project saving during automatic final-render refresh; scans use saved project folders unless editing visible project settings. Align library keyboard navigation with scaled thumbnail-row geometry.
 
 - Acceptance audit fixes durable prepared-media references after export, scanner exclusions for generated assets, backward-compatible preflight settings, and visible local match start/end times. See docs/ISSUE_ACCEPTANCE_AUDIT.md for every issue's scope/evidence.
+
+## 0.7.1 — 2026-10-10
+
+- Explicit new clip range selection: Add clip / N starts a draft interval; drag in either direction, edit numeric boundaries or use X/C; Create clip saves, Cancel/Escape preserves existing clips.
+- New reward changes bypass the OCR retry cooldown. Recognize observed Headshot OCR suffixes and suppress spelling-only duplicates within one notification.
+- Separate plans for contextual right-click actions and unified review-state UX (issues #19/#20).

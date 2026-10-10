@@ -12,7 +12,8 @@ from rapidfuzz.distance import Levenshtein
 
 
 _score_reader: Any = None
-DETECTOR_VERSION = "blockfront-score-hud-2"
+DETECTOR_VERSION = "blockfront-score-hud-3"
+HEADSHOT_PATTERN = r"HE(?:AD|[A-Z]D)\s*SHOT(?:S|CSY|CS|SY|TS)?\b"
 
 
 class DetectionCancelled(Exception):
@@ -42,7 +43,7 @@ def classify_score_event(value: str) -> dict[str, Any] | None:
         event_type = "death"
     else:
         event_type = "score_event"
-    if re.search(r"HE(?:AD|[A-Z]D)\s*SHOT(?:S)?\b", text) or re.search(r"\bHS\b", text):
+    if re.search(HEADSHOT_PATTERN, text) or re.search(r"\bHS\b", text):
         tags.append("headshot")
     if "FIRST BLOOD" in text:
         tags.append("first blood")
@@ -85,7 +86,7 @@ def classify_score_events(value: str) -> list[dict[str, Any]]:
     fuzzy_bot_kills = len(re.findall(r"(?<![A-Z])BOT\s+(?:FILL|HILL)(?:S|CS|TS)?\b", text))
     fuzzy_kills = len(re.findall(r"(?<![A-Z])(?:FILL|HILL)(?:S|CS|TS)?\b", text))
     has_kill_context = (
-        re.search(r"HE(?:AD|[A-Z]D)\s*SHOT(?:S)?\b|\bHS\b", text)
+        re.search(HEADSHOT_PATTERN + r"|\bHS\b", text)
         or re.search(r"\bLONG\s+DISTANCE\s+SHOT\b", text)
     )
     contextual_fuzzy_kills = max(0, fuzzy_kills - fuzzy_bot_kills) if has_kill_context else 0
@@ -96,7 +97,7 @@ def classify_score_events(value: str) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     if real_kill:
         result.append({"event_type": "kill", "tags": ["kill"], "text": text})
-    if re.search(r"HE(?:AD|[A-Z]D)\s*SHOT(?:S)?\b", text) or re.search(r"\bHS\b", text):
+    if re.search(HEADSHOT_PATTERN, text) or re.search(r"\bHS\b", text):
         result.append({"event_type": "headshot", "tags": ["headshot"], "text": text})
     if re.search(r"\bNO\s* SCOPE\b|\bNOSCOPE\b", text):
         result.append({"event_type": "no_scope", "tags": ["no_scope"], "text": text})
@@ -140,6 +141,18 @@ def read_score_text(image: np.ndarray) -> str:
     except Exception:
         return ""
     return " ".join(str(row[1]) for row in result or [] if len(row) >= 2)
+
+
+def notification_identity(value: str) -> str:
+    """Ignore observed OCR spelling noise, retaining reward counts and context."""
+    text = normalize_score_text(value)
+    text = re.sub(HEADSHOT_PATTERN + r"(?:\s+(?:CSY|SY|S))?\b", "HEADSHOT", text)
+    text = re.sub(r"(?<![A-Z])(?:KILL|HILL|FILL)(?:S|CS|TS)?(?:\s+S)?\b", "KILL", text)
+    text = re.sub(r"\+\s*([0-9IL]+)\b", lambda match: "+" + match[1].replace("I", "1").replace("L", "1"), text)
+    text = re.sub(r"\b5CORE\b", "SCORE", text)
+    # The incidental score lines flicker/repeat independently of event rewards.
+    text = re.sub(r"(?:\+\s*[0-9IL]+\s*)?SCORE\b", "", text)
+    return " ".join(text.split())
 
 
 def crop_roi(frame: np.ndarray, roi: list[float]) -> np.ndarray:
@@ -284,11 +297,12 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
     sample_fps = float(config["scan"].get("score_sample_fps", config["scan"]["sample_fps"]))
     thresholds = config["detection"]
     previous_score: np.ndarray | None = None
-    previous_text = ""
+    previous_notification: tuple[str, tuple[str, ...]] = ("", ())
     last_ocr_timestamp = -float("inf")
     raw_events: list[dict[str, Any]] = []
     frame_count = 0
     ocr_attempts = 0
+    retry_unreadable = False
 
     for timestamp, score_hud in iter_score_hud_frames(video_path, config, width, height, codec, sample_fps, cancelled, process_started):
         if cancelled and cancelled():
@@ -299,14 +313,22 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
         score_delta = reward_text_delta(previous_score, score_hud)
         is_reward_change = (
             float(thresholds["score_text_delta_min"]) <= score_delta <= float(thresholds["score_text_delta_max"])
+        )
+        # A new observation must never wait behind a previous notification's OCR
+        # cooldown. The configured gap only controls retries of unreadable text.
+        should_read = is_reward_change or (
+            retry_unreadable
             and timestamp - last_ocr_timestamp >= float(thresholds["score_ocr_min_gap_seconds"])
         )
-        text = read_score_text(score_hud) if is_reward_change else ""
-        if is_reward_change:
+        text = read_score_text(score_hud) if should_read else ""
+        if should_read:
             last_ocr_timestamp = timestamp
             ocr_attempts += 1
+            retry_unreadable = not bool(text) and bool(np.any(reward_text_mask(score_hud)))
         classified = classify_score_events(text)
-        if classified and classified[0]["text"] != previous_text:
+        identity = notification_identity(text)
+        notification = (identity, tuple(event["event_type"] for event in classified))
+        if classified and notification != previous_notification:
             confidence = min(0.98, 0.65 + min(score_delta, 35.0) / 100.0)
             for event in classified:
                 raw_events.append({
@@ -319,10 +341,10 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
                 if diagnostic:
                     diagnostic(f"event t={timestamp:.3f} type={event['event_type']} tags={','.join(event['tags'])} delta={score_delta:.6f} text={event['text']}")
         if text:
-            previous_text = classified[0]["text"] if classified else text
-        elif is_reward_change:
+            previous_notification = notification
+        elif should_read:
             # A cleared reward area lets the same reward text count again later.
-            previous_text = ""
+            previous_notification = ("", ())
         # reward_text_delta expects the original BGR HUD crop on the next frame.
         previous_score = score_hud
     if cancelled and cancelled():

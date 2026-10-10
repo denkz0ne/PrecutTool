@@ -13,7 +13,7 @@ from .db import connect, get_app_settings, validate_project_settings
 EVENT_TYPES = ('kill', 'headshot', 'no_scope', 'death', 'first_blood', 'score_event')
 FIELDS = {
     'sample_fps': ('Score samples per second', 'scan', 'score_sample_fps', .25, 30, 2),
-    'ocr_gap': ('Minimum interval between OCR reads (s)', 'detection', 'score_ocr_min_gap_seconds', 0, 10, 2),
+    'ocr_gap': ('Retry interval for unreadable score text (s)', 'detection', 'score_ocr_min_gap_seconds', 0, 10, 2),
     'delta_min': ('Minimum score-text change', 'detection', 'score_text_delta_min', 0, 1, .0004),
     'delta_max': ('Maximum score-text change', 'detection', 'score_text_delta_max', 0, 1, 1),
     'pre_roll': ('Clip padding before event (s)', 'scan', 'clip_pre_seconds', 0, 120, 10),
