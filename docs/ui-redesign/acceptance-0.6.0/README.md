@@ -35,7 +35,7 @@ Real **VEGAS Pro 21** export from the redesigned Export workspace saved a synthe
 
 ## Verification
 
-- `py -3.12 -m pytest -q`: **167 passed, 161 subtests**.
+- `py -3.12 -m pytest -q`: **168 passed, 161 subtests**.
 - `npm run test:desktop`: **19 passed**; shipped dependency audit: **0 vulnerabilities**.
 - `npm run test:ui`: synthetic browser workflow passed.
 - `node tests/ui_redesign.cjs --exe dist/win-unpacked/PrecutTool.exe --profile <synthetic-profile>`: packaged native workflow and restart passed.
@@ -46,3 +46,5 @@ Real **VEGAS Pro 21** export from the redesigned Export workspace saved a synthe
 ## Presentation decisions
 
 All navigation/control sizes are standardized across the four references. Existing seconds-based bound inputs and supported statuses/actions are retained. Exact source FPS is descriptive. Per-clip thumbnails are removed from Review; thumbnails aid source/timeline navigation and final-render identification. Preflight remains a final explicit confirmation, and existing unique output/Used/history semantics are retained. No detector re-run or clip/event migration was performed for visual changes.
+
+CI bootstrap compatibility: the hosted runner installed a newer Starlette whose TemplateResponse signature rejected the old positional call. The real entry point now uses explicit request/name/context keywords; a real HTML-entry regression covers it. Pinned desktop runtime and current CI dependencies share this call. The UI fixture uses verified software OpenH264 movies so every test source has its expected frames.
