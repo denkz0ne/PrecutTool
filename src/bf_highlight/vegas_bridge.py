@@ -77,20 +77,25 @@ def write_vegas_manifest(json_path: Path) -> Path:
             "1" if clip.get("mute_slow_motion_audio") else "0",
         ]))
         for marker in clip.get("event_markers") or []:
-            rows.append("\t".join([
+            fields = [
                 "MARKER",
                 str(clip_index),
                 str(float(marker.get("timeline_time") or 0.0)),
                 str(float(marker.get("source_time") or 0.0)),
                 _b64(marker.get("type") or "event"),
                 str(float(marker.get("confidence") or 0.0)),
-            ]))
+            ]
+            if marker.get("label"):
+                fields.append(_b64(marker["label"]))
+            rows.append("\t".join(fields))
     manifest_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
     return manifest_path
 
 
-def launch_vegas_bridge(json_path: Path, output_path: Path, script_path: Path, *, wait: bool = False) -> list[str]:
-    vegas = find_vegas_executable()
+def launch_vegas_bridge(json_path: Path, output_path: Path, script_path: Path, *, wait: bool = False, executable: str | None = None) -> list[str]:
+    vegas = executable or find_vegas_executable()
+    if executable and (not Path(executable).is_file() or Path(executable).suffix.lower() != '.exe'):
+        raise RuntimeError('Configured VEGAS executable is missing or invalid')
     if not vegas:
         raise FileNotFoundError("VEGAS Pro executable was not found.")
     output_path.parent.mkdir(parents=True, exist_ok=True)

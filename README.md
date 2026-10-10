@@ -89,3 +89,9 @@ https://github.com/denkz0ne/PrecutTool
 ### Desktop UI acceptance (synthetic profile only)
 
 Generate an isolated profile with `py -3.12 scripts/create_ui_fixture.py --root work/ui-profile --ffmpeg dist/ffmpeg/ffmpeg.exe`, start the review service from its generated YAML, and run `npm run test:ui`. The test requires Chrome (or Playwright Chromium with `PRECUTTOOL_TEST_BROWSER=chromium`). For the packaged app run `node tests/ui_redesign.cjs --exe dist/win-unpacked/PrecutTool.exe --profile work/ui-profile`; it controls and restarts only that explicit synthetic profile. Screenshots go to ignored `work/ui-acceptance/`. The test covers real clip/match editing and preflight cancellation, timeline drag, three-video resume, settings, responsive scale/ratios, compact panes, empty/error states and virtualization.
+
+### Nastavenia a príprava renderov (0.7.0)
+
+Settings → Detector profile nastavuje podporované parametre OCR/ROI, triedy udalostí a časovanie nových návrhov; globálne hodnoty možno prepísať pre aktuálny projekt. Settings → Export profiles obsahuje šablónu názvu VEGAS projektu, vlastné názvy markerov, voliteľnú cestu k VEGAS a uložené canvas/FPS presety. Export zobrazuje náhľady a tagy.
+
+Na stránke projektu pri potvrdenom finálnom renderi je Prepare publication: uloženie názvu/popisu/hashtagov, plánovaných variantov a cover frame, kopírovanie popisu, stiahnutie JSON podkladov a JPEG coveru. Skutočné publikovanie do účtov ostáva samostatnou integráciou.

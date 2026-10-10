@@ -38,6 +38,9 @@ def parse_fps(value: str | None) -> float:
 
 
 def iter_videos(source: Path) -> list[Path]:
+    from .export_assets import is_managed_export_asset
+    if is_managed_export_asset(source):
+        return []
     if source.is_file() and source.suffix.lower() in VIDEO_EXTENSIONS:
         return [source]
-    return sorted(path for path in source.rglob("*") if path.is_file() and path.suffix.lower() in VIDEO_EXTENSIONS)
+    return sorted(path for path in source.rglob("*") if path.is_file() and path.suffix.lower() in VIDEO_EXTENSIONS and not is_managed_export_asset(path))

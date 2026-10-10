@@ -36,12 +36,15 @@ def make_highlights(video_id: int, duration: float, events: list[dict[str, Any]]
         tags = list(event.get("signals", {}).get("tags") or [default_tag])
         if event_type != "score_event" and default_tag not in tags:
             tags.insert(0, default_tag)
-        start = max(0.0, timestamp - 10.0)
-        end = min(duration, timestamp + 3.0)
+        start = max(0.0, timestamp - float(config.get("scan", {}).get("clip_pre_seconds", 10.0)))
+        end = min(duration, timestamp + float(config.get("scan", {}).get("clip_post_seconds", 3.0)))
+        if end <= start:
+            start = max(0.0, min(start, duration - 0.01))
+            end = min(duration, start + 0.01)
         row = {
             "video_id": video_id,
             "start": round(start, 3),
-            "end": round(max(end, start + 0.01), 3),
+            "end": round(end, 3),
             "category": "DEATH" if event_type == "death" else "KILL" if "kill" in event_type else "EVENT",
             "status": "draft",
             "tags": ", ".join(dict.fromkeys(tags)),
@@ -49,7 +52,7 @@ def make_highlights(video_id: int, duration: float, events: list[dict[str, Any]]
             "confidence": round(float(event["confidence"]), 3),
             "kills": [{"time": timestamp, "type": event["event_type"], "confidence": event["confidence"]}],
         }
-        if rows and row["start"] <= rows[-1]["end"]:
+        if rows and row["start"] <= rows[-1]["end"] + float(config.get("scan", {}).get("clip_merge_epsilon_seconds", 0.0)):
             current = rows[-1]
             current["end"] = max(current["end"], row["end"])
             current["kills"].extend(row["kills"])

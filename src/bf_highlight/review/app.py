@@ -197,8 +197,9 @@ def clean_folder_list(values: list[str] | None) -> list[str]:
 
 
 def ignored_video(path: Path, config: dict) -> bool:
+    from ..export_assets import is_managed_export_asset
     ignored = {name.lower() for name in config["paths"].get("ignore_dirs", [])}
-    return any(part.lower() in ignored for part in path.parts)
+    return any(part.lower() in ignored for part in path.parts) or is_managed_export_asset(path)
 
 
 def split_file_filters(value: str | None) -> set[str]:
@@ -281,9 +282,11 @@ def enqueue_detection_job(video_id: int, jobs: queue.Queue[int], states: dict[in
 
 
 def detect_video_events(conn, config: dict, video_id: int, cancelled=None, process_started=None, diagnostic=None, proposal_only: bool = False) -> dict[str, Any]:
+    from ..workflow_preferences import detection_config
     video = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
     if not video:
         raise ValueError("Video not found")
+    config = detection_config(conn, config, int(video["project_id"]))
     events = scan_video(
         Path(video["path"]),
         int(video["id"]),
@@ -296,6 +299,8 @@ def detect_video_events(conn, config: dict, video_id: int, cancelled=None, proce
         process_started=process_started,
         diagnostic=diagnostic,
     )
+    enabled = config["detection"]["enabled_events"]
+    events = [event for event in events if event["event_type"] in enabled and float(event["confidence"]) >= config["detection"]["confidence_min"]]
     highlights = make_highlights(int(video["id"]), float(video["duration"]), events, config)
     settings = get_app_settings(conn)
     try:
@@ -912,7 +917,15 @@ def create_app(config: dict) -> FastAPI:
             if not name:
                 raise HTTPException(status_code=400, detail="Project name is required.")
             try:
-                settings_json = json.dumps(validate_project_settings(update.settings)) if update.settings is not None else None
+                settings_json = None
+                if update.settings is not None:
+                    incoming = validate_project_settings(update.settings)
+                    existing = db.execute('SELECT settings_json FROM projects WHERE id=?', (project_id,)).fetchone()
+                    profiles = json.loads(existing[0] or '{}') if existing else {}
+                    for key in ('detector_profile', 'export_profile'):
+                        if key in profiles and key not in incoming:
+                            incoming[key] = profiles[key]
+                    settings_json = json.dumps(incoming)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             cursor = db.execute(
@@ -1113,6 +1126,11 @@ def create_app(config: dict) -> FastAPI:
                 for key in ("vegas_width", "vegas_height", "vegas_fps")
             }
             effective_settings["slow_motion_high_fps"] = global_settings["slow_motion_high_fps"]
+            from ..workflow_preferences import effective_export, export_base_name
+            export_profile = effective_export(db, project_id)
+            base_name = export_base_name(export_profile, project["name"] or "Vegas_Project")
+            if export_profile["marker_labels"]:
+                effective_settings["marker_labels"] = export_profile["marker_labels"]
             placeholders = ", ".join("?" for _ in highlight_ids)
             rows = db.execute(
                 f"""SELECT h.id, h.start, h.end, h.category, v.path
@@ -1124,7 +1142,7 @@ def create_app(config: dict) -> FastAPI:
                 raise HTTPException(status_code=400, detail="One or more selected clips are not in this project.")
             next_job_id = int(db.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM vegas_export_jobs").fetchone()[0])
             export_dir = project["export_dir"] or "exports"
-            base_target = default_veg_output_path(Path(config["_root"]), project["name"] or "Vegas_Project", export_dir)
+            base_target = default_veg_output_path(Path(config["_root"]), base_name, export_dir)
             veg_path = base_target.with_name(f"{base_target.stem}_export_{next_job_id}.veg")
             issues = []
             for row in rows:
@@ -1167,8 +1185,9 @@ def create_app(config: dict) -> FastAPI:
                 expired = [key for key, stage in staged_exports.items() if stage["expires_at"] <= time.time()]
                 for key in expired:
                     shutil.rmtree(staged_exports.pop(key)["directory"], ignore_errors=True)
-                staged_exports[token] = {"project_id": project_id, "clip_ids": highlight_ids, "directory": str(directory), "manifest_path": str(manifest_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "requested_settings": requested_settings, "effective_settings": effective_settings, "expires_at": time.time() + 1800}
-            return JSONResponse({"ok": True, "clip_ids": highlight_ids, "valid_ids": highlight_ids, "veg_path": str(veg_path), "preflight_token": token, "prepared_clips": count, "settings": effective_settings})
+                staged_exports[token] = {"project_id": project_id, "clip_ids": highlight_ids, "directory": str(directory), "manifest_path": str(manifest_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "requested_settings": requested_settings, "effective_settings": effective_settings, "export_base_name": base_name, "vegas_executable": export_profile["vegas_executable"], "expires_at": time.time() + 1800}
+            public_settings = {key: effective_settings[key] for key in ("vegas_width", "vegas_height", "vegas_fps", "slow_motion_high_fps")}
+            return JSONResponse({"ok": True, "clip_ids": highlight_ids, "valid_ids": highlight_ids, "veg_path": str(veg_path), "preflight_token": token, "prepared_clips": count, "settings": public_settings, "export_profile": export_profile})
         finally:
             db.close()
 
@@ -1238,7 +1257,7 @@ def create_app(config: dict) -> FastAPI:
             discard_staged_export(request.preflight_token)
             db.close()
             return JSONResponse({"ok": False, "error": "Clip details changed after preflight. Run it again before exporting."}, status_code=409)
-        project_name = project["name"] if project and project["name"] else "Vegas_Project"
+        project_name = staged.get("export_base_name") or (project["name"] if project and project["name"] else "Vegas_Project")
         export_dir = project["export_dir"] if project and project["export_dir"] else "exports"
         veg_path = default_veg_output_path(Path(config["_root"]), project_name, export_dir)
         bridge = ROOT / "scripts" / "BuildBlockFrontProject.cs"
@@ -1258,7 +1277,10 @@ def create_app(config: dict) -> FastAPI:
                     raise RuntimeError("The VEGAS target changed after preflight. Run preflight again.")
                 if not prepared_path.is_file():
                     raise RuntimeError("Prepared media expired. Run preflight again.")
-                command = launch_vegas_bridge(prepared_path, veg_path, bridge, wait=True)
+                from ..export_assets import persist_prepared_media
+                prepared_path = persist_prepared_media(prepared_path, Path(staged["directory"]) / 'media', veg_path, job_id)
+                preferred_executable = staged.get("vegas_executable")
+                command = launch_vegas_bridge(prepared_path, veg_path, bridge, wait=True, **({"executable": preferred_executable} if preferred_executable else {}))
                 launched = True
             except subprocess.CalledProcessError as exc:
                 error = f"Video preparation or VEGAS export failed: {(exc.stderr or str(exc))[-2000:]}"
@@ -1387,7 +1409,7 @@ def create_app(config: dict) -> FastAPI:
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/final-renders/{render_id}/thumbnail")
-    def render_thumbnail(render_id: int):
+    def render_thumbnail(render_id: int, time: float | None = Query(default=None, ge=0, le=864000)):
         db = conn()
         try:
             render = db.execute("SELECT * FROM final_renders WHERE id=?", (render_id,)).fetchone()
@@ -1397,7 +1419,8 @@ def create_app(config: dict) -> FastAPI:
             raise HTTPException(status_code=404, detail="Final render not found.")
         video = {"path": render["path"], "sha256": f"render:{render['id']}:{render['mtime_ns']}", "size_bytes": render["size_bytes"], "duration": render["duration"]}
         try:
-            path = source_thumbnail(video, min(2, float(render["duration"]) / 10), str(config["paths"].get("ffmpeg", "ffmpeg")), db_path.parent / "thumbnails")
+            preview_time = min(2, float(render["duration"]) / 10) if time is None else min(time, max(0, float(render["duration"]) - .001))
+            path = source_thumbnail(video, preview_time, str(config["paths"].get("ffmpeg", "ffmpeg")), db_path.parent / "thumbnails")
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (ValueError, subprocess.SubprocessError, OSError) as exc:
@@ -1648,4 +1671,6 @@ def create_app(config: dict) -> FastAPI:
         detection_logger.info("cancel requested video_id=%s name=%s prior_state=%s", video_id, name, state)
         return JSONResponse({"ok": True, "cancelled": True, "state": "cancelling" if state == "detecting" else "removed"})
 
+    from ..workflow_preferences import install_workflow_routes
+    install_workflow_routes(app, db_path, config)
     return app

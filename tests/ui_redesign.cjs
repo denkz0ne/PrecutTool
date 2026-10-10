@@ -351,6 +351,15 @@ async function api(url) {
     );
     assert.equal(await page.evaluate(() => exportSelection.size), 4);
     await page.locator("#showSettings").click();
+    for (const section of ['detector', 'exportprofiles']) {
+      await page.locator(`[data-settings-category="${section}"]`).click();
+      await page.locator('#saveWorkflow').waitFor({ state: 'visible' });
+    }
+    await page.locator('[data-settings-category="appearance"]').click();
+    assert(await page.locator('#settingUiScale').isVisible(), 'Basic settings survive advanced category switches');
+    await page.locator('[data-settings-category="shortcuts"]').click();
+    assert(await page.locator('#saveShortcuts').isVisible(), 'Shortcut settings remain visible after workflow settings');
+    assert.equal(await page.locator('[data-shortcut]').count(), 73);
     await page.locator('[data-settings-category="matches"]').click();
     await screenshot("settings-desktop");
     await page.locator('[data-settings-category="naming"]').click();

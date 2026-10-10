@@ -28,13 +28,14 @@ jobs:
       - run: npm ci
       - name: Install Python test dependencies
         run: py -3.12 -m pip install -e ".[dev,ocr]"
+      - name: Prepare bundled media tools
+        run: npm run prepare:ffmpeg
       - name: Run Python suite
         run: py -3.12 -m pytest -q
       - name: Run desktop checks
         run: npm run test:desktop
       - name: Prepare synthetic UI acceptance
         run: |
-          npm run prepare:ffmpeg
           npx playwright install chromium
       - name: Check desktop workspaces and responsive scale
         shell: pwsh
