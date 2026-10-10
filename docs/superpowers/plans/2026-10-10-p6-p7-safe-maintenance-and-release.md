@@ -65,7 +65,7 @@
 
 **Interfaces:**
 - `validate_restore_source(source_path: Path, active_path: Path) -> Path` returns an isolated, verified, migrated temporary DB; it never writes to `source_path` or `active_path`.
-- `restore_database(active_path: Path, source_path: Path, backup_directory: Path) -> RestoreResult` records the snapshot and sidecar quarantine paths for caller-controlled startup rollback.
+- `restore_database(active_path: Path, source_path: Path, backup_directory: Path) -> RestoreResult` records the snapshot and sidecar quarantine paths for caller-controlled startup rollback and preserves `app_settings` rows from the active snapshot while restoring project-level settings from the selected source.
 - `rollback_database(active_path: Path, snapshot_path: Path, quarantined_sidecars: Sequence[Path]) -> Sequence[Path]` atomically restores the snapshot and keeps sidecars detached for recovery.
 - `finalize_restore(active_path: Path, quarantined_sidecars: Sequence[Path]) -> None` deletes only generated, in-profile WAL/SHM quarantines after startup health succeeds.
 - CLI adds `restore-db`, `rollback-db`, and `finalize-db-restore` maintenance commands with machine-readable JSON success output and nonzero failure exit codes.

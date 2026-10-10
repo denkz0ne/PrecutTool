@@ -62,6 +62,28 @@ def _copy_database(source: sqlite3.Connection, destination_path: Path) -> None:
         destination.close()
 
 
+def _preserve_current_app_settings(snapshot_path: Path, staged_path: Path) -> None:
+    snapshot_uri = snapshot_path.as_uri() + "?mode=ro"
+    snapshot = sqlite3.connect(snapshot_uri, uri=True, timeout=5.0)
+    staged = sqlite3.connect(staged_path, timeout=5.0)
+    try:
+        settings = snapshot.execute(
+            "SELECT key, value_json, updated_at FROM app_settings ORDER BY key"
+        ).fetchall()
+        staged.execute("BEGIN IMMEDIATE")
+        staged.execute("DELETE FROM app_settings")
+        staged.executemany(
+            "INSERT INTO app_settings(key, value_json, updated_at) VALUES(?, ?, ?)", settings
+        )
+        staged.commit()
+    except Exception:
+        staged.rollback()
+        raise
+    finally:
+        staged.close()
+        snapshot.close()
+
+
 def validate_restore_source(source_path: Path, active_path: Path) -> Path:
     """Return a current-schema temporary copy; never modify source or active DB."""
     source_path = Path(source_path).expanduser().resolve(strict=True)
@@ -142,6 +164,7 @@ def restore_database(active_path: Path, source_path: Path, backup_directory: Pat
     replaced = False
     try:
         snapshot_path = create_database_backup(active_path, backup_directory)
+        _preserve_current_app_settings(snapshot_path, staged_path)
         quarantined = _quarantine_sidecars(active_path, "pre-restore")
         os.replace(staged_path, active_path)
         replaced = True

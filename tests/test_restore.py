@@ -16,13 +16,14 @@ def _restore_api():
     return importlib.import_module("bf_highlight.restore")
 
 
-def _write_database(path: Path, name: str) -> None:
+def _write_database(path: Path, name: str, preview_volume: str = "0.4") -> None:
     db = connect(path)
     db.execute("INSERT INTO projects(id, name, input_dir) VALUES(2, ?, 'synthetic-input')", (name,))
     db.execute("INSERT INTO videos(id, project_id, path, sha256, size_bytes, duration, fps, width, height, video_codec, audio_codec) VALUES(5, 2, 'synthetic.mp4', 'synthetic-hash', 10, 10, 30, 640, 360, 'h264', 'aac')")
     db.execute("INSERT INTO events(id, video_id, timestamp, event_type, confidence, signals_json) VALUES(6, 5, 2.5, 'kill', 0.9, '{}')")
     db.execute("INSERT INTO highlights(id, video_id, start, end, category, status, tags, notes, confidence, kills_json) VALUES(7, 5, 1, 4, 'HIGHLIGHT', 'selected', 'keep-tag', 'keep-note', 0.9, '[2.5]')")
     db.execute("INSERT INTO app_settings(key, value_json) VALUES('last_active_project_id', '2')")
+    db.execute("INSERT INTO app_settings(key, value_json) VALUES('preview_volume', ?)", (preview_volume,))
     db.commit()
     db.close()
 
@@ -42,8 +43,8 @@ def _sha256(path: Path) -> str:
 def test_restore_migrates_a_copy_and_keeps_verified_snapshot(tmp_path: Path):
     active = tmp_path / "active.sqlite"
     source = tmp_path / "backup.sqlite"
-    _write_database(active, "Old project")
-    _write_database(source, "Restored project")
+    _write_database(active, "Old project", "0.25")
+    _write_database(source, "Restored project", "0.75")
     legacy_source = sqlite3.connect(source)
     legacy_source.execute("PRAGMA user_version = 0")
     legacy_source.commit()
@@ -66,6 +67,7 @@ def test_restore_migrates_a_copy_and_keeps_verified_snapshot(tmp_path: Path):
             "keep-note",
         )
         assert restored.execute("SELECT value_json FROM app_settings WHERE key = 'last_active_project_id'").fetchone()[0] == "2"
+        assert restored.execute("SELECT value_json FROM app_settings WHERE key = 'preview_volume'").fetchone()[0] == "0.25"
     finally:
         restored.close()
 
