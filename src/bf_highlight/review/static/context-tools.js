@@ -129,8 +129,9 @@ function contextCommands(record) {
     actions.push(contextAction(player.paused?'Play':'Pause',manualTogglePlay,missing),contextAction('Previous source frame',()=>movePlayhead(-frameStep()),missing),contextAction('Next source frame',()=>movePlayhead(frameStep()),missing),contextAction('Fullscreen',()=>document.getElementById('fullScreenPlayer').click(),missing),contextAction(player.muted?'Unmute':'Mute',()=>{player.muted=!player.muted;},missing),contextAction('Start new range at cursor',beginNewRange,missing));
   }else if(record.kind==='project'){
     const project=record.item;
-    actions.push(contextAction('Open project',()=>contextOpenProject(project)),contextAction('Scan folders',async()=>{await contextOpenProject(project);await scanProjectFolders();}),contextAction('Project settings',async()=>{await contextOpenProject(project);document.getElementById('projectName')?.focus();}),contextAction('Detection queue',async()=>{await contextOpenProject(project);document.getElementById('detectionQueueToggle')?.focus();}));
-    actions.push(contextAction('Download database backup',()=>{setWorkspace('settings');document.getElementById('downloadDatabaseBackup')?.click();}));
+    actions.push(contextAction('Open project',()=>contextOpenProject(project)),contextAction('Scan folders',async()=>{await contextOpenProject(project);await scanProjectFolders();}),contextAction('Project settings',async()=>{await contextOpenProject(project);app.classList.add('project-details-open');document.getElementById('projectName')?.focus();}));
+    actions.push(contextAction(detectionQueue.paused?'Resume detection queue':'Pause detection queue',toggleDetectionQueue,!detectionQueue.paused && !detectionQueue.queued && !detectionQueue.active?'Detection queue is idle':''));
+    actions.push(contextAction('Download database backup',downloadDatabaseBackup));
     actions.push(contextAction('Archive project',async()=>{
       if(!confirm(`Archive project "${project.name}"?`))return;
       await contextRequest(`/api/projects/${project.id}/archive`,'POST');await loadData();

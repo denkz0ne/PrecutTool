@@ -16,7 +16,7 @@ Owner requested checking every issue, including closed milestones. Implementatio
 | #11 API match pairing | Implemented and accepted | Configurable UUID, recent-match cache/upsert without deleting archive, on-detection/manual sync, UTC interval matching/tolerance, trustworthy filename/embedded timestamps, manual corrections; compact local start/end display added during this audit. |
 | #16 follow-up library/detection/hotkeys | Implemented and accepted | Focus restored without scroll; event-frame clip previews/types/tags/state; unique source batch selection; 63 original commands + 10 new workflow commands. Scaled keyboard row geometry corrected in 0.7.0. |
 
-## Fresh automated verification
+## Historical 0.7.0 automated verification
 
 - Full Python suite: 180 passed, 161 subtests passed.
 - Desktop suite: 19 passed.
@@ -29,6 +29,10 @@ Owner requested checking every issue, including closed milestones. Implementatio
 The broad spec's candidate matrix does not imply implemented final encoding, audio normalization, GPU worker scheduling, arbitrary append into an existing .veg, or authenticated social posting. The app exposes actual supported settings and identifies those remaining external operations as managed in VEGAS; social publishing is cancelled. OCR cannot provide unlimited recognition beyond its configured sampling/observation quality.
 
 Original recordings, owner database and original VEGAS files were not modified by this audit. Acceptance footage/profiles are isolated and synthetic; repo evidence contains no owner media or account details.
+## Fresh 0.9.0 verification
+
+197 Python tests +161 subtests; 20 desktop checks; source and packaged full UI, range, flags/global Space/restart and context suites passed. Current supported keyboard commands: 69. Issue #20 flags/Space and #21 manual ranges/late-event detection were accepted before #19.
+
 ## 0.9.0 remaining scope
 
 Issue #19 completes shared contextual actions for all supported records. Right click preserves selection/playhead; visible ellipses, Shift+F10/Menu key, keyboard navigation, viewport bounds and global Space share behavior. Registered-ID-only Explorer IPC, clip duplication and event-padded drafts preserve media, edits and event markers. Optional zoom/event CRUD/undo remain exploratory, outside accepted release scope.
