@@ -208,8 +208,8 @@ svg.icon {
 .shortcut-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: 1rem; position: sticky; bottom: 0; background: var(--panel); padding: .75rem 0; }
 .shortcut-row button[data-capturing] { outline: 2px solid var(--blue); }
 .workflow-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(17rem,1fr)); gap: .75rem 1rem; margin: 1rem 0; }
-.workflow-fields label, .publishing-dialog label { display: grid; gap: .4rem; color: var(--muted); }
-.workflow-fields input, .publishing-dialog input, .publishing-dialog textarea { width: 100%; min-width: 0; }
+.workflow-fields label { display: grid; gap: .4rem; color: var(--muted); }
+.workflow-fields input { width: 100%; min-width: 0; }
 .workflow-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 1rem 0; }
 .workflow-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
 .workflow-scope label { display: grid; gap: .4rem; min-width: 15rem; }
@@ -224,11 +224,6 @@ svg.icon {
 #exportTable .export-row { height: 4rem; min-height: 4rem; }
 .export-clip-thumb { width: 4.2rem; height: 2.8rem; object-fit: cover; background: var(--bg); }
 .export-tags { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-.publishing-dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: .5rem; width: min(92vw,60rem); max-height: 86vh; overflow: auto; padding: 1.5rem; }
-.publishing-dialog::backdrop { background: #000a; }
-.publishing-dialog textarea { min-height: 7rem; }
-.publishing-dialog > h3 { margin: 0; }
-.publish-cover { display: block; max-width: min(100%,25rem); max-height: 16rem; margin: 1rem 0; }
 @media (max-width: 700px) { .shortcut-row { grid-template-columns: minmax(8rem,1fr) 8rem auto; } }
 .video-row {
   border-radius: 0;
@@ -1799,3 +1794,25 @@ svg.icon {
 .app:not(.project-mode):not(.settings-mode):not(.export-mode) .timeline { grid-template-rows:1.75rem auto minmax(0,1fr); }
 .app.project-mode .review-action-strip,.app.settings-mode .review-action-strip,.app.export-mode .review-action-strip { display:none; }
 #reviewStatusFilters button svg,[data-clip-status-filter] svg { width:1.1rem;height:1.1rem;vertical-align:middle; }
+
+/* Shared accessible context menus and visible row actions. */
+.record-context-menu { position:fixed; z-index:10000; box-sizing:border-box; width:23em; overflow:auto; overscroll-behavior:contain; background:#20262f; border:1px solid #617085; border-radius:.4em; padding:.3em; box-shadow:0 .4em 1.4em #0009; }
+.record-context-menu button { display:flex; flex-direction:column; align-items:flex-start; width:100%; border:0; border-radius:.2em; background:transparent; color:#edf1f7; padding:.5em .65em; font-size:inherit; line-height:1.3; text-align:left; white-space:normal; }
+.record-context-menu button:focus { outline:2px solid #a7c5ff; outline-offset:-2px; background:#35475e; }
+.record-context-menu button:hover { background:#35475e; }
+.record-context-menu button[aria-disabled=true] { color:#a3acb8; cursor:default; }
+.record-context-menu small { font-size:.8em; color:#b6bfcc; margin-top:.15em; }
+.record-context-menu hr { border:0; border-top:1px solid #485465; margin:.25em; }
+.context-trigger { flex:0 0 auto; padding:.1em .45em; min-width:1.8em; min-height:1.6em; font-size:1.1em; line-height:1; margin-left:auto; }
+.context-action-cell { width:2.5em; padding:.2em; }
+.video-row:has(> .context-trigger), .clip-library-row:has(> .context-trigger) { grid-template-columns:5.5rem minmax(0,1fr) 1.8rem; gap:.5rem; }
+.video-row > .context-trigger, .clip-library-row > .context-trigger { align-self:center; }
+#trim > .context-trigger { position:absolute; right:.25em; top:.2em; z-index:30; }
+.export-row { position:relative; }
+.export-row > .context-trigger { position:absolute; right:.15em; bottom:.15em; }
+.viewer { position:relative; }
+[data-context-preview] { position:absolute; top:.4rem; right:.4rem; z-index:5; }
+#trim .trim-window > .context-trigger, #trim .event-context-trigger { opacity:0; }
+#trim .trim-window:hover > .context-trigger, #trim .trim-window:focus-within > .context-trigger, #trim .event-marker:hover .event-context-trigger, #trim .event-marker:focus-within .event-context-trigger { opacity:1; }
+.context-trigger:focus { outline:2px solid #a7c5ff; outline-offset:1px; }
+.event-context-trigger { display:inline-block; margin-left:.25em; border-radius:.2em; background:#20262f; color:#edf1f7; }

@@ -816,6 +816,7 @@ function selectClip(id, seek = false){ const clip = items.find(item => item.id =
 function selectClipFromLibrary(id){ selectClip(id, true); }
 function playClip(id){ selectClip(id, true); clipEndStopArmed = true; requestAnimationFrame(() => player.play().catch(() => {})); }
 function beginClipDrag(event, clip){
+  if (event.button !== 0) return;
   event.preventDefault(); event.stopPropagation();
   const edge = event.target.dataset.edge || "move";
   activeId = clip.id; currentSource = clip.source;
@@ -1240,9 +1241,9 @@ start.addEventListener("change", () => !window.precutDraftRangeActive && activeI
 end.addEventListener("change", () => !window.precutDraftRangeActive && activeItem() && save(false));
 category.addEventListener("change", () => !window.precutDraftRangeActive && activeItem() && save(false));
 notes.addEventListener("change", () => !window.precutDraftRangeActive && activeItem() && save(false));
-startHandle.addEventListener("pointerdown", event => { activeHandle = "start"; startHandle.setPointerCapture(event.pointerId); });
-endHandle.addEventListener("pointerdown", event => { activeHandle = "end"; endHandle.setPointerCapture(event.pointerId); });
-trim.addEventListener("pointerdown", event => { if (event.target === startHandle || event.target === endHandle) return; isScrubbingTimeline = true; trim.setPointerCapture(event.pointerId); scrubTimeline(event); });
+startHandle.addEventListener("pointerdown", event => { if (event.button !== 0) return; activeHandle = "start"; startHandle.setPointerCapture(event.pointerId); });
+endHandle.addEventListener("pointerdown", event => { if (event.button !== 0) return; activeHandle = "end"; endHandle.setPointerCapture(event.pointerId); });
+trim.addEventListener("pointerdown", event => { if (event.button !== 0) return; if (event.target === startHandle || event.target === endHandle) return; isScrubbingTimeline = true; trim.setPointerCapture(event.pointerId); scrubTimeline(event); });
 trim.addEventListener("pointermove", event => { if (isScrubbingTimeline) scrubTimeline(event); if (clipDrag) updateClipDrag(event); });
 trim.addEventListener("pointerup", event => { if (isScrubbingTimeline) { scrubTimeline(event); isScrubbingTimeline = false; trim.releasePointerCapture(event.pointerId); } });
 trim.addEventListener("pointercancel", event => { if (isScrubbingTimeline) { isScrubbingTimeline = false; trim.releasePointerCapture(event.pointerId); } if (clipDrag) clipDrag = null; });
@@ -1293,5 +1294,6 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/workflow-tools.js"></script>
 <script src="/static/range-tools.js"></script>
 <script src="/static/flag-tools.js"></script>
+<script src="/static/context-tools.js"></script>
 </body>
 </html>

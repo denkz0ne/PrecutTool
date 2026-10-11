@@ -125,7 +125,6 @@ def export_base_name(settings, project):
 
 def install_workflow_routes(app, db_path, config):
     from fastapi import Body, HTTPException, Query
-    from fastapi.responses import JSONResponse
     from .vegas_bridge import find_vegas_executable
 
     def require_project(db, project_id):
@@ -217,70 +216,5 @@ def install_workflow_routes(app, db_path, config):
             prefs.setdefault('presets', {}).pop(name, None)
             write_preferences(db, prefs)
             return {'ok': True}
-        finally:
-            db.close()
-
-    def render_record(db, render_id):
-        row = db.execute('SELECT * FROM final_renders WHERE id=?', (render_id,)).fetchone()
-        if row is None:
-            raise HTTPException(status_code=404, detail='Final render not found')
-        if row['state'] != 'confirmed':
-            raise HTTPException(status_code=400, detail='Confirm this final render before preparing publication')
-        return row
-
-    def read_draft(db, render_id):
-        row = db.execute('SELECT value_json FROM app_settings WHERE key=?', (f'publish_draft:{render_id}',)).fetchone()
-        identity = render_identity(db, render_id)
-        envelope = json.loads(row[0]) if row else {}
-        return envelope['draft'] if envelope.get('render_identity') == identity else {'title': '', 'caption': '', 'hashtags': '', 'platform': 'both', 'cover_seconds': 0, 'variants': '', 'state': 'draft'}
-
-    def render_identity(db, render_id):
-        row = db.execute('SELECT project_id,path,size_bytes,mtime_ns FROM final_renders WHERE id=?', (render_id,)).fetchone()
-        return list(row)
-
-    @app.get('/api/final-renders/{render_id}/publishing')
-    def publishing(render_id: int):
-        db = connect(db_path)
-        try:
-            render_record(db, render_id)
-            return read_draft(db, render_id)
-        finally:
-            db.close()
-
-    @app.post('/api/final-renders/{render_id}/publishing')
-    def save_publishing(render_id: int, payload: dict = Body(...)):
-        db = connect(db_path)
-        try:
-            render = render_record(db, render_id)
-            allowed = {'title', 'caption', 'hashtags', 'platform', 'cover_seconds', 'variants', 'state'}
-            if set(payload) - allowed:
-                raise ValueError('Unknown publication preparation field')
-            draft = read_draft(db, render_id)
-            for key, limit in {'title': 150, 'caption': 5000, 'hashtags': 1500, 'variants': 1000}.items():
-                value = payload.get(key, draft[key])
-                if not isinstance(value, str) or len(value) > limit or '\x00' in value:
-                    raise ValueError(f'{key} must be text up to {limit} characters')
-                draft[key] = value
-            draft['platform'] = payload.get('platform', draft['platform'])
-            draft['state'] = payload.get('state', draft['state'])
-            if not isinstance(draft['platform'], str) or not isinstance(draft['state'], str) or draft['platform'] not in {'instagram', 'youtube', 'both'} or draft['state'] not in {'draft', 'ready'}:
-                raise ValueError('Invalid preparation platform/state')
-            draft['cover_seconds'] = number(payload.get('cover_seconds', draft['cover_seconds']), 0, max(0, float(render['duration']) - .001), 'Cover time')
-            envelope = {'render_identity': render_identity(db, render_id), 'draft': draft}
-            db.execute("INSERT INTO app_settings(key,value_json) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=CURRENT_TIMESTAMP", (f'publish_draft:{render_id}', json.dumps(envelope, ensure_ascii=False)))
-            db.commit()
-            return draft
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        finally:
-            db.close()
-
-    @app.get('/api/final-renders/{render_id}/publishing/download')
-    def download_publishing(render_id: int):
-        db = connect(db_path)
-        try:
-            render = render_record(db, render_id)
-            draft = read_draft(db, render_id)
-            return JSONResponse({'format': 'precuttool-publishing-preparation-v1', 'render': {'filename': Path(render['path']).name, 'duration': render['duration'], 'width': render['width'], 'height': render['height']}, 'preparation': draft, 'cover_url': f"/final-renders/{render_id}/thumbnail?time={draft['cover_seconds']}", 'uploaded': False}, headers={'Content-Disposition': f'attachment; filename="render-{render_id}-publishing.json"'})
         finally:
             db.close()

@@ -16,7 +16,7 @@ This file lists **unresolved** decisions, not assumptions to be implemented as s
 | D-10 | More event classes (streak, multikill, grenade) | Profile extensibility; do not promise full detector support without fixtures. | User later |
 | D-11 | Electron versus Tauri | Electron selected for the first Windows shell. Local smoke verified the embedded app window and bundled authenticated backend; media/VEGAS acceptance still gates release. | Agent |
 | D-12 | Packaging format and auto-updates | NSIS installer and portable EXE both build with distinct filenames. Isolated clean-profile first-run and 0.1.0→0.2.0 upgrade preservation pass. Auto-updates and code signing remain future work; uninstall behavior and full P7 acceptance remain open. | Agent |
-| D-13 | Publication to Instagram/YouTube | Future milestone, not part of first EXE release. Prepare metadata pipeline but no unverified automatic uploads. | User later |
+| D-13 | Publication to Instagram/YouTube | **CANCELLED by the owner on 2026-10-11.** Includes local preparation, captions/covers, scheduler exports and any future IG/YT integration. Publishing UI, shortcuts and API routes are retired; historical `publish_draft:*` settings remain stored without migration or erasure. Final-render discovery, confirmation, thumbnails and playback remain supported. | Owner decision 2026-10-11 |
 | D-14 | Associated multiple `.veg` files | Data model should allow future support; review exact desired grouping after first prototype. | Agent then user |
 | D-15 | BlockFront match-to-video association and clip naming | Implemented in 0.5.0 source: cache matches idempotently; compare UTC intervals; only suggest automatic association from trusted embedded recording time and one unique match; preserve a confirmed match snapshot if API history expires; allow manual correction and clearing. A confirmed map is available as `{map}` in the configurable pattern for newly detected clip names. The player UUID is configured by the owner in Settings; a live account-specific sync is not verified until then. | Complete; issue #11 tracks original request |
 | D-16 | PrecutTool product license and distribution | **Resolved for personal use:** owner chose a private repository, no PrecutTool product license, and local EXE only; the app will not be distributed. Third-party license notices cover bundled components only. Reopen this decision before any future distribution. | Owner |
@@ -37,7 +37,7 @@ No change to legacy data and no destructive choice should be made from these ope
 
 Owner follow-up (issue #16): clip thumbnails are requested in the library Clips view; the source-timeline table remains thumbnail-free. Detection selection is independent of playback/export selection; default core keyboard mappings are retained and secondary commands start unassigned.
 
-2026-10-10 — Remaining issue choices: retain one actual OCR worker, expose supported settings only, use explicit Save and config/global/project inheritance. Publishing preparation is local for confirmed renders; actual IG/YT account integration remains optional and requires its own credentials/authorization. Exact custom marker labels use an optional manifest column while source event types stay unchanged.
+2026-10-10 — Remaining issue choices: retain one actual OCR worker, expose supported settings only, use explicit Save and config/global/project inheritance. The earlier local publishing preparation and optional IG/YT account integration decision was superseded: both are CANCELLED by the owner on 2026-10-11, with no future social integration planned. Exact custom marker labels use an optional manifest column while source event types stay unchanged.
 
 ## 0.7.1 follow-up plans
 
@@ -48,3 +48,7 @@ Owner follow-up (issue #16): clip thumbnails are requested in the library Clips 
 ## 0.8.0 resolved direction for #20
 
 User chose Lightroom-style flags between preview and timeline. Rejection is a durable explicit state; schema3 backup precedes upgrade and older versions reject new databases. Restore the pre-upgrade snapshot before downgrade. Used remains compatible/reversible, with successful export history counted independently. Source review is separate. Space is global by default outside text entry; Ctrl/Shift+Space selects within lists. No auto-advance; #19 context menus remain a separate open task.
+
+## 0.9.0 resolved remaining direction
+
+Issue #19's supported contextual workflow is implemented. Optional zoom and event correction/undo were exploratory follow-ups outside accepted release scope, with no inactive placeholder commands. All IG/YT publishing/preparation/future integrations are CANCELLED by owner; historical metadata is preserved. The active command set has 69 configurable shortcuts.

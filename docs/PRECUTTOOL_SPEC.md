@@ -20,7 +20,7 @@ PrecutTool converts long gaming recordings into a searchable review queue of rel
 6. **Detection data and clips are distinct.** Store original event timestamps independently of clip boundaries. The detector returns timestamped events; a clip composer groups events into non-overlapping ranges.
 7. **A single bot kill or assist is NOT a highlight event.** Co-occurring real player events survive (do not drop the entire frame because "assist" or "bot kill" text is also present).
 8. **No assumptions about footage.** Validate detector against actual user-provided BlockFront examples and current implementation; add fixtures where permitted.
-9. **Project files and publication assets must be identifiable, accessible and backed up.** All paths must remain user-adjustable. No cloud dependence for core workflow.
+9. **Project files and final render assets must be identifiable, accessible and backed up.** All paths must remain user-adjustable. No cloud dependence for core workflow.
 10. **Desktop first.** Ship a Windows EXE GUI, not a browser tab. Do not change the product name back to BlockFront Precut.
 
 ## 2. Golden user journey
@@ -75,9 +75,9 @@ PrecutTool converts long gaming recordings into a searchable review queue of rel
 - A project can have **multiple final renders**. List latest first or as featured card(s), separately highlighted from source video files.
 - Scan linked `.veg` project directory and configurable render/output directories. Detect an arbitrary filename; **do not require a naming convention**.
 - Exclude recognized renders from normal source scan, event analysis and clip harvesting.
-- Each final item: filename/title, thumbnail, duration, dimensions, codec, size, created/modified, path, detected date and optional publication status.
+- Each final item: filename/title, thumbnail, duration, dimensions, codec, size, created/modified, path, detected date and confirmation status.
 - Click → preview in an expandable large/semi-fullscreen player within app, scrubbing and sound; allow close to return to project without losing state.
-- Actions: play, reveal folder, copy file path, copy/share through OS when possible, prepare publication (later Instagram/YouTube integration).
+- Actions: play, reveal folder, copy file path, copy through OS when possible.
 - Project shows completion badge only when at least one **confirmed, complete playable render** is associated; statuses should convey `No final render`, `Final render(s) available`, with detailed processing/ambiguity/errors independent.
 - **Do not assume every MP4 in the VEGAS folder is a final output.** See section 8 for folder classification / ambiguous media.
 
@@ -170,7 +170,7 @@ Let relevant event occurrences be `e[i] = {id, type, t, confidence, source}` in 
 **Clip editorial state:** preserve existing `Candidate | Selected | Used`, optionally `Unreviewed | Rejected` after compatibility audit.  
 **Export selection:** transient checkbox state for one export job, **NOT clip editorial state**.  
 **Export run state:** `PENDING | GENERATING | SUCCEEDED | FAILED | CANCELLED`.  
-**Final render status:** `DISCOVERED | STABILIZING | VALIDATED | INVALID | MISSING | PUBLISHED(optional)`.
+**Final render status:** `DISCOVERED | STABILIZING | VALIDATED | INVALID | MISSING`.
 
 Use explicit fields, never multiplex all concepts into one status string.
 
@@ -184,7 +184,7 @@ Use explicit fields, never multiplex all concepts into one status string.
 - `ClipEvent` join: many-to-many mapping with optional ordering and user event override.
 - `ExportBatch`: batchId, chosen clip IDs, requested options snapshot, output paths, format, validation result, timestamp, error/warnings, created VEGAS project identifiers, status.
 - `ExportedClip`: batchId, clipId, exportedIn/out, marker offsets, file/output identifiers and success status.
-- `FinalRender`: renderId, projectId, file path/fingerprint, verified duration/codec/preview, file stability, source VEGAS file association, detectedAt, status, optional social metadata.
+- `FinalRender`: renderId, projectId, file path/fingerprint, verified duration/codec/preview, file stability, source VEGAS file association, detectedAt, status.
 - `Settings`: versioned global preferences, per-project overrides, chosen VEGAS profile/settings, hotkeys, UX, engine, diagnostics.
 
 Use current storage engine if fit (SQLite would be reasonable for an Electron/Python local app, but do **not** migrate technology gratuitously). Include backups, schema migration tests, referential consistency and atomic writes.
@@ -323,9 +323,9 @@ Place global settings in left sidebar **Settings** page; use clear grouped secti
 - One-click `Test VEGAS integration` with capability report, output folder access and frame rate / marker support.
 - `Export presets`: named reusable custom export profiles, per-project override and chosen default.
 
-**Final renders & publishing**
-- Render search locations (Vegas file parent directory by default), recursion limit, output extension filters, render stabilization interval, thumbnails/probe behavior, project ownership resolution, whether to watch output paths, optional publish-prep fields (title/caption/hashtags/platform status), linked folders for IG/YT future export.
-- Publishing to IG/YT is **future/planned**, not implicit API automation for this milestone. UI may offer safe `Copy caption`, `Open file`, `Share` and metadata staging.
+**Final renders**
+- Render search locations (Vegas file parent directory by default), recursion limit, output extension filters, render stabilization interval, thumbnails/probe behavior, project ownership resolution and whether to watch output paths.
+- Instagram/YouTube publishing and local publication preparation are **CANCELLED by the owner on 2026-10-11**. There is no future IG/YT, scheduler, caption/cover or social metadata integration planned. Historical `publish_draft:*` settings remain stored without migration or erasure; they have no active UI or API.
 
 **Statistics**
 - Per project / aggregate: scanned media count/duration, events by type, ignored bot kills and assists (optional debug counters only), created clips, candidate/selected/used totals, reviewed video counts, cumulative selected duration, export runs/success/fail, finals discovered, detection throughput / average per video. No false precision.
@@ -354,7 +354,7 @@ Never assume filename or a global directory implies final render. A `.veg` file 
 - Allow rename/move/relink and manual unmark; keep audit/metadata where sensible.
 - New renders should appear in Project featured area automatically; support multiple outputs and revised renders.
 - Generate thumbnails lazily, handle codecs/player errors gracefully and offer fallback to system default player.
-- Source/thumbnail generation does not modify media originals. `Share` must mean supported OS share/copy path/future upload staging, not pretend posted to a social network.
+- Source/thumbnail generation does not modify media originals. Local playback, reveal and file-path copying are supported final-render actions.
 
 ## 9. Desktop/EXE packaging
 
@@ -376,9 +376,9 @@ Required:
 - Document first-launch migration and uninstall behavior (must not silently remove projects).
 - No automated release publishing without explicit authorization. Code signing optional/should be planned.
 
-### 9.2 Useful future integration extension
+### 9.2 Social publishing - CANCELLED
 
-Internal publication-prep queue for IG Reels / YouTube Shorts based on final render list: store platform, caption, hashtags, cover, aspect ratio, upload status and scheduler export. Actual posting integration (Metricool/Instagram/YouTube) is a **separate later milestone** with API credentials, account permissions and rate limits; do not introduce phantom upload buttons.
+**CANCELLED by the owner on 2026-10-11:** all YouTube/Instagram publishing, local publication preparation, scheduler export and future social integrations. This is a retired scope, not a deferred milestone. Final-render discovery, confirmation, thumbnails and playback remain part of the core app. Retain historical `publish_draft:*` settings without erasure or migration, with no publishing UI, shortcuts or API routes.
 
 ## 10. Quality / safety / test contract
 
@@ -427,13 +427,13 @@ Internal publication-prep queue for IG Reels / YouTube Shorts based on final ren
 5. Which extra event types beyond Kill/HS/No-scope/Death/First Blood will be first-class vs custom.
 6. Final render association when Vegas project folder contains other unrelated MP4 sources: proposed ambiguity confirmation.
 7. Packaging: Electron vs Tauri after local technical audit; Electron proposed primary.
-8. Optional auto folder watch and full automatic social media publishing are not part of immediate core acceptance.
+8. Optional auto folder watch is not part of immediate core acceptance. All social publishing and preparation are CANCELLED by the owner on 2026-10-11.
 9. Whether one project can associate multiple `.veg` editing projects; model should permit extensions without breaking records.
 10. Whether output clips are media-trimmed files or non-destructive source references: honor existing backend and test both as supported.
 
 ## 12. Out of scope for first stable release
 
-- Fully automatic publishing to Instagram/YouTube without API integration and credentials.
+- All publishing and publication preparation for Instagram/YouTube, including any future account or scheduler integration (CANCELLED by the owner on 2026-10-11).
 - Claims of frame-perfect detection without measured validation on representative recordings.
 - Server/cloud multi-user collaboration.
 - Changing gameplay/mod files or game anti-cheat.
