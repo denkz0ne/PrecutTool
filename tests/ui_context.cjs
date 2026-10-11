@@ -45,15 +45,16 @@ const {chromium,_electron}=require('playwright');
     assert.equal(await page.locator('#notes').inputValue(),'Unsaved metadata stays here');
     assert.equal(await page.evaluate(()=>activeId),original.id);
     // A refresh replacing arrays while a write is pending must retain its result.
-    let releaseFlag,flagReady;
-    const pendingFlag=new Promise(resolve=>{releaseFlag=resolve;});
-    const readyFlag=new Promise(resolve=>{flagReady=resolve;});
-    await page.route(`**/api/highlights/${original.id}/flag`,async route=>{const response=await route.fetch();flagReady();await pendingFlag;await route.fulfill({response});});
-    await page.evaluate(()=>{window.contextFlagCheck=contextFlag([activeItem()],'candidate');});await readyFlag;
+    await page.evaluate(()=>{
+      window.contextOriginalFetch=window.fetch;window.contextFlagReady=false;
+      window.contextFlagGate=new Promise(resolve=>{window.contextFlagRelease=resolve;});
+      window.fetch=async(...args)=>{const response=await window.contextOriginalFetch(...args);if(String(args[0]).endsWith('/flag')){window.contextFlagReady=true;await window.contextFlagGate;}return response;};
+      window.contextFlagCheck=contextFlag([activeItem()],'candidate');
+    });await page.waitForFunction(()=>window.contextFlagReady);
     assert.equal(await page.locator('#flag-selected').isDisabled(),true);
     await page.evaluate(()=>setReviewFlag('selected'));
-    await page.evaluate(()=>{items=items.map(item=>({...item}));});releaseFlag();await page.evaluate(()=>window.contextFlagCheck);
-    await page.unroute(`**/api/highlights/${original.id}/flag`);
+    await page.evaluate(()=>{items=items.map(item=>({...item}));window.contextFlagRelease();});await page.evaluate(()=>window.contextFlagCheck);
+    await page.evaluate(()=>{window.fetch=window.contextOriginalFetch;});
     assert.equal(await page.evaluate(()=>activeItem().status),'candidate');assert.equal(await page.locator('#notes').inputValue(),'Unsaved metadata stays here');
     await page.locator('#trim .event-marker').first().click({button:'right'});await action('Create padded clip from event').click();
     await page.waitForFunction(n=>sourceItems().length===n+2,bounds.length);
@@ -73,6 +74,15 @@ const {chromium,_electron}=require('playwright');
     const box=await menu().boundingBox(),viewport=await page.evaluate(()=>({width:document.documentElement.clientWidth,height:document.documentElement.clientHeight}));
     assert(box.x>=0 && box.y>=0 && box.x+box.width<=viewport.width+1 && box.y+box.height<=viewport.height+1);
     await page.keyboard.press('End');assert.equal(await page.evaluate(()=>document.activeElement.textContent.includes('Delete clip record')),true);await page.keyboard.press('Escape');
+    if(desktop){
+      await desktop.evaluate(({shell})=>{global.contextOriginalReveal=shell.showItemInFolder;shell.showItemInFolder=value=>{global.contextRevealedPath=value;};});
+      try{
+        await page.locator('#trim .trim-window.active').click({button:'right'});await action('Reveal in Explorer').click();
+        await page.waitForFunction(()=>!contextMenuState);
+        await new Promise(resolve=>setTimeout(resolve,200));
+        assert.match(await desktop.evaluate(()=>global.contextRevealedPath),/Capture 01\.mp4$/);
+      }finally{await desktop.evaluate(({shell})=>{shell.showItemInFolder=global.contextOriginalReveal;});}
+    }
     await page.evaluate(()=>{desktopPreviewScale=1;applyDesktopScale();setWorkspace('projects');});
     await page.locator('[data-final-render-id]').first().click({button:'right'});assert.equal(await action('Copy file path').count(),1);await page.keyboard.press('Escape');
     await page.evaluate(()=>setWorkspace('settings'));
