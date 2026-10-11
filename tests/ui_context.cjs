@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict');
 const path=require('node:path');
+const fs=require('node:fs');
 const {chromium,_electron}=require('playwright');
 (async()=>{
   let browser,desktop,page;
@@ -10,10 +11,13 @@ const {chromium,_electron}=require('playwright');
     browser=await chromium.launch({...(process.env.PRECUTTOOL_TEST_BROWSER==='chromium'?{}:{channel:'chrome'}),headless:true});page=await browser.newPage({viewport:{width:1600,height:950}});await page.goto(process.argv[2] || 'http://127.0.0.1:58742/');
   }
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  fs.mkdirSync('work/ui-acceptance',{recursive:true});
   const menu=()=>page.getByRole('menu');
   const action=name=>menu().getByRole('menuitem',{name,exact:true});
   try{
-    await page.waitForFunction(()=>typeof showContextMenu==='function' && projectVideos().length>=3);
+    await page.waitForFunction(()=>typeof showContextMenu==='function' && videos.length>=3 && projects.some(project=>project.id===1));
+    await page.evaluate(async()=>{projectSelector.value='1';await projectSelector.onchange();});
+    await page.waitForFunction(()=>projectVideos().length>=3);
     await page.evaluate(()=>{setWorkspace('review');sourceStateFilter='all';mediaMode='videos';videoSearch.value='';detectionSelection.clear();exportSelection.clear();selectVideo(projectVideos()[0].source);renderVideoList();player.pause();player.currentTime=7;});
     await page.waitForFunction(()=>player.readyState>=2);
     await page.locator('#mediaModeVideos').click();
@@ -93,7 +97,10 @@ const {chromium,_electron}=require('playwright');
     const triggers=await page.locator('[data-context-preview]').count();await page.waitForTimeout(300);assert.equal(await page.locator('[data-context-preview]').count(),triggers);assert.equal(triggers,1);
     assert.deepEqual(errors,[]);
     await page.locator('#trim .trim-window.active').first().click({button:'right'});
-    await page.screenshot({path:'work/ui-context-proof.png'});
+    await page.screenshot({path:'work/ui-context-proof.png'});await page.screenshot({path:'work/ui-acceptance/context.png'});
     console.log('Context menus passed: target preservation, keyboard/Space, batch counts, duplicate/event clips, delete cancellation, native text menus, viewport clamp, final renders, publishing removed.');
+  }catch(error){
+    console.error(await page.evaluate(()=>({project:activeProjectId,projects:projects.map(p=>({id:p.id,count:p.video_count})),videos:videos.length,menu:typeof showContextMenu,workspace:desktopWorkspace})).catch(()=>({})),errors);
+    await page.screenshot({path:'work/ui-acceptance/context-failure.png'}).catch(()=>{});throw error;
   }finally{if(desktop)await desktop.close();if(browser)await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
