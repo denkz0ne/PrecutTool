@@ -51,7 +51,7 @@ const {chromium,_electron}=require('playwright');
     await page.keyboard.press('j');await page.waitForFunction(()=>!player.paused);await page.keyboard.press('j');await page.waitForFunction(()=>player.paused);
     await applyBindings({...bindings,play:''});
     await page.keyboard.press('Space');assert.equal(await page.evaluate(()=>player.paused),true);assert.equal(await page.evaluate(()=>detectionSelection.size),0);
-    await applyBindings(bindings);
+    await applyBindings({...bindings,play:'Space'});
     await page.keyboard.press('Space');await page.waitForFunction(()=>!player.paused);
     assert.equal(await page.evaluate(()=>currentSource),original.source);
     assert.equal(await page.evaluate(()=>detectionSelection.size),0);
