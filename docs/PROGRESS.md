@@ -87,3 +87,5 @@ Verification: 192 Python tests +161 subtests; 19 desktop checks; packaged full U
 Final UI race gate: an intentionally held older highlight response reproduced UI Selected while the database was Draft. Confirmed-decision revisions now merge only newer local decisions into older responses, preserving source identity and continuing other data updates. Forced stale-response test passes; independent reviewer confirmed the revision logic.
 
 2026-10-11 shipping check: packaged full UI, range, flags/restart suites passed. CI exposed a preflight assertion that supplied timeout as the JavaScript argument rather than Playwright options, leaving its default30s. Corrected the argument position, bounded real-media preparation at180s and fail early on explicit preparation errors; no preflight mocking.
+
+CI full workspace and range gates now pass. The remaining keyboard test changed only an in-memory binding while a metadata reload restored persisted settings. Switched the test to real persisted settings updates and completion of prior metadata writes, matching the user workflow; no playback behavior relaxed.

@@ -38,14 +38,20 @@ const {chromium,_electron}=require('playwright');
     assert.equal(await page.evaluate(()=>activeItem()?.status),'draft','An older refresh must not undo a newer flag');
     // Focus a different source row. Space plays the current preview, never opens that row.
     await page.locator('#videoList .video-row').nth(1).focus();
+    await page.waitForFunction(()=>desktopPendingWrites===0);
     const bindings=await page.evaluate(()=>appSettings.keyboard_shortcuts || {});
-    await page.evaluate(()=>{appSettings.keyboard_shortcuts={...appSettings.keyboard_shortcuts,play:'KeyJ'};});
+    const applyBindings=async values=>page.evaluate(async keyboard_shortcuts=>{
+      const response=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({settings:{keyboard_shortcuts}})});
+      if(!response.ok)throw new Error(await response.text());
+      appSettings=await response.json();await loadData();
+    },values);
+    await applyBindings({...bindings,play:'KeyJ'});
     await page.keyboard.press('Space');assert.equal(await page.evaluate(()=>player.paused),true);
     assert.equal(await page.evaluate(()=>currentSource),original.source);assert.equal(await page.evaluate(()=>detectionSelection.size),0);
     await page.keyboard.press('j');await page.waitForFunction(()=>!player.paused);await page.keyboard.press('j');await page.waitForFunction(()=>player.paused);
-    await page.evaluate(()=>{appSettings.keyboard_shortcuts.play='';});
+    await applyBindings({...bindings,play:''});
     await page.keyboard.press('Space');assert.equal(await page.evaluate(()=>player.paused),true);assert.equal(await page.evaluate(()=>detectionSelection.size),0);
-    await page.evaluate(values=>{appSettings.keyboard_shortcuts=values;},bindings);
+    await applyBindings(bindings);
     await page.keyboard.press('Space');await page.waitForFunction(()=>!player.paused);
     assert.equal(await page.evaluate(()=>currentSource),original.source);
     assert.equal(await page.evaluate(()=>detectionSelection.size),0);
