@@ -70,7 +70,7 @@
 - New reward changes bypass the OCR retry cooldown. Recognize observed Headshot OCR suffixes and suppress spelling-only duplicates within one notification.
 - Separate plans for contextual right-click actions and unified review-state UX (issues #19/#20).
 
-## 0.8.0 — 2026-10-10
+## 0.8.0 — 2026-10-11
 
 - Lightroom-inspired Pick / Reject / Clear / Maybe flags in one strip between preview and timeline, with Previous/Next and separate video Reviewed/Undo. Inspector metadata stays intact; flags also identify library/table rows.
 - Global Space playback outside text entry, without native row/checkbox activation. Ctrl+Space or Shift+Space toggles focused detection/export selection; text input and shortcut capture retain normal typing.

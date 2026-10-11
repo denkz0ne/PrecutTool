@@ -343,9 +343,11 @@ async function api(url) {
       () =>
         document
           .querySelector("#exportPreflight")
-          .textContent.includes("cancelled"),
-      { timeout: 60000 },
+          .textContent.match(/cancelled|failed|problem/i),
+      null,
+      { timeout: 180000 },
     );
+    assert.match(await page.locator('#exportPreflight').innerText(), /cancelled/i, 'Real preflight must complete and be cancelled without launching VEGAS');
     assert.equal(await page.evaluate(() => exportSelection.size), 4);
     await page.locator("#showSettings").click();
     for (const section of ['detector', 'exportprofiles']) {
