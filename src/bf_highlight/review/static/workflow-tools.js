@@ -1,4 +1,4 @@
-/* Settings inheritance, export presets, and local publishing preparation. */
+/* Settings inheritance and export presets. */
 let workflowData = null, workflowProject = null, workflowLoading = false;
 let workflowScope = 'global';
 const workflowDrafts=new Map();
@@ -126,42 +126,10 @@ renderExportWorkspace=function(){
   if(!presets){const label=document.createElement('label');label.className='field';label.innerHTML='<span>Named export preset</span><select id="workspacePreset"></select>';document.getElementById('exportOptions').prepend(label);presets=label.querySelector('select');presets.onchange=()=>{const value=workflowData.presets[presets.value];if(value){for(const [id,key] of [['batchVegasWidth','vegas_width'],['batchVegasHeight','vegas_height'],['batchVegasFps','vegas_fps']])document.getElementById(id).value=value[key];renderExportWorkspace();}};}
   const previous=presets.value;presets.innerHTML='<option value="">Custom / inherited settings</option>'+Object.keys(workflowData.presets).map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');presets.value=previous;
 };
-const projectViewBeforePublishing=renderProjectView;
-renderProjectView=function(){
-  projectViewBeforePublishing();
-  for(const button of document.querySelectorAll('[data-play-render]')){
-    const render=finalRenders.find(render=>render.id===Number(button.dataset.playRender));if(render?.state!=='confirmed')continue;
-    const prepare=document.createElement('button');prepare.textContent='Prepare publication';prepare.dataset.prepareRender=render.id;prepare.onclick=()=>openPublishingPreparation(render);button.parentElement.append(prepare);
-  }
-};
-async function openPublishingPreparation(render){
-  document.getElementById('publishingPreparation')?.remove();
-  const dialog=document.createElement('dialog');dialog.id='publishingPreparation';dialog.className='publishing-dialog';
-  dialog.innerHTML=`<h3>Publishing preparation · ${escapeHtml(fileName(render.path))}</h3><p class="panel-subtitle">Local draft for your confirmed final render. Save a caption/cover plan and download preparation metadata for your scheduler.</p><div id="publishingFields">Loading…</div><button id="closePublishing">Close</button>`;document.body.append(dialog);dialog.showModal();dialog.querySelector('#closePublishing').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
-  try{
-    const response=await fetch(`/api/final-renders/${render.id}/publishing`),draft=await response.json();if(!response.ok)throw new Error(draft.detail||'Could not read preparation');
-    document.getElementById('publishingFields').innerHTML=`<div class="workflow-fields"><label>Title<input id="publishTitle" maxlength="150" value="${escapeHtml(draft.title)}"></label><label>Platform<select id="publishPlatform">${['both','instagram','youtube'].map(platform=>`<option ${draft.platform===platform?'selected':''}>${platform}</option>`).join('')}</select></label><label>Cover frame (seconds)<input id="publishCoverTime" type="number" min="0" max="${Math.max(0,render.duration-.001)}" step=".1" value="${draft.cover_seconds}"></label><label>Preparation state<select id="publishState"><option ${draft.state==='draft'?'selected':''}>draft</option><option ${draft.state==='ready'?'selected':''}>ready</option></select></label></div><label>Caption<textarea id="publishCaption" maxlength="5000">${escapeHtml(draft.caption)}</textarea></label><label>Hashtags<input id="publishHashtags" maxlength="1500" value="${escapeHtml(draft.hashtags)}"></label><label>Planned output variants<input id="publishVariants" maxlength="1000" value="${escapeHtml(draft.variants)}" placeholder="Reels 9:16, Shorts 9:16 — encoding in VEGAS"></label><img id="publishCover" class="publish-cover" src="/final-renders/${render.id}/thumbnail?time=${draft.cover_seconds}" alt="Chosen cover frame"><div class="workflow-actions"><button class="primary" id="savePublishDraft">Save preparation</button><button id="copyPublishCaption">Copy caption + hashtags</button><button id="downloadPublishDraft">Download preparation JSON</button><span id="publishingStatus" role="status"></span></div>`;
-    document.getElementById('publishCoverTime').onchange=()=>document.getElementById('publishCover').src=`/final-renders/${render.id}/thumbnail?time=${Number(document.getElementById('publishCoverTime').value)}`;
-    document.getElementById('savePublishDraft').onclick=()=>savePublishingDraft(render.id);
-    document.getElementById('copyPublishCaption').onclick=async()=>{try{await navigator.clipboard.writeText([document.getElementById('publishCaption').value,document.getElementById('publishHashtags').value].filter(Boolean).join('\n\n'));document.getElementById('publishingStatus').textContent='Copied';}catch(_){document.getElementById('publishingStatus').textContent='Clipboard unavailable. Select and copy the caption manually.';}};
-    document.getElementById('downloadPublishDraft').onclick=async()=>{if(!await savePublishingDraft(render.id))return;const response=await fetch(`/api/final-renders/${render.id}/publishing/download`);if(!response.ok){document.getElementById('publishingStatus').textContent='Could not download metadata';return;}const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=`render-${render.id}-publishing.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-    const coverDownload=document.createElement('button');coverDownload.textContent='Download cover image';coverDownload.id='downloadPublishCover';document.getElementById('downloadPublishDraft').after(coverDownload);
-    coverDownload.onclick=async()=>{if(!await savePublishingDraft(render.id))return;try{const response=await fetch(`/final-renders/${render.id}/thumbnail?time=${Number(document.getElementById('publishCoverTime').value)}`);if(!response.ok)throw new Error('Could not prepare cover image');const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=`render-${render.id}-cover.jpg`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){document.getElementById('publishingStatus').textContent=error.message;}};
-  }catch(error){document.getElementById('publishingFields').textContent=error.message;}
-}
-async function savePublishingDraft(id){
-  const status=document.getElementById('publishingStatus');
-  try{const values={title:document.getElementById('publishTitle').value,caption:document.getElementById('publishCaption').value,hashtags:document.getElementById('publishHashtags').value,platform:document.getElementById('publishPlatform').value,cover_seconds:Number(document.getElementById('publishCoverTime').value),variants:document.getElementById('publishVariants').value,state:document.getElementById('publishState').value};const response=await fetch(`/api/final-renders/${id}/publishing`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});const result=await response.json();if(!response.ok)throw new Error(result.detail||'Could not save preparation');status.textContent='Preparation saved';return true;}catch(error){status.textContent=error.message;return false;}
-}
 shortcutCommands.push(
   ['workflowSave','Workflow settings','Save current workflow preferences','',()=>document.getElementById('saveWorkflow')?.click(),'settings'],
   ['workflowReset','Workflow settings','Reset current workflow scope','',()=>document.getElementById('resetWorkflow')?.click(),'settings'],
   ['presetSave','Workflow settings','Save named export preset','',()=>document.getElementById('saveNamedPreset')?.click(),'settings'],
   ['settingsSearch','Workflow settings','Search settings categories','',()=>settingsSearch.focus(),'settings'],
   ['exportPreset','Workflow settings','Focus export preset selector','',()=>document.getElementById('workspacePreset')?.focus(),'export'],
-  ['publishingSave','Publishing preparation','Save publication draft','',()=>document.getElementById('savePublishDraft')?.click(),'global'],
-  ['publishingCopy','Publishing preparation','Copy publication caption','',()=>document.getElementById('copyPublishCaption')?.click(),'global'],
-  ['publishingMetadata','Publishing preparation','Download publication metadata','',()=>document.getElementById('downloadPublishDraft')?.click(),'global'],
-  ['publishingCover','Publishing preparation','Download cover image','',()=>document.getElementById('downloadPublishCover')?.click(),'global'],
-  ['publishingClose','Publishing preparation','Close publication preparation','',()=>document.getElementById('closePublishing')?.click(),'global'],
 );

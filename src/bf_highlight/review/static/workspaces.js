@@ -951,6 +951,7 @@ renderTimeline = function () {
   for (const event of occurrences) {
     const marker = document.createElement("button");
     marker.className = "event-marker";
+    marker.dataset.eventTime = event.timestamp; marker.dataset.eventType = event.event_type;
     marker.style.left = percent(Number(event.timestamp));
     const timeKey = Number(event.timestamp).toFixed(3),
       offset = sameTimeCounts.get(timeKey) || 0;
@@ -1077,7 +1078,7 @@ renderProjectView = function () {
     )
     .join(
       "",
-    )}</table><button id="dashboardContinue" class="primary continue-review">▶ Continue review · ${sources.length - done} to review</button></div></section><section class="dashboard-panel"><h3>Final renders <button id="refreshFinalRenders">Refresh</button></h3><table class="desktop-table"><thead><tr><th>Preview</th><th>File</th><th>Duration</th><th>State</th><th>Actions</th></tr></thead><tbody>${finalRenders.map((render) => `<tr><td><img class="render-thumb" loading="lazy" src="/final-renders/${render.id}/thumbnail" alt="Render preview"></td><td>${escapeHtml(fileName(render.path))}</td><td class="numeric">${formatClipTime(render.duration)}</td><td>${escapeHtml(render.state)}</td><td class="actions-cell">${["candidate", "confirmed"].includes(render.state) ? `<button data-play-render="${render.id}">▶ Play</button> ` : ""}${render.state === "candidate" ? `<button data-confirm-render="${render.id}" class="primary">Confirm</button> <button data-reject-render="${render.id}">Reject</button>` : render.state === "confirmed" ? `<button data-reject-render="${render.id}">Unmark</button>` : ""}</td></tr><tr id="renderPlayback${render.id}" hidden><td colspan="5"></td></tr>`).join("") || '<tr><td colspan="5">No final renders. Link a VEGAS project or render folder in Project settings.</td></tr>'}</tbody></table></section><section class="dashboard-panel"><h3>Recent activity</h3>${
+    )}</table><button id="dashboardContinue" class="primary continue-review">▶ Continue review · ${sources.length - done} to review</button></div></section><section class="dashboard-panel"><h3>Final renders <button id="refreshFinalRenders">Refresh</button></h3><table class="desktop-table"><thead><tr><th>Preview</th><th>File</th><th>Duration</th><th>State</th><th>Actions</th></tr></thead><tbody>${finalRenders.map((render) => `<tr data-final-render-id="${render.id}"><td><img class="render-thumb" loading="lazy" src="/final-renders/${render.id}/thumbnail" alt="Render preview"></td><td>${escapeHtml(fileName(render.path))}</td><td class="numeric">${formatClipTime(render.duration)}</td><td>${escapeHtml(render.state)}</td><td class="actions-cell">${["candidate", "confirmed"].includes(render.state) ? `<button data-play-render="${render.id}">▶ Play</button> ` : ""}${render.state === "candidate" ? `<button data-confirm-render="${render.id}" class="primary">Confirm</button> <button data-reject-render="${render.id}">Reject</button>` : render.state === "confirmed" ? `<button data-reject-render="${render.id}">Unmark</button>` : ""}</td></tr><tr id="renderPlayback${render.id}" hidden><td colspan="5"></td></tr>`).join("") || '<tr><td colspan="5">No final renders. Link a VEGAS project or render folder in Project settings.</td></tr>'}</tbody></table></section><section class="dashboard-panel"><h3>Recent activity</h3>${
     activityLogs
       .slice(-8)
       .reverse()

@@ -420,4 +420,18 @@ app.on('before-quit', event => {
     app.quit();
   });
 });
+
+ipcMain.handle('precuttool:reveal-library-item', async (event, kind, id) => {
+  if (!appWindow || event.sender !== appWindow.webContents) throw new Error('Available only from the PrecutTool window.');
+  const { revealRegisteredItem } = require('./library-actions.cjs');
+  return revealRegisteredItem({ kind, id, exists: require('node:fs').existsSync, shell,
+    resolvePath: async (itemKind, itemId) => {
+      const response = await fetch(`${baseUrl}/api/desktop/items/${itemKind}/${itemId}/path`, {
+        headers: { Authorization: `Bearer ${authToken}` }, signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw new Error('Registered file or folder is unavailable.');
+      return (await response.json()).path;
+    },
+  });
+});
 app.on('window-all-closed', () => app.quit());

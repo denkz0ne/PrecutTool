@@ -68,7 +68,7 @@
 - Associate Vegas project folder `.veg` and render candidates without requiring any filename pattern.
 - Add validation that excludes current source inputs, imported clips and partial outputs. User can confirm ambiguous files.
 - Multiple finished videos per project, featured at project page top with media thumbnails and playback in semi-fullscreen.
-- Open file/folder; metadata, publication-prep status placeholder; robust missing/moved render handling.
+- Open file/folder; metadata; robust missing/moved render handling.
 - Never import final renders into detection pipeline by default.
 
 **Gate P5:** Two arbitrary named renders appear automatically, play and remain on restart, while raw project input detection stays unchanged.
@@ -96,11 +96,7 @@
 ## Phase 8 — Post-release optional features (NOT blocking P7)
 
 - **Issue #11: BlockFront match-to-video pairing.** Schedule after the first stable Windows release. Fetch and cache recent matches only when detection starts or the user requests Sync; keep UUID configurable, compare UTC intervals with explicit confidence and user confirmation, and preserve cached/confirmed associations during API outages or history expiry. Keep this independent of detection results and VEGAS export.
-- **Issue #9: Later publishing integration.** Prepare metadata for Instagram/YouTube only after the platform and permission requirements are selected; do not block P7.
-
-- Export metadata (platform-specific video version, title, caption, hashtags and cover) from Final Renders.
-- Integrate approved social publishing service/platform API after user chooses: IG, YouTube, scheduler.
-- Clear upload/queue/published state; retry/error and account-scope handling. Never claim posted before verification.
+- **Issue #9: Social publishing - CANCELLED by the owner on 2026-10-11.** Remove local publication preparation and all Instagram/YouTube commands and API routes. No future IG/YT, scheduler, caption/cover or social metadata integration remains planned. Preserve historical `publish_draft:*` settings without migration or erasure. Final-render discovery, confirmation, thumbnails and playback remain supported.
 
 ---
 
@@ -128,14 +124,14 @@ Maintain `docs/PROGRESS.md` with a table:
 
 | Phase | State | Evidence | Remaining blockers |
 | --- | --- | --- | --- |
-| 0 audit/migration | not started | — | Existing local source not yet imported |
-| 1 detection | not started | — | Need baseline & fixtures |
-| 2 scan/redetect | not started | — | Redetect policy open |
-| 3 UI review | not started | — | Preserve old behavior |
-| 4 VEGAS export | not started | — | Validate real VEGAS API |
-| 5 final renders | not started | — | Render/source identity |
-| 6 settings/diagnostics | not started | — | Profile capabilities |
-| 7 Windows EXE | not started | — | Stack audit |
-| 8 social publishing | future | — | Separate planning |
+| 0 audit/migration | COMPLETE | BASELINE_AUDIT.md / issue #1 | See PROGRESS.md and ISSUE_ACCEPTANCE_AUDIT.md for accepted supported scope |
+| 1 detection | COMPLETE | Detector fixtures / issues #2 and #21 | See PROGRESS.md and ISSUE_ACCEPTANCE_AUDIT.md for accepted supported scope |
+| 2 scan/redetect | COMPLETE | Durable queue / issue #3 | See PROGRESS.md and ISSUE_ACCEPTANCE_AUDIT.md for accepted supported scope |
+| 3 UI review | COMPLETE | Packaged UI gates / issues #4, #16, #20 | See PROGRESS.md and ISSUE_ACCEPTANCE_AUDIT.md for accepted supported scope |
+| 4 VEGAS export | COMPLETE | Real VEGAS Pro 21 acceptance / issue #5 | See PROGRESS.md and ISSUE_ACCEPTANCE_AUDIT.md for accepted supported scope |
+| 5 final renders | COMPLETE | Final-render stability/media tests / issue #6 | See PROGRESS.md and ISSUE_ACCEPTANCE_AUDIT.md for accepted supported scope |
+| 6 settings/diagnostics | COMPLETE | Settings/restore regressions / issue #7 | See PROGRESS.md and ISSUE_ACCEPTANCE_AUDIT.md for accepted supported scope |
+| 7 Windows EXE | COMPLETE | Local installer and portable / issue #8 | See PROGRESS.md and ISSUE_ACCEPTANCE_AUDIT.md for accepted supported scope |
+| 8 social publishing | CANCELLED | Owner decision 2026-10-11 | Retired scope; no future IG/YT integration |
 
 **Definition of done for each phase:** feature implemented + regression checks + behavior observed in running app + docs updated. Do not mark "complete" simply because code was written.

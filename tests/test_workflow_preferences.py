@@ -88,27 +88,72 @@ def test_preset_name_with_slash_and_persisted_values(workflow_client):
     assert client.get('/api/workflow-preferences?project_id=1').json()['presets'] == {}
 
 
-def test_publication_requires_confirmed_render_and_binds_identity(workflow_client, tmp_path):
+def test_workflow_frontend_has_no_publishing_actions_or_project_render_override():
+    script = (Path(__file__).resolve().parents[1] / 'src/bf_highlight/review/static/workflow-tools.js').read_text(encoding='utf-8')
+    for retired in ('Prepare publication', 'openPublishingPreparation', 'savePublishingDraft', 'publishingPreparation', "['publishing", '/publishing', 'renderProjectView=function'):
+        assert retired not in script
+    for retained in ('saveWorkflowSection', 'saveNamedPreset', 'renderExportWorkspace=function', 'workspacePreset'):
+        assert retained in script
+
+
+@pytest.mark.parametrize('state', ['candidate', 'confirmed'])
+def test_cancelled_publishing_routes_leave_historical_drafts_untouched(workflow_client, tmp_path, state):
     client, path = workflow_client
     db = connect(path)
-    render_id = db.execute("INSERT INTO final_renders(project_id,path,size_bytes,mtime_ns,duration,width,height,video_codec,state) VALUES(1,?,1,1,95,640,360,'h264','candidate')", (str(tmp_path / 'final.mp4'),)).lastrowid
+    render_id = db.execute("INSERT INTO final_renders(project_id,path,size_bytes,mtime_ns,duration,width,height,video_codec,state) VALUES(1,?,1,1,95,640,360,'h264',?)", (str(tmp_path / 'final.mp4'), state)).lastrowid
+    key = f'publish_draft:{render_id}'
+    historical = json.dumps({'render_identity': [1, 'historical.mp4', 1, 1], 'draft': {'title': 'Kept locally', 'platform': 'both'}})
+    db.execute('INSERT INTO app_settings(key,value_json) VALUES(?,?)', (key, historical))
     db.commit()
-    assert client.get(f'/api/final-renders/{render_id}/publishing').status_code == 400
-    db.execute("UPDATE final_renders SET state='confirmed' WHERE id=?", (render_id,))
-    db.commit()
-    draft = {'title': 'Demo', 'caption': 'Caption', 'hashtags': '#demo', 'platform': 'both', 'cover_seconds': 15, 'variants': 'Reels 9:16', 'state': 'ready'}
-    assert client.post(f'/api/final-renders/{render_id}/publishing', json=draft).status_code == 200
-    assert client.get(f'/api/final-renders/{render_id}/publishing').json() == draft
-    exported = client.get(f'/api/final-renders/{render_id}/publishing/download').json()
-    assert exported['uploaded'] is False
-    assert exported['render']['filename'] == 'final.mp4'
-    assert str(tmp_path) not in json.dumps(exported)
-    assert client.post(f'/api/final-renders/{render_id}/publishing', json={'cover_seconds': 95}).status_code == 400
-    assert client.post(f'/api/final-renders/{render_id}/publishing', json={'platform': []}).status_code == 400
-    db.execute('UPDATE final_renders SET mtime_ns=2 WHERE id=?', (render_id,))
-    db.commit()
-    assert client.get(f'/api/final-renders/{render_id}/publishing').json()['title'] == ''
+    assert not any('publishing' in route.path for route in client.app.routes)
+    assert client.get(f'/api/final-renders/{render_id}/publishing').status_code == 404
+    assert client.post(f'/api/final-renders/{render_id}/publishing', json={'title': 'Overwrite'}).status_code == 404
+    assert client.get(f'/api/final-renders/{render_id}/publishing/download').status_code == 404
+    assert save_scope(client, 'detector', {'pre_roll': 12}).status_code == 200
+    assert save_scope(client, 'export', {'marker_labels': {'kill': 'Frag'}}, project=1).status_code == 200
+    assert client.post('/api/export-presets', json={'name': 'Landscape', 'settings': {'vegas_width': 1920, 'vegas_height': 1080, 'vegas_fps': 60}}).status_code == 200
+    assert client.post('/api/settings', json={'settings': {'preview_volume': 0.5}}).status_code == 200
+    preferences = client.get('/api/workflow-preferences?project_id=1').json()
+    assert preferences['effective']['pre_roll'] == 12
+    assert preferences['effective_export']['marker_labels']['kill'] == 'Frag'
+    assert preferences['presets']['Landscape']['vegas_fps'] == 60
+    assert db.execute('SELECT value_json FROM app_settings WHERE key=?', (key,)).fetchone()[0] == historical
     db.close()
+
+
+def test_final_render_confirmation_preview_and_thumbnail_remain_available(workflow_client, tmp_path, monkeypatch):
+    client, path = workflow_client
+    source = tmp_path / 'final.mp4'
+    source.write_bytes(b'synthetic-preview-data')
+    thumbnail = tmp_path / 'preview.jpg'
+    thumbnail.write_bytes(b'synthetic-thumbnail-data')
+    calls = []
+
+    def make_thumbnail(video, time, ffmpeg, cache):
+        calls.append((video, time))
+        return thumbnail
+
+    monkeypatch.setattr('bf_highlight.review.app.source_thumbnail', make_thumbnail)
+    db = connect(path)
+    render_id = db.execute("INSERT INTO final_renders(project_id,path,size_bytes,mtime_ns,duration,width,height,video_codec,state) VALUES(1,?,1,1,95,640,360,'h264','candidate')", (str(source),)).lastrowid
+    db.commit()
+    db.close()
+    renders = client.get('/api/projects/1/final-renders').json()
+    assert renders[0]['id'] == render_id
+    assert renders[0]['state'] == 'candidate'
+    assert client.post(f'/api/final-renders/{render_id}/state?state=confirmed').status_code == 200
+    assert client.get('/api/projects/1/final-renders').json()[0]['state'] == 'confirmed'
+    assert client.get(f'/final-renders/{render_id}/media').content == source.read_bytes()
+    response = client.get(f'/final-renders/{render_id}/thumbnail')
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'image/jpeg'
+    assert response.content == thumbnail.read_bytes()
+    assert calls[-1][0]['path'] == str(source)
+    assert calls[-1][1] == 2
+    assert client.get(f'/final-renders/{render_id}/thumbnail?time=15').status_code == 200
+    assert calls[-1][1] == 15
+    assert client.get(f'/final-renders/{render_id}/thumbnail?time=95').status_code == 200
+    assert calls[-1][1] == pytest.approx(94.999)
 
 
 def test_literal_marker_column_preserves_original_type(tmp_path):

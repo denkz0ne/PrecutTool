@@ -1,3 +1,5 @@
+> Historical plan: publishing item 4 is CANCELLED by owner 2026-10-11 and removed in 0.9.0. Current scope is in IMPLEMENTATION_PLAN.md.
+
 # Open issue reconciliation and remaining workflow controls
 
 Owner authorized processing open issues through the local release, with recommended decisions automatically accepted. Keep the approved desktop composition/responsive element scale.

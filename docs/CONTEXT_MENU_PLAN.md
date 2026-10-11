@@ -1,6 +1,8 @@
 # Context actions and review state UX
 
-## Context menus (planned)
+## Context menus — implemented in 0.9.0
+
+Scope decision 2026-10-11: all YouTube/Instagram publishing, local publication preparation and future social/scheduler integrations are **CANCELLED by the owner**. No publishing actions or shortcuts belong in context menus. Final-render discovery, confirmation, preview and thumbnails remain supported.
 
 Use one shared accessible menu controller: right click, Shift+F10, keyboard Menu key, and the visible ellipsis open the same commands. Position at the pointer or focused element, clamp to the window, respect UI scale, dismiss with Escape/outside click and restore focus. Arrow keys navigate; unavailable actions have a short reason. Native text editing menus remain available inside inputs. Right click opens commands without starting a drag or changing playback; commands target the clicked element, while bulk actions explicitly display the selection count.
 
@@ -8,13 +10,13 @@ Use one shared accessible menu controller: right click, Shift+F10, keyboard Menu
 | --- | --- | --- |
 | Source video | Open/review, Detect or Redetect, mark reviewed/unreviewed | Select for batch, relink missing source, match association, source information, reveal in Explorer |
 | Clip in library/table/timeline | Play, edit boundaries, choose/undo selection for export | Draft/candidate state, duplicate, tags, export to VEGAS, export history, delete record with confirmation |
-| Timeline background | Seek here, start/end new range, create clip from range | Source frame navigation, timeline zoom/fit if implemented |
-| Event marker | Seek event, inspect event/tags, create padded clip | Include/exclude in a clip; manual correction with provenance and undo requires a backend design |
+| Timeline background | Seek here, start/end new range, create clip from range | Captured range boundaries; optional zoom is outside accepted release scope |
+| Event marker | Seek event, inspect event/tags, create padded clip | Unique event occurrences retained; optional correction/include/exclude/undo is outside accepted release scope |
 | Preview | Play/pause, frame step, fullscreen, mute | Add range start/end at cursor; native media menu replaced only with equivalent actions |
-| Project | Open, scan folders, detection queue | Project settings, backup, archive/unarchive; delete with clear scope |
-| Final render | Preview, reveal, publishing draft | Cover selection, copy caption/metadata; no implied external publishing |
+| Project | Open, scan folders, detection queue | Project settings, backup, archive; delete empty project with clear scope |
+| Final render | Preview, reveal, confirm/reject candidate | Copy file path; publishing and local preparation CANCELLED by the owner on 2026-10-11 |
 
-Delivery order: (1) shared menu and parity for already supported commands, (2) clip/video/timeline menus, (3) batch operations and export/project/final menus, (4) new zoom, event-correction and undo functionality after its own design. Avoid menus becoming the sole access to essential actions. No original media deletion from a clip menu.
+Delivery order: (1) shared menu and parity for already supported commands, (2) clip/video/timeline menus, (3) batch operations and export/project/final menus, Optional zoom and manual event correction/undo are exploratory follow-ups outside this accepted release scope; they are not active delivery tasks. Avoid menus becoming the sole access to essential actions. No original media deletion from a clip menu.
 
 Acceptance: mouse and keyboard parity, short menu groups, contextual selection semantics, mixed selections, missing media/running jobs, no unwanted seek/drag, no clipping at window edges or scales 0.8–1.5, preservation of text context menus and manual edits.
 

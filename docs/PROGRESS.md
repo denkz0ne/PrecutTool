@@ -89,3 +89,11 @@ Final UI race gate: an intentionally held older highlight response reproduced UI
 2026-10-11 shipping check: packaged full UI, range, flags/restart suites passed. CI exposed a preflight assertion that supplied timeout as the JavaScript argument rather than Playwright options, leaving its default30s. Corrected the argument position, bounded real-media preparation at180s and fail early on explicit preparation errors; no preflight mocking.
 
 CI full workspace and range gates now pass. The remaining keyboard test changed only an in-memory binding while a metadata reload restored persisted settings. Switched the test to real persisted settings updates and completion of prior metadata writes, matching the user workflow; no playback behavior relaxed.
+
+## 0.9.0 — Complete approved contextual workflow; publishing cancelled
+
+Issue #19 implements a shared accessible controller with right click, Shift+F10/Menu key and ellipses for all supported record types. Opening never seeks/selects/drags; commands target clicked records. Native text editing remains intact. Menus scale, clamp and scroll, expose unavailable reasons, restore focus and retain global Space playback. Clip duplication, event-padded drafts, confirmation before record deletion, counted batch actions and registered-ID Explorer IPC preserve source media/manual edits.
+
+Owner cancelled all IG/YT publication and preparation. Removed UI/dialog, five shortcuts, routes/helpers and future integrations from active plans. Historical stored drafts remain untouched; final-render playback/thumbnails/confirmation remain supported. Core plan status table reconciled with issue acceptance audit.
+
+Fresh source verification: 197 Python tests +161 subtests, 20 desktop checks; full UI/scale/ratio/5000-row suite, manual range, flag/global-Space and dedicated context acceptance passed. Independent review resolved observer idempotence, captured timeline boundaries, legacy marker deduplication, pending-response array replacement and conflicting menu/strip flags. Delayed request regression verifies disabled strip controls and retained unsaved metadata. Native/local artifacts and GitHub CI are final release gates.

@@ -78,3 +78,10 @@
 - Persistent rejected decisions, default export exclusion and separate successful export counts. Schema 3 automatically snapshots existing databases before upgrade and protects them from older-app normalization.
 
 - Independent review safeguards: late metadata autosaves cannot overwrite flags; choices made during an active export survive completion without changing its frozen manifest/history. Plain Space suppresses native activation even with playback rebound or disabled.
+
+## 0.9.0 — 2026-10-11
+
+- Shared accessible context menus for sources, clips, timeline, events, preview, projects and final renders. Right click, ellipses and keyboard share target-specific commands, disabled reasons and viewport-safe scrolling.
+- Preserve global Space playback, native text editing and unsaved metadata. Counted batch commands and a shared pending guard prevent conflicting review writes.
+- Duplicate clips without copying export decisions; create event-padded drafts retaining unique markers. File reveal resolves registered library IDs through narrow desktop IPC.
+- Cancel and remove all Instagram/YouTube publishing preparation, APIs and five shortcuts. Historical draft metadata remains preserved.

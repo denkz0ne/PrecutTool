@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import io
 import logging
+import math
 import os
 import platform
 import queue
@@ -1538,6 +1539,76 @@ def create_app(config: dict) -> FastAPI:
         if not path.exists():
             raise HTTPException(status_code=404, detail=f"Source file missing: {path}")
         return FileResponse(path)
+
+    @app.get("/api/desktop/items/{kind}/{item_id}/path")
+    def registered_item_path(kind: str, item_id: int):
+        queries = {
+            "video": "SELECT path FROM videos WHERE id=?",
+            "clip": "SELECT v.path FROM highlights h JOIN videos v ON v.id=h.video_id WHERE h.id=?",
+            "render": "SELECT path FROM final_renders WHERE id=?",
+            "project": "SELECT input_dir AS path FROM projects WHERE id=?",
+        }
+        if kind not in queries or item_id < 1:
+            raise HTTPException(status_code=400, detail="Unsupported library item")
+        db = conn()
+        try:
+            row = db.execute(queries[kind], (item_id,)).fetchone()
+            if not row or not row["path"]:
+                raise HTTPException(status_code=404, detail="Registered path not found")
+            value = row["path"].splitlines()[0].strip() if kind == "project" else row["path"]
+            path = project_path(config, value).resolve()
+            if not path.exists() or (kind == "project" and not path.is_dir()) or (kind != "project" and not path.is_file()):
+                raise HTTPException(status_code=404, detail="Registered file or folder is missing")
+            return {"path": str(path)}
+        finally:
+            db.close()
+
+    @app.post("/api/highlights/{highlight_id}/duplicate")
+    def duplicate_highlight(highlight_id: int):
+        db = conn()
+        try:
+            row = db.execute("SELECT * FROM highlights WHERE id=?", (highlight_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Highlight not found")
+            cursor = db.execute("""INSERT INTO highlights(video_id,start,end,category,status,tags,notes,confidence,approved,kills_json)
+                VALUES(?,?,?,?,'draft',?,?,?,NULL,?)""", (row["video_id"],row["start"],row["end"],row["category"] + " (copy)",row["tags"],row["notes"],row["confidence"],row["kills_json"]))
+            db.commit()
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return {"ok": True, "id": cursor.lastrowid}
+        finally:
+            db.close()
+
+    @app.post("/api/videos/{video_id}/event-clip")
+    def create_event_clip(video_id: int, payload: dict[str, Any]):
+        timestamp, event_type = payload.get("time"), payload.get("event_type")
+        if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)) or not math.isfinite(timestamp) or not isinstance(event_type, str):
+            raise HTTPException(status_code=400, detail="Invalid event")
+        db = conn()
+        try:
+            video = db.execute("SELECT duration,project_id FROM videos WHERE id=?", (video_id,)).fetchone()
+            if not video:
+                raise HTTPException(status_code=404, detail="Video not found")
+            occurrences = [{"time": float(row["timestamp"]), "type": row["event_type"]} for row in db.execute("SELECT timestamp,event_type FROM events WHERE video_id=?", (video_id,))]
+            if not occurrences:
+                occurrences = [event for row in db.execute("SELECT kills_json FROM highlights WHERE video_id=?", (video_id,)) for event in json.loads(row["kills_json"]) if isinstance(event, dict) and isinstance(event.get("time"), (int, float)) and isinstance(event.get("type"), str)]
+            occurrences = list({(float(event["time"]), event["type"]): event for event in occurrences}.values())
+            if not 0 <= timestamp <= video["duration"] or not any(abs(event["time"]-timestamp) < 0.001 and event["type"] == event_type for event in occurrences):
+                raise HTTPException(status_code=400, detail="Event not found in this video")
+            from ..workflow_preferences import effective_detector
+            preferences = effective_detector(db, config, video["project_id"])
+            start = max(0, timestamp-preferences["pre_roll"])
+            end = min(video["duration"], timestamp+preferences["post_roll"])
+            if end <= start:
+                raise HTTPException(status_code=400, detail="Clip padding must create a nonempty range")
+            events = [{"time": float(event["time"]), "type": event["type"]} for event in occurrences if start <= event["time"] <= end]
+            tags = ", ".join(dict.fromkeys(event["type"] for event in events))
+            cursor = db.execute("""INSERT INTO highlights(video_id,start,end,category,status,tags,notes,confidence,approved,kills_json)
+                VALUES(?,?,?, 'HIGHLIGHT','draft',?,'Created from event marker',1,NULL,?)""", (video_id,start,end,tags,json.dumps(events)))
+            db.commit()
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return {"ok": True, "id": cursor.lastrowid}
+        finally:
+            db.close()
 
     @app.post("/api/highlights/{highlight_id}")
     def update(highlight_id: int, update: ReviewUpdate):
