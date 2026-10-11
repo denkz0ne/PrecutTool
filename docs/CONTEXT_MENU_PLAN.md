@@ -18,14 +18,14 @@ Delivery order: (1) shared menu and parity for already supported commands, (2) c
 
 Acceptance: mouse and keyboard parity, short menu groups, contextual selection semantics, mixed selections, missing media/running jobs, no unwanted seek/drag, no clipping at window edges or scales 0.8–1.5, preservation of text context menus and manual edits.
 
-## Unified state workflow (separate planned issue)
+## Unified state workflow — approved implementation for #20
 
-Problem: draft/candidate/selected/used and video DONE actions are scattered across the interface and their meanings are unclear.
+The user chose Lightroom-inspired flags in a permanent strip between the video and timeline, with mouse and configurable shortcuts. Pick (P) maps to selected, crossed flag Reject (Shift+X; X remains clip start) maps to rejected, Clear (U) maps to draft/unflagged, and Maybe (M) retains candidate. Previous/Next are explicit, without automatic advance. Video reviewed/undo-reviewed is in the same strip and remains separate from clip decisions. The inspector holds metadata editing rather than competing status buttons.
 
-Proposed layout: a stable Review action strip beside playback/timeline containing Keep for export, Skip for now, Previous/Next, and More. Keep toggles selection reversibly and can advance to the next clip through an explicit user preference. The inspector edits properties rather than hosting the primary review progression. Source completion stays in the source header with progress counts and a plain Reviewed label; never infer completion from exporting one clip.
+Used records remain supported and reversible. A picked icon plus a separate export history indicator represents legacy Used; successful export_count is independent of current flag. Rejected clips are omitted from the default Export list. Review choices and transient detection/export selection remain distinct.
 
-Represent clip state using understandable labels: Unreviewed (draft), Maybe (candidate), Chosen for export (selected). Exported is history, not a mutually exclusive review decision; preserve existing used records during a future compatibility migration. Show current choice on each row with one consistent icon/control. Bulk selection, review choice and export selection must remain visibly distinct.
+Space plays/pauses the current preview globally outside text entry, including focused buttons and list rows; it never activates a row or checkbox. Ctrl+Space or Shift+Space toggles the focused list selection (sources for detection; clips for export); focused checkboxes operate their own existing selection. Those gestures do not change playback. Shortcut capture and text entry retain native typing. Holding Space does not toggle repeatedly.
 
-Stages: inventory every existing transition and undo/history rule; prototype the action strip with realistic long libraries and compact windows; compare keyboard, one-hand mouse and batch review; then implement without erasing state or export history. Resolve whether Skip is a separate persisted state or a filter before code changes. Keep statuses backward compatible until approved migration design is ready.
+Schema 3 preserves rejected flags, snapshots existing databases before upgrade, and makes older apps refuse the new schema rather than discard decisions. Original owner data is untouched during development; restore the pre-upgrade snapshot for a downgrade. Legacy rejected values from older schemas retain their previous normalization into draft.
 
-Acceptance: one obvious place for the next action, reversible choices, no hidden auto-advance, clear reviewed-source vs chosen-clip semantics, no unexpected status changes on save/export, effective keyboard bindings, compact responsive placement and discoverable progress.
+Acceptance: one obvious action strip, durable reversible flags, keyboard/mouse parity, no metadata/range changes when flagging, distinct source review vs clip decision vs export history, global Space without accidental selection, responsive composition and scaling, actual packaged restart and existing full UI regression suite.

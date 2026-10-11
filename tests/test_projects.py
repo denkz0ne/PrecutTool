@@ -55,7 +55,7 @@ class ProjectTests(unittest.TestCase):
                 self.assertEqual("selected", row["status"])
                 self.assertEqual("HS kill", row["tags"])
                 with self.assertRaises(ValueError):
-                    set_review(db, clip_id, None, 1.0, 2.0, status="rejected")
+                    set_review(db, clip_id, None, 1.0, 2.0, status="not-a-status")
                 with self.assertRaises(ValueError):
                     set_review(db, clip_id, None, 1.0, 2.0, status="reserve")
             finally:

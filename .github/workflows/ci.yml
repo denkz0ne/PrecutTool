@@ -53,6 +53,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'UI acceptance failed' }
             node tests/ui_range.cjs http://127.0.0.1:58720/
             if ($LASTEXITCODE -ne 0) { throw 'Manual interval acceptance failed' }
+            node tests/ui_flags.cjs http://127.0.0.1:58720/
+            if ($LASTEXITCODE -ne 0) { throw 'Flags/global playback acceptance failed' }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

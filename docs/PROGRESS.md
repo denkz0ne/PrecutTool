@@ -75,3 +75,17 @@ Read-only local recording verification: six atomic events at 22.5, 86 and 91 sec
 0.7.1 verification: 185 Python tests + 161 subtests and 19 desktop checks passed. Real packaged EXE passed the dedicated range acceptance and the full desktop UI suite, including actual close/relaunch, scale/ratios and 5,000-row virtualization. Local installer and portable builds completed.
 
 Independent review resolved: notification identity retains counts/context plus classified event types; excluded rewards reset comparison. Draft range invalidates on project/source changes and preserves metadata across refresh. Regressions cover each case.
+
+## 0.8.0 — Approved Lightroom-style review and global Space
+
+Issue #20 direction updated from user feedback. Implemented a persistent icon/text flag strip between video and timeline: Pick/Reject/Clear/Maybe, previous/next and reviewed-video action. Removed competing inspector status controls. State-only API preserves ranges/title/tags/notes, successful export_count remains visible independently of decision, and rejected clips are excluded from default Export lists.
+
+Global Space works with row/button/checkbox focus and across workspaces, without selection. Ctrl/Shift+Space toggles focused batch selection; text inputs and shortcut capture remain native. Holding Space does not retoggle. Default X/C trim bindings retained; 74 configurable commands.
+
+Verification: 192 Python tests +161 subtests; 19 desktop checks; packaged full UI/scale/ratio/5000-row/restart suite, dedicated manual-range suite, and flags/global-keyboard suite with actual close/relaunch passed. Schema2→3 snapshot/reconnect tested on synthetic data, original owner profile untouched. Independent review completed after retry. Fixed late metadata-save and export-completion decision overrides, and native Space activation with disabled/rebound playback. Four parameterized API regressions preserve decisions and immutable manifests; reviewer confirmed no remaining substantive issues.
+
+Final UI race gate: an intentionally held older highlight response reproduced UI Selected while the database was Draft. Confirmed-decision revisions now merge only newer local decisions into older responses, preserving source identity and continuing other data updates. Forced stale-response test passes; independent reviewer confirmed the revision logic.
+
+2026-10-11 shipping check: packaged full UI, range, flags/restart suites passed. CI exposed a preflight assertion that supplied timeout as the JavaScript argument rather than Playwright options, leaving its default30s. Corrected the argument position, bounded real-media preparation at180s and fail early on explicit preparation errors; no preflight mocking.
+
+CI full workspace and range gates now pass. The remaining keyboard test changed only an in-memory binding while a metadata reload restored persisted settings. Switched the test to real persisted settings updates and completion of prior metadata writes, matching the user workflow; no playback behavior relaxed.

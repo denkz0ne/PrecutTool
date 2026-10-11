@@ -148,7 +148,7 @@ function restoreReviewContext() {
     clipTableSort = context.clipTableSort || "start";
     clipTableDescending = !!context.clipTableDescending;
     clipStatusFilters = new Set(
-      context.clipStatuses || ["draft", "candidate", "selected", "used"],
+      context.clipStatuses || ["draft", "candidate", "selected", "used", "rejected"],
     );
     exportSelection = new Set(
       (context.exportSelection || []).filter((id) =>
@@ -318,7 +318,7 @@ function buildDesktopWorkspaces() {
   sourceFilter.id = "sourceStateFilter";
   sourceFilter.setAttribute("aria-label", "Source review state");
   sourceFilter.innerHTML =
-    '<option value="all">All videos</option><option value="new">NEW</option><option value="in_progress">DRAFT</option><option value="done">DONE</option><option value="failed">Detection errors</option>';
+    '<option value="all">All videos</option><option value="new">Unreviewed</option><option value="in_progress">In review</option><option value="done">Reviewed</option><option value="failed">Detection errors</option>';
   sourceFilter.onchange = () => {
     sourceStateFilter = sourceFilter.value;
     videoList.scrollTop = 0;
@@ -329,7 +329,7 @@ function buildDesktopWorkspaces() {
   const reviewStates = document.createElement("div");
   reviewStates.id = "reviewStatusFilters";
   reviewStates.className = "clip-status-filters";
-  reviewStates.innerHTML = ["draft", "candidate", "selected", "used"]
+  reviewStates.innerHTML = ["draft", "candidate", "selected", "used", "rejected"]
     .map((state) => `<button data-filter-state="${state}">${state}</button>`)
     .join("");
   reviewStates
@@ -798,7 +798,7 @@ renderLibraryClips = function () {
   const query = videoSearch.value.toLowerCase(),
     clips = projectItems().filter(
       (clip) =>
-        clipStatusFilters.has(clip.status) &&
+        (clipStatusFilters.has(clip.status) || (clipStatusFilters.has("used") && clip.export_count > 0)) &&
         (!query ||
           `${clip.category} ${clip.tags} ${fileName(clip.source)}`
             .toLowerCase()
@@ -1245,10 +1245,11 @@ renderSettingsView = function () {
 };
 function filteredExportClips() {
   return projectItems().filter((clip) => {
+    if (clip.status === "rejected") return false;
     const source = videos.find((video) => video.source === clip.source),
       map = source?.match_snapshot?.map || "";
     return (
-      clipStatusFilters.has(clip.status) &&
+      (clipStatusFilters.has(clip.status) || (clipStatusFilters.has("used") && clip.export_count > 0)) &&
       (!exportFilters.source || clip.source === exportFilters.source) &&
       (!exportFilters.map || map === exportFilters.map) &&
       (!exportFilters.event ||

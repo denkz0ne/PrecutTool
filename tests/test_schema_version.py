@@ -6,7 +6,7 @@ import pytest
 from bf_highlight.db import connect
 
 
-EXPECTED_SCHEMA_VERSION = 2
+EXPECTED_SCHEMA_VERSION = 3
 
 
 def test_new_database_records_current_schema_version(tmp_path: Path):

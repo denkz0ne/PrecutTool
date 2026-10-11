@@ -1297,7 +1297,7 @@ def create_app(config: dict) -> FastAPI:
         marked_used = finish_vegas_export(db, job_id, success=True) if launched and job_id is not None else 0
         export_master(db, project_path(config, config["paths"]["export_json"]))
         if launched:
-            add_activity_log(db, f"Exported {marked_used} clip(s) to VEGAS for project {project['name']}.")
+            add_activity_log(db, f"Exported {count} clip(s) to VEGAS for project {project['name']}.")
         discard_staged_export(request.preflight_token)
         db.close()
         return JSONResponse({"ok": True, "job_id": job_id, "clips": count, "marked_used": marked_used, "path": str(output_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "launched": launched, "command": command})
@@ -1306,6 +1306,10 @@ def create_app(config: dict) -> FastAPI:
     def highlights():
         db = conn()
         try:
+            exported = {}
+            for job in db.execute("SELECT clip_ids_json FROM vegas_export_jobs WHERE state='succeeded'"):
+                for clip_id in set(json.loads(job["clip_ids_json"])):
+                    exported[clip_id] = exported.get(clip_id, 0) + 1
             rows = db.execute(
                 """
                 SELECT h.*, v.path, v.id AS video_id
@@ -1324,6 +1328,7 @@ def create_app(config: dict) -> FastAPI:
                     "end": row["end"],
                     "category": row["category"],
                     "status": row["status"],
+                    "export_count": exported.get(row["id"], 0),
                     "tags": row["tags"],
                     "notes": row["notes"],
                     "confidence": row["confidence"],
@@ -1548,11 +1553,33 @@ def create_app(config: dict) -> FastAPI:
             tags = update.tags.strip() if update.tags else ""
             notes = update.notes.strip() if update.notes else ""
             try:
-                set_review(db, highlight_id, update.approved, update.start, update.end, category, status, tags, notes)
+                if status is None and update.approved is None:
+                    db.execute("UPDATE highlights SET start=?,end=?,category=COALESCE(?,category),tags=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (update.start,update.end,category,tags,notes,highlight_id))
+                    db.commit()
+                else:
+                    set_review(db, highlight_id, update.approved, update.start, update.end, category, status, tags, notes)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc))
             export_master(db, project_path(config, config["paths"]["export_json"]))
             return JSONResponse({"ok": True})
+        finally:
+            db.close()
+
+    @app.post("/api/highlights/{highlight_id}/flag")
+    def flag_highlight(highlight_id: int, payload: dict[str, Any]):
+        status = payload.get("status")
+        if not isinstance(status, str) or status not in {"draft", "candidate", "selected", "rejected"}:
+            raise HTTPException(status_code=400, detail="Unsupported review flag")
+        db = conn()
+        try:
+            cursor = db.execute("UPDATE highlights SET status=?, approved=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (status, int(status == "selected"), highlight_id))
+            if cursor.rowcount != 1:
+                raise HTTPException(status_code=404, detail="Highlight not found")
+            from ..db import protect_pending_export_decision
+            protect_pending_export_decision(db, highlight_id)
+            db.commit()
+            export_master(db, project_path(config, config["paths"]["export_json"]))
+            return {"ok": True, "status": status}
         finally:
             db.close()
 

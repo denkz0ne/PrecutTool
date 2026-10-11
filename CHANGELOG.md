@@ -69,3 +69,12 @@
 - Explicit new clip range selection: Add clip / N starts a draft interval; drag in either direction, edit numeric boundaries or use X/C; Create clip saves, Cancel/Escape preserves existing clips.
 - New reward changes bypass the OCR retry cooldown. Recognize observed Headshot OCR suffixes and suppress spelling-only duplicates within one notification.
 - Separate plans for contextual right-click actions and unified review-state UX (issues #19/#20).
+
+## 0.8.0 — 2026-10-11
+
+- Lightroom-inspired Pick / Reject / Clear / Maybe flags in one strip between preview and timeline, with Previous/Next and separate video Reviewed/Undo. Inspector metadata stays intact; flags also identify library/table rows.
+- Global Space playback outside text entry, without native row/checkbox activation. Ctrl+Space or Shift+Space toggles focused detection/export selection; text input and shortcut capture retain normal typing.
+- P picks, Shift+X rejects, U clears and M marks Maybe; original X/C clip boundaries remain available. Rapid play/pause handles expected interrupted playback promises.
+- Persistent rejected decisions, default export exclusion and separate successful export counts. Schema 3 automatically snapshots existing databases before upgrade and protects them from older-app normalization.
+
+- Independent review safeguards: late metadata autosaves cannot overwrite flags; choices made during an active export survive completion without changing its frozen manifest/history. Plain Space suppresses native activation even with playback rebound or disabled.

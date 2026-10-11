@@ -289,7 +289,7 @@
   </aside>
 </main>
 <script>
-let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionQueue = {paused:false, queued:0, active:0}, detectionStates = {}, appSettings = {}, diagnostics = {}, matchArchive = [], currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = null, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used"]);
+let videos = [], items = [], projects = [], activityLogs = [], finalRenders = [], projectStatistics = {}, detectionQueue = {paused:false, queued:0, active:0}, detectionStates = {}, appSettings = {}, diagnostics = {}, matchArchive = [], currentProposal = null, proposalVideoId = null, currentSource = "", activeId = null, activeHandle = null, arrowHold = null, isScrubbingTimeline = false, workStart = 0, workEnd = 1, clipDrag = null, clipEndStopArmed = true, mediaMode = "videos", activeProjectId = null, exportSelection = new Set(), clipStatusFilters = new Set(["draft", "candidate", "selected", "used", "rejected"]);
 const virtualListItems = new WeakMap();
 function renderVirtualRows(container, rows, rowHeight, renderRow, header = null){
   virtualListItems.set(container, rows);
@@ -319,6 +319,7 @@ function moveVirtualListFocus(container, rowHeight, direction, render){
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
 const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), settingsView = document.getElementById("settingsView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject"), showSettings = document.getElementById("showSettings");
 async function loadData() {
+  const decisionEpoch = window.precutReviewDecisionEpoch || 0;
   const [hr, vr, pr, ar, dr, sr, xr, mr] = await Promise.all([
     fetch("/api/highlights"),
     fetch("/api/videos"),
@@ -329,7 +330,14 @@ async function loadData() {
     fetch("/api/diagnostics").catch(() => null),
     fetch("/api/matches").catch(() => null),
   ]);
-  items = await hr.json(); videos = await vr.json(); activityLogs = ar && ar.ok ? await ar.json() : []; detectionStates = dr && dr.ok ? await dr.json() : {};
+  const refreshedItems = await hr.json();
+  for(const item of refreshedItems){
+    const decision=window.precutReviewDecisions?.get(item.id);
+    if(decision && decision.epoch>decisionEpoch && decision.source===item.source){
+      item.status=decision.status;item.approved=decision.status==='selected';
+    }
+  }
+  items = refreshedItems; videos = await vr.json(); activityLogs = ar && ar.ok ? await ar.json() : []; detectionStates = dr && dr.ok ? await dr.json() : {};
   appSettings = sr && sr.ok ? await sr.json() : {}; diagnostics = xr && xr.ok ? await xr.json() : {};
   matchArchive = mr && mr.ok ? await mr.json() : [];
   player.volume = Number(appSettings.preview_volume ?? 1);
@@ -424,7 +432,7 @@ function formatVideoMeta(video){
 }
 function escapeHtml(value){ return String(value || "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])); }
 function statusClass(status){ return status === "selected" || status === "used" ? "selected" : status === "candidate" ? "candidate" : ""; }
-function reviewStatusLabel(status){ return status === "done" ? "DONE" : status === "in_progress" ? "DRAFT" : "NEW"; }
+function reviewStatusLabel(status){ return status === "done" ? "Reviewed" : status === "in_progress" ? "In review" : "Unreviewed"; }
 function splitTags(value){ return String(value || "").split(",").map(tag => tag.trim()).filter(Boolean); }
 function joinTags(list){ return Array.from(new Set(list.map(tag => tag.trim()).filter(Boolean))).join(", "); }
 function fallbackProjects(){
@@ -850,8 +858,11 @@ function setHandle(handle, event, shouldSave){
 }
 async function save(markSelected){
   const clip = activeItem(); if (!clip) { await addNew(markSelected); return; }
-  clip.start = Number(start.value); clip.end = Number(end.value); clip.category = category.value.trim() || "HIGHLIGHT"; clip.status = markSelected ? "selected" : (statusField.value || "draft"); clip.tags = tags.value.trim(); clip.notes = notes.value.trim();
-  const response = await fetch(`/api/highlights/${clip.id}`, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({approved: clip.status === "selected", start: clip.start, end: clip.end, category: clip.category, status: clip.status, tags: clip.tags, notes: clip.notes}) });
+  clip.start = Number(start.value); clip.end = Number(end.value); clip.category = category.value.trim() || "HIGHLIGHT"; if(markSelected)clip.status="selected"; clip.tags = tags.value.trim(); clip.notes = notes.value.trim();
+  const payload = {start:clip.start,end:clip.end,category:clip.category,tags:clip.tags,notes:clip.notes};
+  if(markSelected){payload.approved=true;payload.status="selected";}
+  const response = await fetch(`/api/highlights/${clip.id}`, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload) });
+  if(response.ok && markSelected && typeof recordReviewDecision==='function')recordReviewDecision(clip.id,clip.source,'selected');
   statusLine.textContent = response.ok ? "Saved" : await response.text(); await loadData();
 }
 async function addNew(markSelected = false){
@@ -1203,7 +1214,7 @@ async function addClipAtCursor(){
   if (!response.ok) { statusLine.textContent = await response.text(); return; }
   const created = await response.json(); activeId = created.id; statusLine.textContent = "Added clip from work range"; await loadData();
 }
-function manualTogglePlay(){ if (player.paused) { clipEndStopArmed = false; player.play(); } else player.pause(); }
+function manualTogglePlay(){ if (player.paused) { clipEndStopArmed = false; player.play().catch(error => { if (error.name !== "AbortError") statusLine.textContent = `Playback unavailable: ${error.message}`; }); } else player.pause(); }
 function handleClipAutostop(){
   renderTimeline();
   const clip = activeItem(); if (!clip) return;
@@ -1281,5 +1292,6 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/review-tools.js"></script>
 <script src="/static/workflow-tools.js"></script>
 <script src="/static/range-tools.js"></script>
+<script src="/static/flag-tools.js"></script>
 </body>
 </html>

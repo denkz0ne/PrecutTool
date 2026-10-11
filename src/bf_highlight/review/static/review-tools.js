@@ -63,7 +63,7 @@ renderVideoList = function () {
 
 // Each command has its own persisted binding. Empty means disabled.
 const shortcutCommands = [
-  ['play','Playback','Play / pause','Space',()=>manualTogglePlay()],
+  ['play','Playback','Play / pause (global outside text entry)','Space',()=>manualTogglePlay(),'global'],
   ['seekLeft','Playback','Seek / hold left','ArrowLeft',()=>startArrowHold('ArrowLeft')],
   ['seekRight','Playback','Seek / hold right','ArrowRight',()=>startArrowHold('ArrowRight')],
   ['secondLeft','Playback','Back one second','KeyA',()=>movePlayhead(-1)],
@@ -157,7 +157,7 @@ renderSettingsView = function () {
   }
   if (!section || section.dataset.commandsBuilt) return;
   section.dataset.commandsBuilt = '1'; shortcutDraft = shortcutValues();
-  section.innerHTML = '<h3>Keyboard shortcuts</h3><p class="panel-subtitle">Click a binding and press the desired keys. Clear disables it. Shortcuts do not fire while editing text or using a focused control. Navigation in lists: Up / Down. Escape closes menus and panels. Windows editing and window shortcuts remain managed by Windows.</p><div id="shortcutRows"></div><div class="shortcut-actions"><button id="resetShortcuts">Restore defaults</button><button id="saveShortcuts" class="primary">Save shortcuts</button><span id="shortcutStatus" role="status"></span></div>';
+  section.innerHTML = '<h3>Keyboard shortcuts</h3><p class="panel-subtitle">Click a binding and press the desired keys. Clear disables it. Shortcuts do not fire while editing text or using a focused control. Navigation in lists: Up / Down. Space plays/pauses globally outside text entry and never selects rows. Ctrl+Space or Shift+Space toggles the focused list selection. P picks, Shift+X rejects, U clears and M marks Maybe. Escape closes menus and panels. Windows editing and window shortcuts remain managed by Windows.</p><div id="shortcutRows"></div><div class="shortcut-actions"><button id="resetShortcuts">Restore defaults</button><button id="saveShortcuts" class="primary">Save shortcuts</button><span id="shortcutStatus" role="status"></span></div>';
   renderShortcutRows();
   section.querySelector('#resetShortcuts').onclick = () => {shortcutDraft=Object.fromEntries(shortcutCommands.map(([id,,,binding])=>[id,binding]));renderShortcutRows();};
   section.querySelector('#saveShortcuts').onclick = saveShortcutSettings;
@@ -194,18 +194,58 @@ async function saveShortcutSettings() {
   } catch(error){status.textContent=error.message;}
 }
 window.precutShortcutsReady = true;
+function isTextEntry(target) {
+  if(target.isContentEditable || target.closest('textarea,[contenteditable="true"],[role="textbox"]'))return true;
+  const input=target.closest('input');
+  return Boolean(input && !['checkbox','radio','range','button','submit','reset','file','color'].includes(input.type));
+}
+function focusedListRecord(target) {
+  const row=target.closest('[data-virtual-index]');if(!row)return null;
+  let container=row.parentElement;
+  while(container && !virtualListItems.has(container))container=container.parentElement;
+  const item=container && virtualListItems.get(container)?.[Number(row.dataset.virtualIndex)];
+  return item ? {item,container,index:row.dataset.virtualIndex}:null;
+}
+function toggleFocusedListSelection(target) {
+  const record=focusedListRecord(target);if(!record)return false;
+  const {item,container,index}=record;
+  if(target.matches('input[type="checkbox"]')){
+    if(target.disabled)return true;
+    target.checked=!target.checked;target.dispatchEvent(new Event('change',{bubbles:true}));
+  }else if('start' in item){
+    exportSelection.has(item.id)?exportSelection.delete(item.id):exportSelection.add(item.id);
+    if(container===videoList)renderVideoList();else if(container===clipList)renderClipList();else renderExportWorkspace();
+    rememberReview();
+  }else{
+    if(item.missing)return true;
+    detectionSelection.has(item.id)?detectionSelection.delete(item.id):detectionSelection.add(item.id);
+    renderVideoList();
+  }
+  const row=container.querySelector(`[data-virtual-index="${index}"]`);
+  (row?.matches('button')?row:row?.querySelector('button,input'))?.focus({preventScroll:true});
+  return true;
+}
+let consumedSpace=false;
 document.addEventListener('keydown',event=>{
   const target=event.target;
   const chord=shortcutChord(event); if(!chord)return;
+  if(event.code==='Space' && !isTextEntry(target) && !target.closest('[data-capturing]')){
+    if(!event.altKey && (event.ctrlKey || event.metaKey || event.shiftKey)){
+      if(focusedListRecord(target)){event.preventDefault();consumedSpace=true;if(!event.repeat)toggleFocusedListSelection(target);return;}
+    }else if(chord==='Space'){
+      event.preventDefault();consumedSpace=true;if(shortcutValues().play==='Space' && !event.repeat && currentVideo())manualTogglePlay();return;
+    }
+  }
   // Browser zoom must never substitute for element/text scaling, even if disabled.
   if(['Ctrl+Equal','Ctrl+Shift+Equal','Ctrl+Minus','Ctrl+Digit0'].includes(chord))event.preventDefault();
   const values=shortcutValues();
   const command=shortcutCommands.find(([id])=>values[id]===chord);
   if(!command)return;
-  if(target.closest('input,select,textarea,button,a,summary,[contenteditable="true"],[role="button"],[role="separator"]') && !(command[1]==='Appearance' && chord.startsWith('Ctrl+')))return;
+  const flagCommand=['selectClip','rejectClip','draft','candidate','play'].includes(command[0]) && !isTextEntry(target) && !target.closest('dialog,[role="dialog"]');
+  if(target.closest('input,select,textarea,button,a,summary,[contenteditable="true"],[role="button"],[role="separator"]') && !flagCommand && !(command[1]==='Appearance' && chord.startsWith('Ctrl+')))return;
   const scope=command[5] || 'review';if(scope!=='global'&&desktopWorkspace!==scope)return;
   event.preventDefault();
   if(event.repeat)return;
   Promise.resolve(command[4]()).catch(error=>{statusLine.textContent=error.message;});
 });
-document.addEventListener('keyup',()=>{if(arrowHold)finishArrowHold(arrowHold.key);});
+document.addEventListener('keyup',event=>{if(event.code==='Space'&&consumedSpace){event.preventDefault();consumedSpace=false;}if(arrowHold)finishArrowHold(arrowHold.key);});

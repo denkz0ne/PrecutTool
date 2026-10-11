@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 
-CLIP_STATUSES = {"draft", "candidate", "selected", "used"}
+CLIP_STATUSES = {"draft", "candidate", "selected", "used", "rejected"}
 VIDEO_REVIEW_STATUSES = {"new", "in_progress", "done"}
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 SCHEMA = """
@@ -152,7 +152,16 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
-        _reject_newer_schema(conn)
+        version = _reject_newer_schema(conn)
+        if version < SCHEMA_VERSION and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone():
+            backup_dir = db_path.parent / "backups"
+            backup_dir.mkdir(exist_ok=True)
+            snapshot = backup_dir / f"before-schema-{SCHEMA_VERSION}-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.sqlite"
+            backup = sqlite3.connect(snapshot)
+            try:
+                conn.backup(backup)
+            finally:
+                backup.close()
         conn.executescript(SCHEMA)
         migrate(conn)
         return conn
@@ -171,7 +180,7 @@ def _reject_newer_schema(conn: sqlite3.Connection) -> int:
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    _reject_newer_schema(conn)
+    version = _reject_newer_schema(conn)
     default_project_id(conn)
     project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
     project_migrations = {
@@ -208,8 +217,10 @@ def migrate(conn: sqlite3.Connection) -> None:
         if column not in video_columns:
             conn.execute(statement)
     conn.execute("UPDATE highlights SET status = 'selected' WHERE approved = 1 AND status IN ('candidate', 'manual')")
-    conn.execute("UPDATE highlights SET status = 'draft' WHERE status IN ('manual', 'rejected', 'exported', 'reserve')")
-    conn.execute("UPDATE highlights SET status = 'draft' WHERE status NOT IN ('draft', 'candidate', 'selected', 'used')")
+    if version < 3:
+        conn.execute("UPDATE highlights SET status = 'draft' WHERE status = 'rejected'")
+    conn.execute("UPDATE highlights SET status = 'draft' WHERE status IN ('manual', 'exported', 'reserve')")
+    conn.execute("UPDATE highlights SET status = 'draft' WHERE status NOT IN ('draft', 'candidate', 'selected', 'used', 'rejected')")
     conn.execute("UPDATE videos SET review_status = 'new' WHERE review_status NOT IN ('new', 'in_progress', 'done')")
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
@@ -597,6 +608,7 @@ def set_review(
 ) -> None:
     if status is not None and status not in CLIP_STATUSES:
         raise ValueError(f"Unsupported clip status: {status}")
+    explicit_decision = status is not None or approved is not None
     value = None if approved is None else int(approved)
     if category is None:
         row = conn.execute("SELECT category, status, tags, notes FROM highlights WHERE id = ?", (highlight_id,)).fetchone()
@@ -617,6 +629,8 @@ def set_review(
         """,
         (value, start, end, category, status, tags, notes, highlight_id),
     )
+    if explicit_decision:
+        protect_pending_export_decision(conn, highlight_id)
     conn.commit()
 
 
@@ -675,6 +689,18 @@ def mark_highlights_used(conn: sqlite3.Connection, highlight_ids: list[int], pro
     return int(cursor.rowcount)
 
 
+def protect_pending_export_decision(conn: sqlite3.Connection, highlight_id: int) -> None:
+    """Keep explicit decisions made during export; leave its manifest immutable."""
+    for job in conn.execute("SELECT id, clip_ids_json FROM vegas_export_jobs WHERE state='started'").fetchall():
+        if highlight_id not in json.loads(job["clip_ids_json"]):
+            continue
+        key = f"export-review-overrides:{job['id']}"
+        existing = conn.execute("SELECT value_json FROM app_settings WHERE key=?", (key,)).fetchone()
+        ids = set(json.loads(existing["value_json"])) if existing else set()
+        ids.add(highlight_id)
+        conn.execute("INSERT INTO app_settings(key,value_json) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=CURRENT_TIMESTAMP", (key,json.dumps(sorted(ids))))
+
+
 def create_vegas_export_job(
     conn: sqlite3.Connection,
     project_id: int,
@@ -703,6 +729,7 @@ def create_vegas_export_job(
            VALUES (?, ?, ?, ?, ?, 'started')""",
         (project_id, str(project["name"]), json.dumps(ids), json.dumps(manifest, ensure_ascii=False), veg_path),
     )
+    conn.execute("DELETE FROM app_settings WHERE key=?", (f"export-review-overrides:{cursor.lastrowid}",))
     conn.commit()
     return int(cursor.lastrowid)
 
@@ -731,14 +758,18 @@ def finish_vegas_export(conn: sqlite3.Connection, job_id: int, *, success: bool,
             raise ValueError("Export job is missing or already finished.")
         if success:
             ids = [int(value) for value in json.loads(job["clip_ids_json"])]
-            placeholders = ", ".join("?" for _ in ids)
-            cursor = conn.execute(
-                f"""UPDATE highlights SET status='used', approved=1, updated_at=CURRENT_TIMESTAMP
-                    WHERE id IN ({placeholders})
-                      AND video_id IN (SELECT id FROM videos WHERE project_id = ?)""",
-                (*ids, int(job["project_id"])),
-            )
-            marked_used = int(cursor.rowcount)
+            overridden = conn.execute("SELECT value_json FROM app_settings WHERE key=?", (f"export-review-overrides:{job_id}",)).fetchone()
+            protected = set(json.loads(overridden["value_json"])) if overridden else set()
+            ids = [clip_id for clip_id in ids if clip_id not in protected]
+            if ids:
+                placeholders = ", ".join("?" for _ in ids)
+                cursor = conn.execute(
+                    f"""UPDATE highlights SET status='used', approved=1, updated_at=CURRENT_TIMESTAMP
+                        WHERE id IN ({placeholders})
+                          AND video_id IN (SELECT id FROM videos WHERE project_id = ?)""",
+                    (*ids, int(job["project_id"])),
+                )
+                marked_used = int(cursor.rowcount)
         conn.execute(
             """UPDATE vegas_export_jobs
                SET state = ?, error = ?, completed_at = CURRENT_TIMESTAMP
