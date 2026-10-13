@@ -92,3 +92,12 @@
 - Q/W and configured frame shortcuts: single source frame on press and repeat every100ms; safe cancellation and text/menu protection.
 - Pointer-anchored wheel zoom, right-aligned +/-/Fit, adaptive upper time ruler and horizontal timeline viewport. Preserve clip/event/range accuracy at every zoom and UI scale.
 - Correct subsecond timeline extent and fractional source-frame stepping; keep original120fps media and export behavior intact.
+
+## 0.11.0 — 2026-10-14
+
+- Persisted Preview & timeline settings: mouse/key repeat timing, click/right-click behavior, wheel sensitivity/direction, zoom factor/ruler spacing and paused cursor following. Explicit group Save/Reset; source FPS preserved.
+- Dedicated bottom timeline scrollbar below clip table, 10% taller default filmstrip independent of zoom, accessible persistent lower panel splitter and independent inner divider; clamped layout across window/UI scale changes.
+- New VEGAS exports omit exact Kill/Death occurrence markers, preserving app events, other marker types and clip regions. Existing VEGAS files untouched.
+- Optional experimental manual target backtracking, separate bounded local queue, review/corrections and empty unavailable reaction times. No automatic enemy identity/action detection or model downloads. Full issue #28 remains open pending gameplay validation and remaining automation.
+- `{victim}` naming field accepts only unambiguous manually confirmed current victim evidence; explicit Apply naming pattern action does not automatically rename edited clips.
+- Future unified export dialog #29 remains planned only, excluded from this release.

@@ -16,21 +16,25 @@ function stepSourceFrame(direction){
 player.tabIndex=0;
 player.addEventListener('pointerdown',event=>{
   if(![0,2].includes(event.button) || !currentVideo() || currentVideo().missing)return;
+  const prefs=navigationValues();
+  if(event.button===2 && prefs.preview_right_click_action==='context_menu')return;
+  if(event.button===0 && !prefs.preview_click_play_pause && !prefs.preview_mouse_frame_hold_enabled)return;
   event.preventDefault();stopNavigationHolds();
   player.focus({preventScroll:true});
   const gesture={id:event.pointerId,button:event.button,source:currentSource,wasPlaying:!player.paused,held:false,timer:null,interval:null};previewGesture=gesture;
   player.setPointerCapture(event.pointerId);
-  if(gesture.wasPlaying)player.pause();
+  if(gesture.wasPlaying && (prefs.preview_click_play_pause || event.button===2))player.pause();
   if(event.button===2)stepSourceFrame(-1);
+  if(!prefs.preview_mouse_frame_hold_enabled)return;
   gesture.timer=setTimeout(()=>{
     if(previewGesture!==gesture || currentSource!==gesture.source){stopPreviewGesture();return;}
     gesture.held=true;stepSourceFrame(gesture.button===0?1:-1);
-    gesture.interval=setInterval(()=>stepSourceFrame(gesture.button===0?1:-1),500);
-  },500);
+    gesture.interval=setInterval(()=>stepSourceFrame(gesture.button===0?1:-1),prefs.preview_mouse_frame_interval_ms);
+  },prefs.preview_mouse_hold_delay_ms);
 });
 player.addEventListener('pointerup',event=>{
   if(!previewGesture || previewGesture.id!==event.pointerId)return;
-  const toggle=previewGesture.button===0&&!previewGesture.held&&!previewGesture.wasPlaying;
+  const toggle=navigationValues().preview_click_play_pause&&previewGesture.button===0&&!previewGesture.held&&!previewGesture.wasPlaying;
   event.preventDefault();stopPreviewGesture();if(toggle)manualTogglePlay();
 });
 player.addEventListener('pointercancel',stopPreviewGesture);
@@ -45,7 +49,7 @@ document.addEventListener('keydown',event=>{
   event.preventDefault();event.stopImmediatePropagation();
   if(event.repeat || frameKeyHold?.code===event.code)return;
   stopNavigationHolds();stepSourceFrame(direction);
-  frameKeyHold={code:event.code,interval:setInterval(()=>stepSourceFrame(direction),100)};
+  if(navigationValues().preview_keyboard_frame_repeat_enabled)frameKeyHold={code:event.code,interval:setInterval(()=>stepSourceFrame(direction),navigationValues().preview_keyboard_frame_interval_ms)};
 },true);
 document.addEventListener('keyup',event=>{if(frameKeyHold?.code===event.code || /^(Control|Alt|Shift|Meta)/.test(event.code))stopFrameKeyHold();},true);
 document.addEventListener('focusin',event=>{if(isTextEntry(event.target) || event.target.closest('dialog,[role="dialog"],[data-capturing]'))stopNavigationHolds();});
@@ -83,18 +87,18 @@ function zoomTimeline(factor,clientX){
   renderTimeline();
 }
 function fitTimeline(){timelineZoom=1;syncTimelineWidth();timelineViewport.scrollLeft=0;renderTimeline();}
-document.getElementById('timelineZoomIn').onclick=()=>zoomTimeline(1.5);
-document.getElementById('timelineZoomOut').onclick=()=>zoomTimeline(1/1.5);
+document.getElementById('timelineZoomIn').onclick=()=>zoomTimeline(navigationValues().timeline_button_zoom_factor);
+document.getElementById('timelineZoomOut').onclick=()=>zoomTimeline(1/navigationValues().timeline_button_zoom_factor);
 document.getElementById('timelineFit').onclick=fitTimeline;
 timelineViewport.addEventListener('wheel',event=>{
-  if(!event.deltaY || !currentVideo())return;
+  if(!navigationValues().timeline_wheel_zoom_enabled || !event.deltaY || !currentVideo())return;
   event.preventDefault();const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?timelineViewport.clientHeight:1);
-  zoomTimeline(Math.exp(-Math.max(-500,Math.min(500,delta))*.002),event.clientX);
+  zoomTimeline(Math.exp(-Math.max(-500,Math.min(500,delta))*navigationValues().timeline_wheel_zoom_sensitivity*(navigationValues().timeline_wheel_zoom_inverted?-1:1)),event.clientX);
 },{passive:false});
 renderTimeRuler=function(){
   const width=trim.getBoundingClientRect().width, viewWidth=timelineViewport.clientWidth, limit=Math.max(durationLimit(),frameStep());
   timeRuler.replaceChildren();if(!width || !viewWidth)return;
-  const required=limit/width*80*desktopScale(), magnitude=10**Math.floor(Math.log10(Math.max(required,.000001)));
+  const required=limit/width*navigationValues().timeline_ruler_min_tick_spacing*desktopScale(), magnitude=10**Math.floor(Math.log10(Math.max(required,.000001)));
   let step=[1,2,5,10].map(value=>value*magnitude).find(value=>value>=required) || magnitude*10;
   step=Math.max(frameStep(),Math.ceil(step/frameStep()-1e-7)*frameStep());
   const first=Math.max(0,Math.floor(timelineViewport.scrollLeft/width*limit/step)-1), last=Math.min(Math.ceil(limit/step),Math.ceil((timelineViewport.scrollLeft+viewWidth)/width*limit/step)+1);
@@ -112,7 +116,7 @@ renderTimeline=function(){
   }
   syncTimelineWidth();timelineBeforeNavigation();
   const time=Number(player.currentTime)||0;
-  if(time!==lastTimelineTime && player.paused && timelineZoom>1 && !clipDrag && !activeHandle && !isScrubbingTimeline && draftAnchor===null){
+  if(navigationValues().timeline_follow_paused_playhead && time!==lastTimelineTime && player.paused && timelineZoom>1 && !clipDrag && !activeHandle && !isScrubbingTimeline && draftAnchor===null){
     const x=time/Math.max(frameStep(),durationLimit())*trim.getBoundingClientRect().width;
     if(x<timelineViewport.scrollLeft || x>timelineViewport.scrollLeft+timelineViewport.clientWidth)timelineViewport.scrollLeft=Math.max(0,x-timelineViewport.clientWidth/2);
   }
@@ -120,9 +124,9 @@ renderTimeline=function(){
 };
 timelineViewport.addEventListener('scroll',renderTimeRuler,{passive:true});
 new ResizeObserver(()=>{syncTimelineWidth();renderTimeRuler();updateTimelineZoomControls();}).observe(timelineViewport);
-shortcutCommands.push(['timelineZoomIn','Editing','Zoom timeline in','',()=>zoomTimeline(1.5)],['timelineZoomOut','Editing','Zoom timeline out','',()=>zoomTimeline(1/1.5)],['timelineFit','Editing','Fit timeline to view','',fitTimeline]);
+shortcutCommands.push(['timelineZoomIn','Editing','Zoom timeline in','',()=>zoomTimeline(navigationValues().timeline_button_zoom_factor)],['timelineZoomOut','Editing','Zoom timeline out','',()=>zoomTimeline(1/navigationValues().timeline_button_zoom_factor)],['timelineFit','Editing','Fit timeline to view','',fitTimeline]);
 for(const [command,direction] of [['frameLeft',-1],['frameRight',1]]){
-  const binding=shortcutCommands.find(item=>item[0]===command);binding[2]=`${direction<0?'Previous':'Next'} source frame / hold (100 ms)`;binding[4]=()=>stepSourceFrame(direction);
+  const binding=shortcutCommands.find(item=>item[0]===command);binding[2]=`${direction<0?'Previous':'Next'} source frame / hold`;binding[4]=()=>stepSourceFrame(direction);
 }
 document.getElementById('frameBack').onclick=()=>stepSourceFrame(-1);
 document.getElementById('frameForward').onclick=()=>stepSourceFrame(1);

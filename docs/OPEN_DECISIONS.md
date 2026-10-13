@@ -56,3 +56,9 @@ Issue #19's supported contextual workflow is implemented. Optional zoom and even
 ## 0.10.0 owner navigation direction
 
 Owner requests activate timeline zoom from the earlier exploratory list. Left short click toggles playback; mouse hold500ms, right backward, Q/W repeat100ms. Right click on the source preview now steps backward; ellipsis and keyboard retain preview context actions. Zoom anchors pointer time and Fit resets entire source; a new source resets Fit. Holds pause playback and never resume on release. Timings are fixed owner-requested defaults; frame bindings and three zoom shortcuts are configurable.
+
+## 0.11.0 owner decisions (2026-10-14)
+
+#26/#27 use additive preferences with existing schema3. Kill/Death occurrence markers are retired from new VEGAS export by direct owner request; existing D-06 historical marker validation remains evidence, not a requirement to re-enable them. Other occurrence marker types and clip regions remain.
+
+#28 is experimental and remains open: only manual-seed tracking and user-confirmed anchors/identity are implemented. Unknown response times must remain absent, never random/zero. Accepted unambiguous current identity may populate `{victim}` only on explicit naming action. Automatic identity/action anchors/SAM2/gameplay accuracy are unverified gates. #29 Export dialog is deferred by owner; do not implement it in this release.

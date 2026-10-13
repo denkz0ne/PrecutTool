@@ -6,7 +6,7 @@ from typing import Any
 
 
 DEFAULT_CLIP_NAME_PATTERN = "{map} - {event_type} - {date} {time}"
-CLIP_NAME_FIELDS = frozenset({"map", "game", "event_type", "event_tags", "date", "time", "result", "video", "clip_number"})
+CLIP_NAME_FIELDS = frozenset({"map", "game", "event_type", "event_tags", "date", "time", "result", "video", "clip_number", "victim"})
 _INVALID_WINDOWS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 

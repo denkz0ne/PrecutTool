@@ -1827,3 +1827,24 @@ svg.icon {
 #player { touch-action:none; user-select:none; }
 .context-trigger:focus { outline:2px solid #a7c5ff; outline-offset:1px; }
 .event-context-trigger { display:inline-block; margin-left:.25em; border-radius:.2em; background:#20262f; color:#edf1f7; }
+
+/* Dedicated lower Review panel: vertical layout is invariant under time zoom. */
+.app:not(.project-mode):not(.settings-mode):not(.export-mode) .workarea:has(> #reviewLowerPanel) { grid-template-rows:3.5rem minmax(0,1fr) auto var(--review-lower-height,22rem); }
+#reviewLowerPanel { display:grid; grid-template-rows:.5rem auto minmax(0,1fr) 1.5rem; min-height:0; min-width:0; overflow:hidden; }
+.app.project-mode #reviewLowerPanel,.app.settings-mode #reviewLowerPanel,.app.export-mode #reviewLowerPanel { display:none; }
+#reviewLowerPanel .timeline { grid-template-rows:1.75rem auto auto; min-height:0; }
+#reviewLowerPanel .trim-shell { height:calc(var(--timeline-thumbnail-height,3.3rem) + 2.66667rem); flex:none; }
+#reviewLowerPanel .timeline-viewport { overflow-x:auto; scrollbar-width:none; }
+#reviewLowerPanel .timeline-viewport::-webkit-scrollbar { display:none; }
+#reviewLowerPanel .review-clips { min-height:0; height:auto; overflow:hidden; }
+#timelineBottomScroll { overflow-x:scroll; overflow-y:hidden; min-width:0; height:1.5rem; margin:0 .83333rem; scrollbar-width:auto; background:#1d1f22; }
+#timelineBottomScroll > div { height:1px; }
+#reviewPanelDivider { cursor:ns-resize; background:#30343a; min-height:.5rem; touch-action:none; position:relative; }
+#reviewPanelDivider::after { content:''; position:absolute; width:3rem; height:2px; background:#6e7887; top:calc(50% - 1px); left:calc(50% - 1.5rem); }
+#reviewPanelDivider:hover,#reviewPanelDivider:focus,#reviewPanelDivider.resizing { background:#34546f; outline:1px solid #8fc5ff; outline-offset:-1px; }
+#reviewLowerPanel .trim-shell { height:calc(var(--timeline-thumbnail-height,3.3rem) + 2.66667rem + 2px); }
+#combatSeedLayer { position:absolute; inset:0 0 2.83333rem; z-index:20; cursor:crosshair; background:#286ca822; border:2px dashed #a9d4ff; touch-action:none; color:white; padding:1rem; }
+.combat-review { margin-top:.75rem; }
+.combat-review .field { margin-top:.5rem; }
+.combat-review .actions { flex-wrap:wrap; }
+#combatTrackOverlay { position:absolute; border:2px solid #79db97; pointer-events:none; z-index:10; color:#d2ffe0; font-size:.8rem; }

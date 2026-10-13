@@ -10,6 +10,31 @@ from bf_highlight.vegas_bridge import default_veg_output_path, launch_vegas_brid
 
 
 class VegasBridgeTests(unittest.TestCase):
+    def test_legacy_manifest_filters_exact_occurrence_type_preserves_clip_and_input(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            json_path = root / 'legacy.json'
+            original_veg = root / 'original.veg'
+            original_veg.write_bytes(b'existing project untouched')
+            markers = [
+                {'type': 'KiLl', 'label': 'Kill + Headshot'},
+                {'type': 'DEATH', 'label': 'Custom death'},
+                {'type': 'headshot', 'label': 'kill'},
+                {'type': 'bot_kill'},
+                {'type': 'killstreak'},
+                {'type': 'first_blood'},
+            ]
+            payload = {'clips': [{'source': 'synthetic.mp4', 'category': 'KILL', 'source_in': 10, 'source_out': 20, 'timeline_start': 0, 'timeline_end': 10, 'event_markers': markers}]}
+            json_path.write_text(json.dumps(payload), encoding='utf-8')
+            before = json_path.read_bytes()
+            rows = write_vegas_manifest(json_path).read_text(encoding='utf-8').splitlines()
+            marker_rows = [row.split('\t') for row in rows if row.startswith('MARKER\t')]
+            self.assertEqual(['headshot', 'bot_kill', 'killstreak', 'first_blood'], [base64.b64decode(row[4]).decode() for row in marker_rows])
+            self.assertEqual('kill', base64.b64decode(marker_rows[0][6]).decode())
+            self.assertEqual(1, sum(row.startswith('CLIP\t') for row in rows))
+            self.assertEqual(before, json_path.read_bytes())
+            self.assertEqual(b'existing project untouched', original_veg.read_bytes())
+
     def test_wait_reports_script_failure_instead_of_launch_success(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

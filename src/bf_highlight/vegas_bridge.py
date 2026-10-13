@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from .export import include_vegas_event_marker
 
 
 def find_vegas_executable() -> str | None:
@@ -77,6 +78,8 @@ def write_vegas_manifest(json_path: Path) -> Path:
             "1" if clip.get("mute_slow_motion_audio") else "0",
         ]))
         for marker in clip.get("event_markers") or []:
+            if not include_vegas_event_marker(marker):
+                continue
             fields = [
                 "MARKER",
                 str(clip_index),
