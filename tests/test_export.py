@@ -15,7 +15,7 @@ class ExportTests(unittest.TestCase):
             try:
                 video_id = upsert_video(db, {"path": str(root / "hfr.mp4"), "sha256": "hfr", "size_bytes": 10, "duration": 60, "fps": 120, "width": 1920, "height": 1080, "video_codec": "h264", "audio_codec": "aac", "audio_channels": 2})
                 clip_id = add_highlight(db, video_id, 10, 20, "HFR", status="selected", tags="kill")
-                db.execute("UPDATE highlights SET kills_json=? WHERE id=?", (json.dumps([{"time": 12, "type": "kill"}]), clip_id))
+                db.execute("UPDATE highlights SET kills_json=? WHERE id=?", (json.dumps([{"time": 12, "type": "headshot"}]), clip_id))
                 db.commit()
                 for fps, expected_rate, expected_duration in ((30, 0.25, 40), (60, 0.5, 20)):
                     target = root / f"{fps}.json"
@@ -50,7 +50,7 @@ class ExportTests(unittest.TestCase):
             finally:
                 db.close()
 
-    def test_vegas_export_maps_every_event_to_an_individual_timeline_marker(self):
+    def test_vegas_export_omits_kill_death_occurrences_but_preserves_other_markers(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path
 
@@ -66,12 +66,16 @@ class ExportTests(unittest.TestCase):
                 set_video_review_status(db, video_id, "done")
                 replace_highlights(db, video_id, [{
                     "start": 10.0, "end": 20.0, "category": "kill", "status": "selected", "confidence": 0.9,
-                    "kills": [{"time": 11.25, "type": "kill", "confidence": 0.8}, {"time": 11.25, "type": "headshot", "confidence": 0.9}, {"time": 18.5, "type": "death", "confidence": 0.7}],
+                    "kills": [{"time": 11.25, "type": "KiLl", "tags": ["headshot"], "confidence": 0.8}, {"time": 11.25, "type": "headshot", "confidence": 0.9}, {"time": 18.5, "event_type": "DEATH", "confidence": 0.7}, {"time": 19, "type": "first_blood", "confidence": 0.8}],
                 }])
                 output = root / "vegas.json"
-                self.assertEqual(1, export_vegas(db, output))
+                original = db.execute('SELECT kills_json FROM highlights WHERE video_id=?', (video_id,)).fetchone()['kills_json']
+                self.assertEqual(1, export_vegas(db, output, project_settings={'marker_labels': {'KiLl': 'Kill + Headshot', 'headshot': 'HS'}}))
                 clip = json.loads(output.read_text(encoding="utf-8"))["clips"][0]
-                self.assertEqual([(11.25, 1.25, "kill"), (11.25, 1.25, "headshot"), (18.5, 8.5, "death")], [(m["source_time"], m["timeline_time"], m["type"]) for m in clip["event_markers"]])
+                self.assertEqual([(11.25, 1.25, "headshot"), (19, 9, "first_blood")], [(m["source_time"], m["timeline_time"], m["type"]) for m in clip["event_markers"]])
+                self.assertEqual('HS', clip['event_markers'][0]['label'])
+                self.assertEqual(json.loads(original), clip['kills'])
+                self.assertEqual(original, db.execute('SELECT kills_json FROM highlights WHERE video_id=?', (video_id,)).fetchone()['kills_json'])
             finally:
                 db.close()
 

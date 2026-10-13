@@ -1,0 +1,63 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {chromium}=require('playwright');
+(async()=>{
+ const browser=await chromium.launch({channel:process.env.PRECUTTOOL_TEST_BROWSER==='chromium'?undefined:'chrome',headless:true});
+ const page=await browser.newPage();
+ try{
+  await page.clock.install();
+  await page.setContent('<div id="settingsView"></div><div id="settingsNav"><button data-settings-category="navigation">Preview & timeline</button></div><input id="settingsSearch"><button id="saveGlobalSettings"></button><button id="revertGlobalSettings"></button><video id="player"></video><div id="rangeBar"></div><div id="trim"></div><div id="timeRuler"></div><button id="frameBack"></button><button id="frameForward"></button>');
+  await page.evaluate(()=>{
+   Object.assign(window,{appSettings:{},settingsView:document.getElementById('settingsView'),player:document.getElementById('player'),trim:document.getElementById('trim'),rangeBar:document.getElementById('rangeBar'),timeRuler:document.getElementById('timeRuler'),currentSource:'test',desktopWorkspace:'review',contextMenuState:null,clipEndStopArmed:false,clipDrag:null,isScrubbingTimeline:false,activeHandle:null,draftAnchor:null,shortcutCommands:[['frameLeft','','','',()=>{}],['frameRight','','','',()=>{}]],toggles:0});
+   Object.defineProperty(player,'paused',{value:true,configurable:true});player.pause=()=>{};player.setPointerCapture=()=>{};player.hasPointerCapture=()=>false;
+   window.currentVideo=()=>({fps:120});window.frameStep=()=>1/120;window.clampTime=t=>Math.max(0,Math.min(30,t));window.renderTimeline=()=>{};window.renderSettingsView=()=>{settingsView.innerHTML='';};window.manualTogglePlay=()=>toggles++;window.isTextEntry=e=>e?.tagName==='INPUT';window.shortcutChord=e=>e.code;window.shortcutValues=()=>({frameLeft:'KeyQ',frameRight:'KeyW'});window.showContextMenu=()=>{};window.durationLimit=()=>30;window.desktopScale=()=>1;window.percent=t=>`${t/30*100}%`;window.formatShortTime=t=>String(t);
+   window.settingsCategories=[['appearance','Playback & appearance']];window.settingsCategory='appearance';window.settingsSearch=document.getElementById('settingsSearch');window.filterSettingsCategories=()=>{document.querySelector('[data-settings-category="navigation"]').hidden=Boolean(settingsSearch.value);};settingsSearch.oninput=filterSettingsCategories;
+  });
+  await page.route('**/api/navigation-preferences',route=>route.fulfill({json:{preferences:{},defaults:{},ranges:{}}}));
+  for(const file of ['navigation-settings.js','navigation-tools.js'])await page.addScriptTag({content:fs.readFileSync(`src/bf_highlight/review/static/${file}`,'utf8')});
+  const time=()=>page.evaluate(()=>player.currentTime);
+  const pointer=type=>page.evaluate(type=>player.dispatchEvent(new PointerEvent(type,{button:0,pointerId:1})),type);
+  await page.evaluate(()=>applyNavigationPreferences({preview_mouse_hold_delay_ms:200,preview_mouse_frame_interval_ms:50}));
+  await pointer('pointerdown');await page.clock.runFor(310);await pointer('pointerup');assert(Math.abs(await time()-3/120)<1e-6);
+  await page.evaluate(()=>{player.currentTime=0;applyNavigationPreferences({preview_keyboard_frame_interval_ms:50});});
+  await page.keyboard.down('w');await page.clock.runFor(110);await page.keyboard.up('w');assert(Math.abs(await time()-3/120)<1e-6);
+  await page.keyboard.down('w');await page.evaluate(()=>applyNavigationPreferences({preview_keyboard_frame_repeat_enabled:false}));const stopped=await time();await page.clock.runFor(500);assert.equal(await time(),stopped);await page.keyboard.up('w');
+  await page.keyboard.down('w');await page.clock.runFor(500);await page.keyboard.up('w');assert(Math.abs(await time()-stopped-1/120)<1e-6);
+  await page.evaluate(()=>applyNavigationPreferences({preview_click_play_pause:false,preview_mouse_frame_hold_enabled:false}));
+  const before=await time();await pointer('pointerdown');await page.clock.runFor(900);await pointer('pointerup');assert.equal(await time(),before);assert.equal(await page.evaluate(()=>toggles),0);
+  await page.evaluate(()=>{window.pauseCalls=0;player.pause=()=>pauseCalls++;Object.defineProperty(player,'paused',{value:false,configurable:true});applyNavigationPreferences({preview_click_play_pause:false});});
+  await pointer('pointerdown');await pointer('pointerup');assert.equal(await page.evaluate(()=>pauseCalls),0);
+  await page.evaluate(()=>Object.defineProperty(player,'paused',{value:true,configurable:true}));
+  await page.evaluate(()=>{applyNavigationPreferences({});renderSettingsView();});assert.equal(await page.locator('#navigationSettings input').count(),12);
+  assert.equal(await page.locator('#navigation_timeline_wheel_zoom_sensitivity').inputValue(),'1');
+  assert.equal(await page.evaluate(()=>document.getElementById('navigationSettings').dataset.category),'navigation');
+  assert.equal(await page.evaluate(()=>document.getElementById('navigationSettings').hidden),true);
+  await page.evaluate(()=>{settingsCategory='navigation';renderSettingsView();});
+  assert.equal(await page.evaluate(()=>document.getElementById('navigationSettings').hidden),false);
+  assert.equal(await page.evaluate(()=>document.getElementById('saveGlobalSettings').hidden),true);
+  assert.equal(await page.evaluate(()=>settingsCategories.filter(([key])=>key==='navigation').length),1);
+  await page.evaluate(()=>{settingsCategory='appearance';renderSettingsView();});
+  assert.equal(await page.evaluate(()=>document.getElementById('saveGlobalSettings').hidden),false);
+  assert.equal(await page.evaluate(()=>document.getElementById('navigationSettings').classList.contains('category-hidden')),true);
+  await page.locator('#settingsSearch').fill('hold');assert.equal(await page.locator('[data-settings-category="navigation"]').isVisible(),true);
+  await page.locator('#settingsSearch').fill('unrelated');assert.equal(await page.locator('[data-settings-category="navigation"]').isVisible(),false);
+  await page.evaluate(()=>applyNavigationPreferences({timeline_wheel_zoom_sensitivity:NaN,timeline_button_zoom_factor:99,preview_click_play_pause:'false'}));
+  assert.equal(await page.evaluate(()=>navigationValues().timeline_button_zoom_factor),1.5);
+  await page.evaluate(()=>{
+   timelineViewport.style.width='500px';timelineViewport.style.height='100px';trim.style.height='80px';timelineViewport.style.overflow='auto';
+   Object.defineProperty(timelineViewport,'clientWidth',{value:500});
+   timelineViewport.getBoundingClientRect=()=>({left:0,width:500});
+   trim.getBoundingClientRect=()=>({left:-timelineViewport.scrollLeft,width:parseFloat(trim.style.width)||500});
+   applyNavigationPreferences({timeline_wheel_zoom_sensitivity:.004});fitTimeline();
+  });
+  const wheel=()=>page.evaluate(()=>timelineViewport.dispatchEvent(new WheelEvent('wheel',{deltaY:-100,clientX:250,cancelable:true})));
+  await wheel();assert(Math.abs(await page.evaluate(()=>timelineZoom)-Math.exp(.4))<1e-8);
+  await page.evaluate(()=>applyNavigationPreferences({timeline_wheel_zoom_inverted:true,timeline_wheel_zoom_sensitivity:.004}));await wheel();assert(Math.abs(await page.evaluate(()=>timelineZoom)-1)<1e-8);
+  await page.evaluate(()=>{applyNavigationPreferences({timeline_wheel_zoom_enabled:false,timeline_button_zoom_factor:2});});await wheel();assert.equal(await page.evaluate(()=>timelineZoom),1);
+  await page.locator('#timelineZoomIn').click();assert.equal(await page.evaluate(()=>timelineZoom),2);
+  await page.evaluate(()=>{applyNavigationPreferences({preview_right_click_action:'context_menu'});player.currentTime=10;player.dispatchEvent(new PointerEvent('pointerdown',{button:2,pointerId:2}));});assert.equal(await time(),10);
+  await page.evaluate(()=>{applyNavigationPreferences({timeline_follow_paused_playhead:false});timelineViewport.scrollLeft=0;player.currentTime=29;renderTimeline();});assert.equal(await page.evaluate(()=>timelineViewport.scrollLeft),0);
+  await page.evaluate(()=>{applyNavigationPreferences({timeline_follow_paused_playhead:true});player.currentTime=28;renderTimeline();});assert(await page.evaluate(()=>timelineViewport.scrollLeft)>0);
+  console.log('Navigation settings passed: custom mouse/key timings, disabled repeats/clicks, apply cancellation, settings controls and normalization.');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

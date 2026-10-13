@@ -1769,6 +1769,43 @@ def create_app(config: dict) -> FastAPI:
         detection_logger.info("cancel requested video_id=%s name=%s prior_state=%s", video_id, name, state)
         return JSONResponse({"ok": True, "cancelled": True, "state": "cancelling" if state == "detecting" else "removed"})
 
+    @app.post('/api/highlights/{highlight_id}/apply-name')
+    def apply_clip_name(highlight_id: int):
+        """Explicit naming action; accepted victim evidence never renames on its own."""
+        db = conn()
+        try:
+            clip = db.execute('SELECT * FROM highlights WHERE id=?', (highlight_id,)).fetchone()
+            if not clip:
+                raise HTTPException(404, 'Highlight not found')
+            video = db.execute('SELECT * FROM videos WHERE id=?', (clip['video_id'],)).fetchone()
+            victims = []
+            for event in db.execute('SELECT id,timestamp FROM events WHERE video_id=? AND lower(event_type)=? AND timestamp>=? AND timestamp<=? ORDER BY timestamp', (video['id'], 'kill', clip['start'], clip['end'])):
+                name = app.state.combat_service.accepted_victim(video['id'], event['id'], event['timestamp'])
+                if name and name not in victims:
+                    victims.append(name)
+            match = json.loads(video['match_snapshot_json'] or '{}')
+            recording = video['recording_time_utc']
+            local = datetime.fromisoformat(recording.replace('Z', '+00:00')).astimezone() if recording else None
+            occurrences = json.loads(clip['kills_json'] or '[]')
+            types = list(dict.fromkeys(event.get('type', '') for event in occurrences if event.get('type')))
+            number = db.execute('SELECT count(*) FROM highlights WHERE video_id=? AND id<=?', (video['id'], highlight_id)).fetchone()[0]
+            name = format_clip_name(get_app_settings(db)['clip_name_pattern'], {
+                'map': match.get('map', ''), 'game': match.get('game', ''), 'result': match.get('result', ''),
+                'event_type': ' + '.join(types) or 'highlight', 'event_tags': clip['tags'],
+                'date': local.strftime('%Y-%m-%d') if local else '', 'time': local.strftime('%H-%M-%S') if local else '',
+                'video': Path(video['path']).stem, 'clip_number': number, 'victim': ' + '.join(victims),
+            })
+            db.execute('UPDATE highlights SET category=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', (name, highlight_id))
+            db.commit()
+            export_master(db, project_path(config, config['paths']['export_json']))
+            return {'category': name, 'victim': ' + '.join(victims)}
+        finally:
+            db.close()
+
     from ..workflow_preferences import install_workflow_routes
     install_workflow_routes(app, db_path, config)
+    from .navigation_preferences import attach_navigation_routes
+    attach_navigation_routes(app, config)
+    from .combat_analysis import attach_combat_routes
+    attach_combat_routes(app, config)
     return app

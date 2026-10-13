@@ -177,7 +177,7 @@ function showContextMenu(record,trigger,point){
 }
 showClipActions=function(clip,trigger){showContextMenu({kind:'clip',item:clip,element:trigger.closest('[data-virtual-index]') || trigger},trigger);};
 document.addEventListener('contextmenu',event=>{
-  if(event.target===player){event.preventDefault();event.stopImmediatePropagation();return;}
+  if(event.target===player && (typeof navigationValues!=='function' || navigationValues().preview_right_click_action==='frame_back')){event.preventDefault();event.stopImmediatePropagation();return;}
   if(contextEditable(event.target))return;
   const record=contextRecord(event.target,event);if(!record)return;
   event.preventDefault();event.stopImmediatePropagation();showContextMenu(record,event.target.closest('button,[tabindex]') || record.element,event);

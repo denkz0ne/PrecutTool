@@ -158,10 +158,10 @@ def test_final_render_confirmation_preview_and_thumbnail_remain_available(workfl
 
 def test_literal_marker_column_preserves_original_type(tmp_path):
     manifest = tmp_path / 'manifest.json'
-    manifest.write_text(json.dumps({'clips': [{'source': 'synthetic.mp4', 'event_markers': [{'source_time': 13, 'timeline_time': 28, 'type': 'kill', 'label': 'kill', 'confidence': .9}, {'source_time': 14, 'timeline_time': 32, 'type': 'headshot', 'confidence': .9}]}]}))
+    manifest.write_text(json.dumps({'clips': [{'source': 'synthetic.mp4', 'event_markers': [{'source_time': 13, 'timeline_time': 28, 'type': 'headshot', 'label': 'kill', 'confidence': .9}, {'source_time': 14, 'timeline_time': 32, 'type': 'score', 'confidence': .9}]}]}))
     rows = [line.split('\t') for line in write_vegas_manifest(manifest).read_text().splitlines() if line.startswith('MARKER')]
     assert len(rows[0]) == 7 and len(rows[1]) == 6
-    assert base64.b64decode(rows[0][4]).decode() == 'kill'
+    assert base64.b64decode(rows[0][4]).decode() == 'headshot'
     assert base64.b64decode(rows[0][6]).decode() == 'kill'
 
 

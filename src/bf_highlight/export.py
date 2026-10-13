@@ -9,6 +9,12 @@ from typing import Any
 VEGAS_CROSSFADE_SECONDS = 1.0
 
 
+def include_vegas_event_marker(marker: dict[str, Any]) -> bool:
+    """VEGAS occurrence markers are filtered by base type, never display label."""
+    marker_type = str(marker.get('type', marker.get('event_type', 'event')))
+    return marker_type.casefold() not in {'kill', 'death'}
+
+
 def export_master(conn: sqlite3.Connection, output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     videos = conn.execute("SELECT * FROM videos ORDER BY path").fetchall()
@@ -92,6 +98,8 @@ def export_vegas(
         timeline_start = round(timeline, 3)
         markers = []
         for marker in json.loads(row["kills_json"]):
+            if not include_vegas_event_marker(marker):
+                continue
             source_time = float(marker.get("time", marker.get("timestamp", 0.0)))
             markers.append({
                 "source_time": source_time,
