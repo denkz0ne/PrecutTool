@@ -1814,5 +1814,16 @@ svg.icon {
 [data-context-preview] { position:absolute; top:.4rem; right:.4rem; z-index:5; }
 #trim .trim-window > .context-trigger, #trim .event-context-trigger { opacity:0; }
 #trim .trim-window:hover > .context-trigger, #trim .trim-window:focus-within > .context-trigger, #trim .event-marker:hover .event-context-trigger, #trim .event-marker:focus-within .event-context-trigger { opacity:1; }
+.trim-shell { position:relative; }
+.timeline-viewport { position:absolute; inset:0; overflow-x:auto; overflow-y:hidden; min-width:0; overscroll-behavior:contain; }
+.timeline-viewport .trim { height:100%; min-height:0; }
+.timeline-viewport .time-ruler { top:0; bottom:auto; height:1.66667rem; }
+.timeline-viewport .frame-strip { top:1.66667rem; bottom:1rem; }
+.timeline-viewport .trim-window, .timeline-viewport .draft-range { top:1.66667rem; bottom:1rem; }
+.timeline-viewport .event-marker { top:1.66667rem; height:calc(100% - 2.66667rem); }
+.timeline-viewport .trim-handle { top:1.66667rem; height:calc(100% - 2.66667rem); }
+.timeline-zoom-controls { display:flex; gap:.25rem; margin-left:auto; flex-shrink:0; }
+.timeline-zoom-controls button { min-width:2rem; }
+#player { touch-action:none; user-select:none; }
 .context-trigger:focus { outline:2px solid #a7c5ff; outline-offset:1px; }
 .event-context-trigger { display:inline-block; margin-left:.25em; border-radius:.2em; background:#20262f; color:#edf1f7; }

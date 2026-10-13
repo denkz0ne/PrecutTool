@@ -85,3 +85,10 @@
 - Preserve global Space playback, native text editing and unsaved metadata. Counted batch commands and a shared pending guard prevent conflicting review writes.
 - Duplicate clips without copying export decisions; create event-padded drafts retaining unique markers. File reveal resolves registered library IDs through narrow desktop IPC.
 - Cancel and remove all Instagram/YouTube publishing preparation, APIs and five shortcuts. Historical draft metadata remains preserved.
+
+## 0.10.0 — 2026-10-13
+
+- Preview click/hold: left Play/Pause or forward frames every500ms; right previous frame and backward repeat every500ms. Pause immediately when holding a playing preview.
+- Q/W and configured frame shortcuts: single source frame on press and repeat every100ms; safe cancellation and text/menu protection.
+- Pointer-anchored wheel zoom, right-aligned +/-/Fit, adaptive upper time ruler and horizontal timeline viewport. Preserve clip/event/range accuracy at every zoom and UI scale.
+- Correct subsecond timeline extent and fractional source-frame stepping; keep original120fps media and export behavior intact.

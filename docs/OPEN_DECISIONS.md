@@ -52,3 +52,7 @@ User chose Lightroom-style flags between preview and timeline. Rejection is a du
 ## 0.9.0 resolved remaining direction
 
 Issue #19's supported contextual workflow is implemented. Optional zoom and event correction/undo were exploratory follow-ups outside accepted release scope, with no inactive placeholder commands. All IG/YT publishing/preparation/future integrations are CANCELLED by owner; historical metadata is preserved. The active command set has 69 configurable shortcuts.
+
+## 0.10.0 owner navigation direction
+
+Owner requests activate timeline zoom from the earlier exploratory list. Left short click toggles playback; mouse hold500ms, right backward, Q/W repeat100ms. Right click on the source preview now steps backward; ellipsis and keyboard retain preview context actions. Zoom anchors pointer time and Fit resets entire source; a new source resets Fit. Holds pause playback and never resume on release. Timings are fixed owner-requested defaults; frame bindings and three zoom shortcuts are configurable.

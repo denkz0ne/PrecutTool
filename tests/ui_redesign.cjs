@@ -358,7 +358,7 @@ async function api(url) {
     assert(await page.locator('#settingUiScale').isVisible(), 'Basic settings survive advanced category switches');
     await page.locator('[data-settings-category="shortcuts"]').click();
     assert(await page.locator('#saveShortcuts').isVisible(), 'Shortcut settings remain visible after workflow settings');
-    assert.equal(await page.locator('[data-shortcut]').count(), 69);
+    assert.equal(await page.locator('[data-shortcut]').count(), 72);
     await page.locator('[data-settings-category="matches"]').click();
     await screenshot("settings-desktop");
     await page.locator('[data-settings-category="naming"]').click();

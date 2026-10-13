@@ -419,7 +419,7 @@ function fileName(path){ return path ? path.split(/[\\/]/).pop() : ""; }
 function labelFor(item){ return `#${item.id} ${item.status || "draft"} ${item.category || "HIGHLIGHT"}`; }
 function durationLimit(){ const video = currentVideo(); if (video && Number(video.duration) > 0) return Number(video.duration); if (Number.isFinite(player.duration) && player.duration > 0) return player.duration; return Math.max(Number(end.value), 1); }
 function clampTime(value){ return Math.max(0, Math.min(durationLimit(), value)); }
-function percent(time){ return `${Math.max(0, Math.min(100, (time / Math.max(durationLimit(), 1)) * 100))}%`; }
+function percent(time){ return `${Math.max(0, Math.min(100, (time / Math.max(durationLimit(), frameStep())) * 100))}%`; }
 function formatTime(seconds){ const value = Math.max(0, seconds || 0), h = Math.floor(value / 3600).toString().padStart(2, "0"), m = Math.floor((value % 3600) / 60).toString().padStart(2, "0"), s = Math.floor(value % 60).toString().padStart(2, "0"), ms = Math.floor((value % 1) * 1000).toString().padStart(3, "0"); return `${h}:${m}:${s}.${ms}`; }
 function formatVideoMeta(video){
   if (!video) return "Select a video to view details";
@@ -1295,5 +1295,6 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/range-tools.js"></script>
 <script src="/static/flag-tools.js"></script>
 <script src="/static/context-tools.js"></script>
+<script src="/static/navigation-tools.js"></script>
 </body>
 </html>
