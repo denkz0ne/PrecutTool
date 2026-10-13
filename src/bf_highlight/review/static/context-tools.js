@@ -177,6 +177,7 @@ function showContextMenu(record,trigger,point){
 }
 showClipActions=function(clip,trigger){showContextMenu({kind:'clip',item:clip,element:trigger.closest('[data-virtual-index]') || trigger},trigger);};
 document.addEventListener('contextmenu',event=>{
+  if(event.target===player){event.preventDefault();event.stopImmediatePropagation();return;}
   if(contextEditable(event.target))return;
   const record=contextRecord(event.target,event);if(!record)return;
   event.preventDefault();event.stopImmediatePropagation();showContextMenu(record,event.target.closest('button,[tabindex]') || record.element,event);
@@ -184,7 +185,7 @@ document.addEventListener('contextmenu',event=>{
 document.addEventListener('pointerdown',event=>{
   if(contextMenuState && !contextMenuState.menu.contains(event.target))closeContextMenu(false);
   if(event.button===0 && event.target.closest('[data-context-trigger]')){event.preventDefault();event.stopImmediatePropagation();return;}
-  if(event.button===2 && !contextEditable(event.target) && contextRecord(event.target,event)){event.stopImmediatePropagation();}
+  if(event.button===2 && event.target!==player && !contextEditable(event.target) && contextRecord(event.target,event)){event.stopImmediatePropagation();}
 },true);
 document.addEventListener('keydown',event=>{
   if(contextMenuState){

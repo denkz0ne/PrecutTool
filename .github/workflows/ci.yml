@@ -57,6 +57,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Flags/global playback acceptance failed' }
             node tests/ui_context.cjs http://127.0.0.1:58720/
             if ($LASTEXITCODE -ne 0) { throw 'Context menu acceptance failed' }
+            node tests/ui_navigation.cjs http://127.0.0.1:58720/
+            if ($LASTEXITCODE -ne 0) { throw 'Preview/timeline navigation acceptance failed' }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

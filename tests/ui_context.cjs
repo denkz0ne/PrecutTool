@@ -91,7 +91,7 @@ const {chromium,_electron}=require('playwright');
     await page.locator('[data-final-render-id]').first().click({button:'right'});assert.equal(await action('Copy file path').count(),1);await page.keyboard.press('Escape');
     await page.locator('[data-project-id]').first().click({button:'right'});await action('Project settings').click();await page.locator('#projectName').waitFor({state:'visible'});
     await page.evaluate(()=>setWorkspace('settings'));
-    assert.equal(await page.locator('[data-shortcut]').count(),69);
+    assert.equal(await page.locator('[data-shortcut]').count(),72);
     assert.equal(await page.evaluate(async()=> (await fetch('/api/final-renders/1/publishing')).status),404);
     await page.evaluate(()=>setWorkspace('review'));
     const triggers=await page.locator('[data-context-preview]').count();await page.waitForTimeout(300);assert.equal(await page.locator('[data-context-preview]').count(),triggers);assert.equal(triggers,1);
