@@ -12,8 +12,10 @@ const {chromium,_electron}=require('playwright');
   const time=()=>page.evaluate(()=>player.currentTime);
   const near=(actual,expected,frames=0.3)=>assert(Math.abs(actual-expected)<=frames/120,`${actual} != ${expected}`);
   try{
-    await page.waitForFunction(()=>videos.length>=3&&typeof setWorkspace==='function');
+    await page.waitForFunction(()=>typeof videos!=='undefined'&&typeof timelineViewport!=='undefined'&&typeof desktopContextReady!=='undefined'&&desktopContextReady&&!desktopRestoring&&videos.length>=3);
     await page.evaluate(async()=>{projectSelector.value='1';await projectSelector.onchange();setWorkspace('review');selectVideo(projectVideos()[0].source);});
+    await page.waitForFunction(()=>player.readyState>=1);
+    await setTime(10);
     await page.waitForFunction(()=>player.readyState>=2);
     const original=await page.evaluate(()=>items.map(c=>({id:c.id,start:c.start,end:c.end,status:c.status,notes:c.notes,tags:c.tags})));
     await setTime(10);await page.locator('#player').click();await page.waitForFunction(()=>!player.paused);
@@ -79,5 +81,8 @@ const {chromium,_electron}=require('playwright');
     await page.evaluate(()=>{desktopPreviewScale=1;applyDesktopScale();fitTimeline();zoomTimeline(4);});
     fs.mkdirSync('work/ui-acceptance',{recursive:true});await page.screenshot({path:'work/ui-acceptance/navigation.png'});
     assert.deepEqual(errors,[]);console.log('Navigation passed: click/hold, Q/W repeat, native text, zoom anchoring, adaptive upper ruler, Fit and data preservation.');
+  }catch(error){
+    console.error(await page.evaluate(()=>({workspace:desktopWorkspace,project:activeProjectId,video:currentVideo()?.id,sourceMissing:currentVideo()?.missing,ready:player.readyState,network:player.networkState,error:player.error?.message,classes:app.className,contextReady:desktopContextReady,restoring:desktopRestoring})).catch(()=>({})),errors);
+    fs.mkdirSync('work/ui-acceptance',{recursive:true});await page.screenshot({path:'work/ui-acceptance/navigation-failure.png'}).catch(()=>{});throw error;
   }finally{if(desktop)await desktop.close();if(browser)await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
