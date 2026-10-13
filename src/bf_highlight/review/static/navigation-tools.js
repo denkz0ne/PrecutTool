@@ -79,6 +79,7 @@ function zoomTimeline(factor,clientX){
   const ratio=(timelineViewport.scrollLeft+anchor)/Math.max(1,trim.getBoundingClientRect().width);
   timelineZoom=Math.max(1,Math.min(maxTimelineZoom(),timelineZoom*factor));syncTimelineWidth();
   timelineViewport.scrollLeft=Math.max(0,ratio*trim.getBoundingClientRect().width-anchor);
+  lastTimelineTime=Number(player.currentTime)||0;
   renderTimeline();
 }
 function fitTimeline(){timelineZoom=1;syncTimelineWidth();timelineViewport.scrollLeft=0;renderTimeline();}
@@ -111,7 +112,7 @@ renderTimeline=function(){
   }
   syncTimelineWidth();timelineBeforeNavigation();
   const time=Number(player.currentTime)||0;
-  if(time!==lastTimelineTime && timelineZoom>1 && !clipDrag && !activeHandle && !isScrubbingTimeline && draftAnchor===null){
+  if(time!==lastTimelineTime && player.paused && timelineZoom>1 && !clipDrag && !activeHandle && !isScrubbingTimeline && draftAnchor===null){
     const x=time/Math.max(frameStep(),durationLimit())*trim.getBoundingClientRect().width;
     if(x<timelineViewport.scrollLeft || x>timelineViewport.scrollLeft+timelineViewport.clientWidth)timelineViewport.scrollLeft=Math.max(0,x-timelineViewport.clientWidth/2);
   }
