@@ -12,12 +12,13 @@ const assert=require('node:assert/strict');const path=require('node:path');const
  assert.equal(await page.locator('#combatResponseValue').textContent(),'');
  await page.waitForFunction(()=>document.getElementById('combatEvent').options.length>1);await page.locator('#combatEvent').selectOption({index:1});const previousEvent=await page.locator('#combatEvent').inputValue();
  await page.evaluate(()=>selectVideo(projectVideos()[1].source));await page.waitForFunction(()=>document.getElementById('combatEvent').options.length>1);assert.equal(await page.locator('#combatEvent').inputValue(),'');assert.notEqual(await page.locator('#combatEvent option').nth(1).getAttribute('value'),previousEvent);
+ await page.waitForFunction(()=>player.readyState>=1);await page.evaluate(()=>{player.pause();player.currentTime=13;});await page.waitForFunction(()=>!player.seeking&&Math.abs(player.currentTime-13)<.02);
  await page.locator('#combatSeedButton').click();const rect=await page.locator('#combatSeedLayer').boundingBox();assert(rect&&rect.width>0);
  await page.mouse.move(rect.x+rect.width*.42,rect.y+rect.height*.42);await page.mouse.down();await page.mouse.move(rect.x+rect.width*.55,rect.y+rect.height*.65);await page.mouse.up();assert(await page.evaluate(()=>combatSeed?.confirmed));assert(await page.evaluate(()=>player.paused));
  await page.keyboard.press('Space');assert(await page.evaluate(()=>player.paused));
  await page.locator('#combatCancelSeed').click();assert.equal(await page.locator('#combatSeedLayer').count(),0);
  await page.locator('#combatVictim').fill('SyntheticVictim');await page.locator('#combatFirstVisible').fill('10');await page.locator('#combatFirstShot').fill('10.25');
- await page.locator('#combatAnchorNow').click();
+ await page.locator('#combatAnchor').fill(String(await page.evaluate(()=>combatSeed.time_seconds)));
  await page.locator('#startCombatAnalysis').click();await page.waitForFunction(()=>document.getElementById('combatStatus').textContent.length>0);
  await page.waitForFunction(()=>combatCurrentJob&&['completed','failed'].includes(combatCurrentJob.state),null,{timeout:30000});assert.equal(await page.evaluate(()=>combatCurrentJob.state),'completed');
  assert.equal(await page.locator('#combatResponseValue').textContent(),'');
