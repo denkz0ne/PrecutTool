@@ -284,3 +284,22 @@ def test_default_cache_decodes_full_120fps_default_window(tmp_path):
     frames=decode_window(tmp_path/'full-window.avi',0,settings['lookback_seconds']+settings['post_anchor_seconds'],threading.Event(),settings['cache_budget_mb'])
     assert len(frames)==301
     assert frames[-1][0]==pytest.approx(2.5,abs=.0001)
+
+def test_router_lifespan_preserves_existing_app_lifecycle_without_legacy_handler(tmp_path,monkeypatch):
+    from contextlib import asynccontextmanager
+    events=[]
+    @asynccontextmanager
+    async def existing_lifespan(app):
+        events.append('startup')
+        yield
+        events.append('shutdown')
+    def legacy_unavailable(*args,**kwargs):raise AssertionError('Removed legacy event-handler API was called.')
+    monkeypatch.setattr(FastAPI,'add_event_handler',legacy_unavailable,raising=False)
+    app=FastAPI(lifespan=existing_lifespan)
+    svc=attach_combat_routes(app,{'paths':{'database':str(tmp_path/'state.sqlite')}})
+    with TestClient(app) as client:
+        assert events==['startup']
+        assert not svc.closed
+        assert client.get('/api/combat/settings').status_code==200
+    assert events==['startup','shutdown']
+    assert svc.closed

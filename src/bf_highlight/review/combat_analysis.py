@@ -6,9 +6,9 @@ import math
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, asynccontextmanager
 from pathlib import Path
-from fastapi import HTTPException
+from fastapi import APIRouter, HTTPException
 from ..db import connect
 from ..config import project_path
 from .combat_tracking import capabilities, decode_window, track_frames
@@ -222,25 +222,32 @@ class CombatService:
 
 def attach_combat_routes(app,config):
     service=CombatService(project_path(config,config['paths']['database']));app.state.combat_service=service
+    @asynccontextmanager
+    async def combat_lifespan(application):
+        try:
+            yield
+        finally:
+            service.close()
+    router=APIRouter(lifespan=combat_lifespan)
     def invoke(function,*args):
         try:return function(*args)
         except KeyError as exc:raise HTTPException(404,'Combat job not found.') from exc
         except (ValueError,TypeError) as exc:raise HTTPException(422,str(exc)) from exc
-    @app.get('/api/combat/capabilities')
+    @router.get('/api/combat/capabilities')
     def get_capabilities():return capabilities()
-    @app.get('/api/combat/settings')
+    @router.get('/api/combat/settings')
     def get_settings():return {'settings':service.settings(),'defaults':DEFAULTS,'capabilities':capabilities()}
-    @app.post('/api/combat/settings')
+    @router.post('/api/combat/settings')
     def save_settings(body:dict):return {'settings':invoke(service.settings,body.get('settings',body))}
-    @app.get('/api/combat/jobs')
+    @router.get('/api/combat/jobs')
     def get_jobs():return {'jobs':service.jobs()}
-    @app.post('/api/combat/jobs')
+    @router.post('/api/combat/jobs')
     def enqueue(body:dict):return invoke(service.enqueue,body)
-    @app.get('/api/combat/jobs/{job_id}')
+    @router.get('/api/combat/jobs/{job_id}')
     def get_job(job_id:str):return invoke(service.get,job_id)
-    @app.post('/api/combat/jobs/{job_id}/cancel')
+    @router.post('/api/combat/jobs/{job_id}/cancel')
     def cancel(job_id:str):return invoke(service.cancel,job_id)
-    @app.post('/api/combat/jobs/{job_id}/review')
+    @router.post('/api/combat/jobs/{job_id}/review')
     def review(job_id:str,body:dict):return invoke(service.review,job_id,body)
-    app.add_event_handler('shutdown',service.close)
+    app.include_router(router)
     return service

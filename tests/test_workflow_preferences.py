@@ -105,7 +105,7 @@ def test_cancelled_publishing_routes_leave_historical_drafts_untouched(workflow_
     historical = json.dumps({'render_identity': [1, 'historical.mp4', 1, 1], 'draft': {'title': 'Kept locally', 'platform': 'both'}})
     db.execute('INSERT INTO app_settings(key,value_json) VALUES(?,?)', (key, historical))
     db.commit()
-    assert not any('publishing' in route.path for route in client.app.routes)
+    assert not any('publishing' in route_path for route_path in client.app.openapi()['paths'])
     assert client.get(f'/api/final-renders/{render_id}/publishing').status_code == 404
     assert client.post(f'/api/final-renders/{render_id}/publishing', json={'title': 'Overwrite'}).status_code == 404
     assert client.get(f'/api/final-renders/{render_id}/publishing/download').status_code == 404
