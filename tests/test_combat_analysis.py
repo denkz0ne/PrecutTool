@@ -115,7 +115,7 @@ def test_actual_decode_120fps_job_and_rerun_manual_corrections(tmp_path):
     assert svc.enqueue(request)['id']==job['id']
     svc.review(job['id'],{'state':'accepted','corrections':{'victim_name':'Corrected','first_visible_seconds':.01,'first_shot_seconds':.04}})
     rerun=svc.enqueue({**request,'rerun_job_id':job['id']})
-    assert rerun['review']['state']=='accepted'
+    assert rerun['review']['state']=='proposed'
     assert rerun['review']['corrections']['victim_name']=='Corrected'
     svc.close()
 

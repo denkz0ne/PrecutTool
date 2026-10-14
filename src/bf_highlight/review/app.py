@@ -531,6 +531,12 @@ def create_app(config: dict) -> FastAPI:
                 suffix = " proposal" if result.get("proposal_only") else " draft clips"
                 log_detection(f"Detection complete: {name} | {result['events']} events, {result['clips']}{suffix}")
                 detection_logger.info("scan complete video_id=%s events=%s clips=%s", video_id, result["events"], result["clips"])
+                if not result.get("proposal_only"):
+                    try:
+                        app.state.combat_service.after_basic(video_id)
+                    except Exception:
+                        # Optional analysis failure must never turn a successful basic scan into failure.
+                        detection_logger.warning("optional combat scheduling unavailable video_id=%s; retry from combat analysis", video_id)
             except DetectionCancelled:
                 with detection_state_lock:
                     detection_cancellations.discard(video_id)
