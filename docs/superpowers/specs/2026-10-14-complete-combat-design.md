@@ -1,0 +1,16 @@
+# Complete optional combat analysis (#28)
+
+Owner explicitly requests full #28 after partial0.11. Earlier automatic approval of recommended implementation choices persists. Extend existing queue, app_settings storage and UI without changing basic scan defaults or manual data. Build a local optional SAM2 engine with explicit provisioned assets and real calibrated OCR using RapidOCR, not an unavailable Tesseract executable. No random numeric values or zero fallback; unavailable measurements are null/empty.
+
+## Architecture
+
+- Optional AI runtime uses its own Python environment and pinned SAM2/PyTorch assets, isolated from packaged basic server. Core remains runnable without models. Model/runtime setup is explicit; never download during a basic scan. Backend invokes a shipped sidecar script through structured JSON and bounded local frame cache; cancellation terminates only its own process.
+- A source window anchored at Kill includes OCR feed observations and shot/damage evidence. Track individual feed rows and roles across adjacent frames. Victim names require owner-role evidence and unambiguous event/track association; guesses never populate {victim}.
+- Choose a pre-kill seed near associated shot/crosshair, verify object mask and competing candidates, then SAM2 reverse propagation and forward consistency. Masks near HUD/weapon, swaps and occlusions abstain. First visibility requires positively observed transition, not merely tracker loss; recording/window boundary is unknown.
+- Detect first shot from corroborated visual/audio/ammo evidence and keep notification, shot and lethal-hit timestamps distinct. Observable response is first visibility to first associated shot; camera correction/aim metrics require supporting trajectory/background motion. No claim of conscious perception time or offscreen attacker response. Annotate prefiring/occlusion/ambiguous identity.
+- Automatic after-basic is explicit opt-in default false; default-disabled advanced setting. Support source/clip/event batches and existing data, worker progress/cancellation/retry/staleness/manual correction and preserved accepted edits. Automatic results remain proposals; accepting can populate victim naming, with no automatic rename of manual clips.
+- Expose actual runtime/model/device capability, calibrated player aliases/killfeed region, quality/window/cache/confidence settings, model setup, automatic/manual seed choice, timeline evidence overlay/markers and source-range anchors.
+
+## Verification and preservation
+
+Read owner footage/database only, evaluate in copied or isolated profiles. Never commit screenshots, source paths, names or recordings. Build anonymized synthetic tests for feed identities, close kills, ambiguity, visibility, prefiring, source timestamps, process cancellation and missing models. Evaluate bounded real H264120fps encounters with sampled-frame visual ground truth and report coverage/timing/identity errors, not only success. AV1 sample decode failure must stay actionable and yield no metrics unless a verified compatible decoder works. Retain original clips/flags/proposals/matches/basic scan, UIscale/Space/QW, VEGAS120fps and Kill/Death marker retirement. Exclude #29 export dialog, YT/IG and Rust.

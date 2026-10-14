@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');const path=require('node:path');const
  if(process.argv[2]==='--exe'){desktop=await _electron.launch({executablePath:path.resolve(process.argv[3]),env:{...process.env,PRECUTTOOL_USER_DATA:path.resolve(process.argv[5]),PRECUTTOOL_SKIP_LEGACY_IMPORT_PROMPT:'1'},timeout:90000});page=await desktop.firstWindow();}
  else{browser=await chromium.launch({channel:process.env.PRECUTTOOL_TEST_BROWSER==='chromium'?undefined:'chrome',headless:true});page=await browser.newPage({viewport:{width:1600,height:950}});await page.goto(process.argv[2]||'http://127.0.0.1:58756/');}
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.waitForFunction(()=>typeof desktopContextReady!=='undefined'&&desktopContextReady&&!desktopRestoring&&videos.length>=3);
+ await page.evaluate(async()=>{const data=await (await fetch('/api/combat/settings')).json();await fetch('/api/combat/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({settings:data.defaults})});});
  await page.evaluate(async()=>{projectSelector.value='1';await projectSelector.onchange();setWorkspace('review');selectVideo(projectVideos()[0].source);});
  assert.equal(await page.locator('#combatReview').count(),1,'combat review unavailable');
  await page.evaluate(()=>{setWorkspace('settings');settingsCategory='combat';renderSettingsView();});await page.waitForSelector('#combatEnabled');

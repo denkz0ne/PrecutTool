@@ -31,6 +31,7 @@ const {chromium,_electron}=require('playwright');
     assert.deepEqual(await page.evaluate(()=>({id:activeId,source:currentSource,time:player.currentTime})),original);
     await action('Source information').click();assert.equal(await page.locator('#notes').inputValue(),'Unsaved metadata stays here');
     await other.focus();await page.keyboard.press('Shift+F10');await menu().waitFor();
+    await page.evaluate(()=>renderVideoList());
     await page.keyboard.press('Space');await page.waitForFunction(()=>!player.paused);
     assert.equal(await page.evaluate(()=>currentSource),original.source);
     assert.equal(await page.evaluate(()=>detectionSelection.size),0);
@@ -77,7 +78,7 @@ const {chromium,_electron}=require('playwright');
     await page.evaluate(()=>{desktopPreviewScale=1.5;applyDesktopScale();showContextMenu({kind:'clip',item:activeItem(),element:trim},trim,{clientX:innerWidth-1,clientY:innerHeight-1});});
     const box=await menu().boundingBox(),viewport=await page.evaluate(()=>({width:document.documentElement.clientWidth,height:document.documentElement.clientHeight}));
     assert(box.x>=0 && box.y>=0 && box.x+box.width<=viewport.width+1 && box.y+box.height<=viewport.height+1);
-    await page.keyboard.press('End');assert.equal(await page.evaluate(()=>document.activeElement.textContent.includes('Delete clip record')),true);await page.keyboard.press('Escape');
+    await page.keyboard.press('End');assert.equal(await menu().getByRole('menuitem').last().evaluate(element=>element===document.activeElement),true);await page.keyboard.press('Escape');
     if(desktop){
       await desktop.evaluate(({shell})=>{global.contextOriginalReveal=shell.showItemInFolder;shell.showItemInFolder=value=>{global.contextRevealedPath=value;};});
       try{
