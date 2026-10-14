@@ -28,7 +28,9 @@ def test_successful_basic_detection_schedules_optional_combat_without_failing_ba
                 result=client.get('/api/detections',headers=headers).json().get(str(vid),{})
                 if result.get('state') in ('complete','proposal_ready','failed'):break
                 time.sleep(.02)
-            time.sleep(.05)
+            schedule_deadline=time.monotonic()+3
+            while len(calls)<expected and time.monotonic()<schedule_deadline:
+                time.sleep(.01)
             assert result['state']==('proposal_ready' if proposal else 'complete')
             assert len(calls)==expected
     finally:
