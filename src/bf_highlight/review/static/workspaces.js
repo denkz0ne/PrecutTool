@@ -763,6 +763,7 @@ renderVideoList = function () {
   renderVirtualRows(videoList, sources, 66 * desktopScale(), (video) => {
     const row = document.createElement("button");
     row.className = `video-row${video.source === currentSource ? " active" : ""}`;
+    row.dataset.videoId = String(video.id);
     const detection = detectionFor(video),
       label = detectionLabel(detection);
     row.innerHTML = `<img class="source-thumb" loading="lazy" src="/api/videos/${video.id}/thumbnail?time=${Math.min(2, video.duration / 10)}" alt=""><span class="source-copy"><span class="row-title" title="${escapeHtml(fileName(video.source))}">${escapeHtml(fileName(video.source))}</span><span class="row-meta"><span>${video.clip_count} clips · ${formatShortTime(video.duration)}</span><i class="pill ${video.review_status === "done" ? "done" : ""}">${reviewStatusLabel(video.review_status)}</i></span>${detection && ["queued", "detecting", "failed", "proposal_ready"].includes(detection.state) ? `<span class="row-meta" title="${escapeHtml(detection.error || label)}">${escapeHtml(label)}${["queued", "detecting"].includes(detection.state) ? ` <span data-cancel-detection="${video.id}" title="Cancel detection">×</span>` : ""}</span>` : ""}${video.missing ? `<span class="video-relink" tabindex="0" role="button" data-relink-video="${video.id}">Source missing · Relink</span>` : ""}</span>`;

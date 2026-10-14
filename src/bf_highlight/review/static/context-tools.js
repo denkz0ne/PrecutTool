@@ -147,8 +147,12 @@ function contextCommands(record) {
 }
 function closeContextMenu(restore=true){
   if(!contextMenuState)return;
-  const {menu,trigger,expandedTrigger}=contextMenuState;contextMenuState=null;menu.remove();expandedTrigger?.setAttribute('aria-expanded','false');
-  if(restore && trigger?.isConnected)trigger.focus({preventScroll:true});
+  const {menu,trigger,expandedTrigger,record}=contextMenuState;contextMenuState=null;menu.remove();expandedTrigger?.setAttribute('aria-expanded','false');
+  if(restore){
+    let target=trigger?.isConnected?trigger:null;
+    if(!target && record?.kind==='video' && record.item?.id)target=videoList.querySelector(`.video-row[data-video-id="${record.item.id}"]`);
+    target?.focus({preventScroll:true});
+  }
 }
 function positionContextMenu(){
   if(!contextMenuState)return;
@@ -172,7 +176,7 @@ function showContextMenu(record,trigger,point){
   }
   if(!menu.children.length)return;
   const rect=trigger.getBoundingClientRect();
-  contextMenuState={menu,trigger,expandedTrigger:trigger.closest('[data-context-trigger]'),x:point?.clientX??rect.left,y:point?.clientY??rect.bottom};
+  contextMenuState={menu,trigger,record,expandedTrigger:trigger.closest('[data-context-trigger]'),x:point?.clientX??rect.left,y:point?.clientY??rect.bottom};
   contextMenuState.expandedTrigger?.setAttribute('aria-expanded','true');document.body.append(menu);positionContextMenu();menu.querySelector('[role="menuitem"]')?.focus({preventScroll:true});
 }
 showClipActions=function(clip,trigger){showContextMenu({kind:'clip',item:clip,element:trigger.closest('[data-virtual-index]') || trigger},trigger);};
