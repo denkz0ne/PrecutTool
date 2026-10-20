@@ -1,6 +1,9 @@
 import pytest
+import io
+import json
+from unittest.mock import patch
 
-from bf_highlight.blockfront_matches import find_match_candidates, normalize_matches, unique_trusted_match_candidate
+from bf_highlight.blockfront_matches import fetch_matches, find_match_candidates, normalize_matches, unique_trusted_match_candidate
 
 
 def make_match(match_id="m1", ended_at="2026-10-10T12:10:00Z", duration=600, map_name="Ardennes"):
@@ -68,3 +71,64 @@ def test_empty_match_response_is_valid_and_malformed_does_not_look_empty():
         normalize_matches({"unexpected": []})
     with pytest.raises(ValueError, match="match_id"):
         normalize_matches([{"map": "Ardennes"}])
+
+
+def test_normalizes_blocklytics_camel_case_envelope_to_stored_match_shape():
+    payload = {"data": [{
+        "matchId": "36a057d4-f91e-4714-a8e6-2a32ea15912b", "mode": "dom", "map": "vicoli",
+        "environment": "winter", "endedAt": "2026-10-08T18:46:20Z", "durationSeconds": 719,
+        "winnerTeam": "axis", "team": "allies", "result": "loss", "placement": 6,
+        "kills": 7, "deaths": 10, "assists": 2, "score": 14,
+    }], "meta": {"pagination": {"limit": 100, "offset": 0, "total": 1, "nextOffset": None}}}
+
+    match = normalize_matches(payload)[0]
+
+    assert match == {
+        "match_id": "36a057d4-f91e-4714-a8e6-2a32ea15912b", "game": "dom", "mode": "dom",
+        "map": "vicoli", "environment": "winter", "ended_at": "2026-10-08T18:46:20Z",
+        "duration_seconds": 719.0, "winner_team": "axis", "player_team": "allies",
+        "result": "loss", "placement": 6, "kills": 7, "deaths": 10, "assists": 2, "score": 14,
+    }
+
+
+def test_nullable_api_timing_stays_unknown_and_is_not_candidate():
+    match = normalize_matches({"data": [{
+        "matchId": "m1", "mode": "dom", "map": "vicoli", "environment": None,
+        "endedAt": None, "durationSeconds": None, "winnerTeam": None, "team": None,
+        "result": "draw", "placement": 0, "kills": 0, "deaths": 0, "assists": 0, "score": 0,
+    }], "meta": {"pagination": {"limit": 100, "offset": 0, "total": 1, "nextOffset": None}}})
+
+    assert match[0]["ended_at"] is None
+    assert match[0]["duration_seconds"] is None
+    assert find_match_candidates(match, "2026-10-10T12:10:00Z", 90) == []
+
+
+def test_fetch_matches_follows_blocklytics_pagination():
+    def response(data, offset, next_offset):
+        return io.BytesIO(json.dumps({"data": data, "meta": {"pagination": {
+            "limit": 100, "offset": offset, "total": 2, "nextOffset": next_offset,
+        }}}).encode())
+
+    pages = [response([{
+        "matchId": "m1", "mode": "dom", "map": "vicoli", "environment": None,
+        "endedAt": "2026-10-08T18:46:20Z", "durationSeconds": 719, "winnerTeam": "axis",
+        "team": "allies", "result": "loss", "placement": 6, "kills": 7, "deaths": 10,
+        "assists": 2, "score": 14,
+    }], 0, 100), response([{
+        "matchId": "m2", "mode": "frontlines", "map": "carentan", "environment": None,
+        "endedAt": "2026-10-08T18:30:00Z", "durationSeconds": 500, "winnerTeam": "allies",
+        "team": "allies", "result": "win", "placement": 1, "kills": 10, "deaths": 3,
+        "assists": 0, "score": 23,
+    }], 100, None)]
+    requested = []
+
+    def open_page(request, timeout):
+        requested.append(request.full_url)
+        return pages.pop(0)
+
+    with patch("bf_highlight.blockfront_matches.urlopen", side_effect=open_page), patch("bf_highlight.blockfront_matches.time.sleep"):
+        matches = fetch_matches("069a79f4-44e9-4726-a5be-fca90e38aaf5")
+
+    assert [match["match_id"] for match in matches] == ["m1", "m2"]
+    assert "https://api.blocklytics.naknu.li/v1/players/069a79f4-44e9-4726-a5be-fca90e38aaf5/matches?limit=100&offset=0" == requested[0]
+    assert requested[1].endswith("?limit=100&offset=100")

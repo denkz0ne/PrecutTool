@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -8,13 +9,52 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
-API_URL = "https://blockfrontapi.vuis.dev/api/v1/player_matches"
+API_URL = "https://api.blocklytics.naknu.li/v1/players/{player_uuid}/matches"
+MATCHES_PAGE_SIZE = 100
+MAX_MATCHES_OFFSET = 10_000
+PAGE_REQUEST_INTERVAL_SECONDS = 1.0
 MATCH_BOUNDARY_TOLERANCE_SECONDS = 5.0
 TRUSTED_TIMESTAMP_SOURCES = {"metadata", "filename"}
 MATCH_FIELDS = (
     "match_id", "game", "map", "environment", "ended_at", "duration_seconds",
     "winner_team", "player_team", "result", "placement", "kills", "deaths", "assists", "score",
 )
+
+
+def _api_match(item: Any) -> dict[str, Any]:
+    if not isinstance(item, dict) or not item.get("matchId"):
+        raise ValueError("BlockFront API returned a match without matchId")
+    ended_at = item.get("endedAt")
+    normalized_end = parse_utc(ended_at).isoformat().replace("+00:00", "Z") if ended_at is not None else None
+    raw_duration = item.get("durationSeconds")
+    if raw_duration is None:
+        duration = None
+    else:
+        try:
+            duration = float(raw_duration)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Match durationSeconds must be numeric or null") from exc
+        if duration < 0 or duration > 24 * 60 * 60:
+            raise ValueError("Match durationSeconds is outside the supported range")
+    mode = item.get("mode")
+    if not isinstance(mode, str) or not mode.strip():
+        raise ValueError("BlockFront API returned a match without mode")
+    if not isinstance(item.get("map"), str) or not item["map"].strip():
+        raise ValueError("BlockFront API returned a match without map")
+    match = {
+        "match_id": str(item["matchId"]),
+        "game": mode,
+        "mode": mode,
+        "map": item["map"],
+        "environment": item.get("environment"),
+        "ended_at": normalized_end,
+        "duration_seconds": duration,
+        "winner_team": item.get("winnerTeam"),
+        "player_team": item.get("team"),
+    }
+    for key in ("result", "placement", "kills", "deaths", "assists", "score"):
+        match[key] = item.get(key)
+    return match
 
 
 def parse_utc(value: Any) -> datetime:
@@ -31,6 +71,8 @@ def parse_utc(value: Any) -> datetime:
 
 def normalize_matches(payload: Any) -> list[dict[str, Any]]:
     if isinstance(payload, dict):
+        if isinstance(payload.get("data"), list):
+            return [_api_match(item) for item in payload["data"]]
         payload = payload.get("matches")
     if not isinstance(payload, list):
         raise ValueError("BlockFront API response must be a list of matches")
@@ -56,21 +98,56 @@ def normalize_matches(payload: Any) -> list[dict[str, Any]]:
 def fetch_matches(player_uuid: str, timeout: float = 8.0) -> list[dict[str, Any]]:
     if not isinstance(player_uuid, str) or not player_uuid.strip():
         raise ValueError("Set the BlockFront player UUID in Settings first.")
-    url = f"{API_URL}?{urlencode({'uuid': player_uuid.strip()})}"
-    request = Request(url, headers={"Accept": "application/json", "User-Agent": "PrecutTool/0.5"})
-    try:
-        with urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        raise RuntimeError(f"BlockFront API returned HTTP {exc.code}.") from exc
-    except (URLError, TimeoutError, OSError) as exc:
-        raise RuntimeError(f"Could not reach the BlockFront API: {exc}") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError("BlockFront API returned invalid JSON.") from exc
-    return normalize_matches(payload)
+    offset = 0
+    matches: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    while True:
+        if offset:
+            time.sleep(PAGE_REQUEST_INTERVAL_SECONDS)
+        url = API_URL.format(player_uuid=player_uuid.strip())
+        url = f"{url}?{urlencode({'limit': MATCHES_PAGE_SIZE, 'offset': offset})}"
+        request = Request(url, headers={"Accept": "application/json", "User-Agent": "PrecutTool/0.12"})
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            detail = ""
+            try:
+                error = json.loads(exc.read().decode("utf-8")).get("error", {})
+                if isinstance(error, dict):
+                    detail = str(error.get("message") or error.get("code") or "")
+            except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+                pass
+            suffix = f" {detail}" if detail else ""
+            if exc.code == 429:
+                retry_after = exc.headers.get("Retry-After", "")
+                suffix += f" Retry after {retry_after} seconds." if retry_after else " Wait before syncing again."
+            raise RuntimeError(f"BlockFront API returned HTTP {exc.code}.{suffix}") from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise RuntimeError(f"Could not reach the BlockFront API: {exc}") from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError("BlockFront API returned invalid JSON.") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+            raise ValueError("BlockFront API response must contain a data array")
+        pagination = payload.get("meta", {}).get("pagination") if isinstance(payload.get("meta"), dict) else None
+        if not isinstance(pagination, dict) or pagination.get("offset") != offset:
+            raise ValueError("BlockFront API response is missing matching pagination metadata")
+        page_matches = normalize_matches(payload)
+        for match in page_matches:
+            if match["match_id"] not in seen_ids:
+                seen_ids.add(match["match_id"])
+                matches.append(match)
+        next_offset = pagination.get("nextOffset")
+        if next_offset is None:
+            return matches
+        if isinstance(next_offset, bool) or not isinstance(next_offset, int) or not offset < next_offset <= MAX_MATCHES_OFFSET:
+            raise ValueError("BlockFront API returned an invalid nextOffset")
+        offset = next_offset
 
 
 def match_interval(match: dict[str, Any]) -> tuple[datetime, datetime]:
+    if match.get("ended_at") is None or match.get("duration_seconds") is None:
+        raise ValueError("Match interval is unavailable")
     ended = parse_utc(match["ended_at"])
     return ended - timedelta(seconds=float(match["duration_seconds"])), ended
 
@@ -90,6 +167,8 @@ def find_match_candidates(
     padding_after = timedelta(seconds=max(0.0, float(after_seconds)) + MATCH_BOUNDARY_TOLERANCE_SECONDS)
     candidates = []
     for match in matches:
+        if match.get("ended_at") is None or match.get("duration_seconds") is None:
+            continue
         match_start, match_end = match_interval(match)
         if match_end >= start - padding_before and match_start <= end + padding_after:
             overlap = max(0.0, (min(match_end, end) - max(match_start, start)).total_seconds())

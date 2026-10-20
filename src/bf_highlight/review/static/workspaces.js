@@ -843,9 +843,11 @@ renderVideoMatchPanel = function () {
   provenance.textContent = `Recording: ${video.recording_time_utc ? new Date(video.recording_time_utc).toLocaleString() : "Time unavailable"} · ${video.recording_time_source || "unknown"}${(video.match_candidates || []).length > 1 ? " · ambiguous" : ""}`;
   panel.append(provenance);
   const matchInterval = candidate => {
+    if (!candidate) return '';
     const end = new Date(candidate?.ended_at);
-    if (!candidate?.ended_at || !Number.isFinite(end.getTime())) return '';
-    const start = new Date(end.getTime() - Number(candidate.duration_seconds || 0) * 1000);
+    const duration = Number(candidate?.duration_seconds);
+    if (!candidate?.ended_at || candidate?.duration_seconds == null || !Number.isFinite(duration) || duration < 0 || !Number.isFinite(end.getTime())) return 'Match interval unavailable';
+    const start = new Date(end.getTime() - duration * 1000);
     return `Match (local): ${start.toLocaleString()} → ${end.toLocaleString()}`;
   };
   if (video.match_id) {

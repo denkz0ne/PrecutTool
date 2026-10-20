@@ -62,3 +62,7 @@ Owner requests activate timeline zoom from the earlier exploratory list. Left sh
 #26/#27 use additive preferences with existing schema3. Kill/Death occurrence markers are retired from new VEGAS export by direct owner request; existing D-06 historical marker validation remains evidence, not a requirement to re-enable them. Other occurrence marker types and clip regions remain.
 
 #28 is experimental and remains open: only manual-seed tracking and user-confirmed anchors/identity are implemented. Unknown response times must remain absent, never random/zero. Accepted unambiguous current identity may populate `{victim}` only on explicit naming action. Automatic identity/action anchors/SAM2/gameplay accuracy are unverified gates. #29 Export dialog is deferred by owner; do not implement it in this release.
+
+## BlockFront match API update (2026-10-20)
+
+The match provider is Blocklytics `GET /v1/players/{uuid}/matches`; use its paginated camelCase response and preserve null match timing as unknown. Mode remains available through the existing `game` UI/storage field. No schema or history migration is intended. Official schema was checked; a live response still needs confirmation.

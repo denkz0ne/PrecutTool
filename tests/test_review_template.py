@@ -229,5 +229,16 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertNotIn('class="transport"', html)
 
 
+    def test_match_picker_handles_nullable_blockfront_match_timestamps(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+        self.assertIn("function formatMatchEndedAt(match)", html)
+        self.assertIn('"Time unavailable"', html)
+        self.assertIn("formatMatchEndedAt(match)", html)
+        self.assertNotIn('new Date(match.ended_at).toLocaleString()', html)
+        workspaces = Path("src/bf_highlight/review/static/workspaces.js").read_text(encoding="utf-8")
+        self.assertIn("candidate?.duration_seconds == null", workspaces)
+        self.assertIn("return 'Match interval unavailable'", workspaces)
+
+
 if __name__ == "__main__":
     unittest.main()
