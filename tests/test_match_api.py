@@ -21,17 +21,29 @@ class TestMatchApi:
                     with TestClient(create_app(config)) as client:
                         settings = client.get("/api/settings", headers={"Authorization":"Bearer test-only-token"}).json()
                         settings["blockfront_player_uuid"] = "sample-uuid"
-                        client.post("/api/settings", headers={"Authorization":"Bearer test-only-token"}, json={"settings":settings}).raise_for_status()
+                        settings["blockfront_api_base_url"] = "https://stats.example.test/v1"
+                        settings["blockfront_api_key"] = "private-test-key"
+                        saved = client.post("/api/settings", headers={"Authorization":"Bearer test-only-token"}, json={"settings":settings})
+                        saved.raise_for_status()
+                        assert saved.json()["blockfront_api_key"] == ""
+                        assert saved.json()["blockfront_api_key_configured"] is True
+                        assert "private-test-key" not in saved.text
                         response = client.post("/api/matches/sync", headers={"Authorization":"Bearer test-only-token"})
                         assert response.status_code == 200
                         assert response.json()["fetched"] == 1
-                        fetch.assert_called_with("sample-uuid")
+                        fetch.assert_called_with("sample-uuid", api_base_url="https://stats.example.test/v1/", api_key="private-test-key")
+                        client.post("/api/settings", headers={"Authorization":"Bearer test-only-token"}, json={"settings":{"preview_volume":0.8}}).raise_for_status()
+                        public_settings = client.get("/api/settings", headers={"Authorization":"Bearer test-only-token"}).json()
+                        assert public_settings["blockfront_api_key"] == ""
+                        assert public_settings["blockfront_api_key_configured"] is True
                         assert client.get("/api/matches", headers={"Authorization":"Bearer test-only-token"}).json()[0]["match_id"] == "m1"
                         fetch.side_effect = RuntimeError("offline")
                         failed = client.post("/api/matches/sync", headers={"Authorization":"Bearer test-only-token"})
                         assert failed.status_code == 502
                         assert "offline" in failed.json()["status"]["error"]
                         assert client.get("/api/matches", headers={"Authorization":"Bearer test-only-token"}).json()[0]["match_id"] == "m1"
+                        client.post("/api/settings", headers={"Authorization":"Bearer test-only-token"}, json={"settings":{"blockfront_clear_api_key":True}}).raise_for_status()
+                        assert client.get("/api/settings", headers={"Authorization":"Bearer test-only-token"}).json()["blockfront_api_key_configured"] is False
             finally:
                 for handler in list(logger.handlers):
                     if getattr(handler, "baseFilename", None) == str(root / "logs" / "detection.log"):

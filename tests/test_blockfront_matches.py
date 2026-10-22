@@ -3,7 +3,7 @@ import io
 import json
 from unittest.mock import patch
 
-from bf_highlight.blockfront_matches import fetch_matches, find_match_candidates, normalize_matches, unique_trusted_match_candidate
+from bf_highlight.blockfront_matches import _NoRedirectHandler, fetch_matches, find_match_candidates, normalize_matches, unique_trusted_match_candidate
 
 
 def make_match(match_id="m1", ended_at="2026-10-10T12:10:00Z", duration=600, map_name="Ardennes"):
@@ -126,9 +126,40 @@ def test_fetch_matches_follows_blocklytics_pagination():
         requested.append(request.full_url)
         return pages.pop(0)
 
-    with patch("bf_highlight.blockfront_matches.urlopen", side_effect=open_page), patch("bf_highlight.blockfront_matches.time.sleep"):
-        matches = fetch_matches("069a79f4-44e9-4726-a5be-fca90e38aaf5")
+    with patch("bf_highlight.blockfront_matches._open_request", side_effect=open_page), patch("bf_highlight.blockfront_matches.time.sleep"):
+        matches = fetch_matches("069a79f4-44e9-4726-a5be-fca90e38aaf5", api_key="test-key")
 
     assert [match["match_id"] for match in matches] == ["m1", "m2"]
     assert "https://api.blocklytics.naknu.li/v1/players/069a79f4-44e9-4726-a5be-fca90e38aaf5/matches?limit=100&offset=0" == requested[0]
     assert requested[1].endswith("?limit=100&offset=100")
+
+
+def test_fetch_matches_uses_configured_base_url_and_bearer_api_key():
+    payload = {"data": [], "meta": {"pagination": {"limit": 100, "offset": 0, "total": 0, "nextOffset": None}}}
+    request_seen = []
+
+    def open_page(request, timeout):
+        request_seen.append(request)
+        return io.BytesIO(json.dumps(payload).encode())
+
+    with patch("bf_highlight.blockfront_matches._open_request", side_effect=open_page):
+        assert fetch_matches(
+            "player-uuid", api_base_url="https://stats.example.test/v1", api_key="private-key"
+        ) == []
+
+    assert request_seen[0].full_url == "https://stats.example.test/v1/players/player-uuid/matches?limit=100&offset=0"
+    assert request_seen[0].get_header("Authorization") == "Bearer private-key"
+
+
+def test_fetch_matches_requires_api_key():
+    with pytest.raises(ValueError, match="API key"):
+        fetch_matches("player-uuid")
+
+
+def test_api_client_refuses_redirects_for_credentialed_requests():
+    from urllib.request import Request
+
+    handler = _NoRedirectHandler()
+    request = Request("https://stats.example.test/v1/matches", headers={"Authorization": "Bearer private-key"})
+
+    assert handler.redirect_request(request, None, 302, "Found", {}, "https://other.example.test/redirect") is None

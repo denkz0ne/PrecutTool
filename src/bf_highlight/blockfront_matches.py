@@ -5,11 +5,11 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
-API_URL = "https://api.blocklytics.naknu.li/v1/players/{player_uuid}/matches"
+DEFAULT_API_BASE_URL = "https://api.blocklytics.naknu.li/v1/"
 MATCHES_PAGE_SIZE = 100
 MAX_MATCHES_OFFSET = 10_000
 PAGE_REQUEST_INTERVAL_SECONDS = 1.0
@@ -19,6 +19,40 @@ MATCH_FIELDS = (
     "match_id", "game", "map", "environment", "ended_at", "duration_seconds",
     "winner_team", "player_team", "result", "placement", "kills", "deaths", "assists", "score",
 )
+
+
+def normalize_api_base_url(value: str) -> str:
+    """Validate the configured API root and normalize its trailing slash."""
+    if not isinstance(value, str):
+        raise ValueError("Enter a valid Blocklytics API base URL")
+    candidate = value.strip()
+    parsed = urlsplit(candidate)
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("Enter a valid Blocklytics API base URL") from exc
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or any(character.isspace() for character in candidate)
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Enter a valid Blocklytics API base URL")
+    return f"{candidate.rstrip('/')}/"
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Do not forward a configured API credential to a redirect destination."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_request(request: Request, timeout: float):
+    return build_opener(_NoRedirectHandler()).open(request, timeout=timeout)
 
 
 def _api_match(item: Any) -> dict[str, Any]:
@@ -95,20 +129,33 @@ def normalize_matches(payload: Any) -> list[dict[str, Any]]:
     return matches
 
 
-def fetch_matches(player_uuid: str, timeout: float = 8.0) -> list[dict[str, Any]]:
+def fetch_matches(
+    player_uuid: str,
+    timeout: float = 8.0,
+    *,
+    api_base_url: str = DEFAULT_API_BASE_URL,
+    api_key: str | None = None,
+) -> list[dict[str, Any]]:
     if not isinstance(player_uuid, str) or not player_uuid.strip():
         raise ValueError("Set the BlockFront player UUID in Settings first.")
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ValueError("Set the Blocklytics API key in Settings first.")
+    base_url = normalize_api_base_url(api_base_url)
     offset = 0
     matches: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     while True:
         if offset:
             time.sleep(PAGE_REQUEST_INTERVAL_SECONDS)
-        url = API_URL.format(player_uuid=player_uuid.strip())
+        url = f"{base_url}players/{quote(player_uuid.strip(), safe='')}/matches"
         url = f"{url}?{urlencode({'limit': MATCHES_PAGE_SIZE, 'offset': offset})}"
-        request = Request(url, headers={"Accept": "application/json", "User-Agent": "PrecutTool/0.12"})
+        request = Request(url, headers={
+            "Accept": "application/json",
+            "Authorization": f"Bearer {api_key.strip()}",
+            "User-Agent": "PrecutTool/0.12",
+        })
         try:
-            with urlopen(request, timeout=timeout) as response:
+            with _open_request(request, timeout=timeout) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
             detail = ""

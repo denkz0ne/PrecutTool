@@ -120,6 +120,14 @@ class VideoMatchUpdate(BaseModel):
     match_id: str | None = None
 
 
+def _public_app_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """Keep the API key in local storage, never in a settings response."""
+    public = dict(settings)
+    public["blockfront_api_key_configured"] = bool(public.get("blockfront_api_key"))
+    public["blockfront_api_key"] = ""
+    return public
+
+
 def choose_folder() -> Path | None:
     if os.name != "nt":
         raise RuntimeError("Folder picker is only available on Windows.")
@@ -375,7 +383,11 @@ def create_app(config: dict) -> FastAPI:
     def sync_blockfront_matches(db) -> dict[str, Any]:
         settings = get_app_settings(db)
         try:
-            matches = fetch_matches(settings["blockfront_player_uuid"])
+            matches = fetch_matches(
+                settings["blockfront_player_uuid"],
+                api_base_url=settings["blockfront_api_base_url"],
+                api_key=settings["blockfront_api_key"],
+            )
             count = upsert_blockfront_matches(db, matches)
             update_blockfront_match_sync(db, "success", fetched_count=count)
             return {"ok": True, "fetched": count, "status": get_blockfront_match_sync(db)}
@@ -667,20 +679,29 @@ def create_app(config: dict) -> FastAPI:
     def read_settings():
         db = conn()
         try:
-            return get_app_settings(db)
+            return _public_app_settings(get_app_settings(db))
         finally:
             db.close()
 
     @app.post("/api/settings")
     def update_settings(update: SettingsUpdate):
+        submitted = dict(update.settings)
+        clear_api_key = submitted.pop("blockfront_clear_api_key", False)
+        submitted.pop("blockfront_api_key_configured", None)
+        if not isinstance(clear_api_key, bool):
+            raise HTTPException(status_code=400, detail="blockfront_clear_api_key must be boolean")
+        if clear_api_key:
+            submitted["blockfront_api_key"] = ""
+        elif "blockfront_api_key" in submitted and not str(submitted["blockfront_api_key"]).strip():
+            submitted.pop("blockfront_api_key")
         db = conn()
         try:
-            settings = save_app_settings(db, update.settings)
+            settings = save_app_settings(db, submitted)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
             db.close()
-        return settings
+        return _public_app_settings(settings)
 
     @app.get("/api/ui-context")
     def read_ui_context():

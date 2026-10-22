@@ -19,6 +19,16 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertIn("Settings could not be saved; matches were not synced.", sync)
         self.assertIn("async function saveGlobalSettings(refresh=true)", html)
 
+    def test_blockfront_settings_use_masked_api_key_and_configurable_base_url(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+
+        self.assertIn('id="settingBlockfrontApiUrl"', html)
+        self.assertIn('id="settingBlockfrontApiKey" type="password"', html)
+        self.assertIn('id="settingClearBlockfrontApiKey"', html)
+        self.assertIn('blockfront_clear_api_key:', html)
+        self.assertIn('values.blockfront_api_key = apiKeyInput.value.trim()', html)
+        self.assertIn('apiKeyInput.placeholder = result.blockfront_api_key_configured', html)
+
     def test_settings_exposes_confirmed_cache_clearing_action(self):
         html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
         self.assertIn('id="clearTemporaryCache"', html)
