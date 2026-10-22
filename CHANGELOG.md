@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Replaced the Windows app icon with a flat clapperboard framing a Minecraft-style BlockFront WWII voxel soldier. The generated source artwork is `electron/assets/precuttool-blockfront.png`; the multi-size Windows icon is `electron/assets/precuttool.ico`.
+
 ## 0.6.0 — 2026-10-10
 
 - Implemented the approved compact desktop redesign: persistent Projects / Review / Export / Settings workspaces, neutral flat surfaces, slim commands and a persistent status bar.
