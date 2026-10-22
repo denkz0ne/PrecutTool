@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.1 — 2026-10-22 (local only)
+
+- Added configurable Blocklytics API base URL and bearer API key for match synchronization.
+- Kept API credentials local, redacted them from settings responses, preserved saved keys when the password field is blank, and added an explicit clear-key action.
+- No GitHub release or application binaries are published; this patch is packaged for local Windows use.
+
 ## 0.6.0 — 2026-10-10
 
 - Implemented the approved compact desktop redesign: persistent Projects / Review / Export / Settings workspaces, neutral flat surfaces, slim commands and a persistent status bar.
