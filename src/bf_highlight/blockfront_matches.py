@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
@@ -190,6 +192,89 @@ def fetch_matches(
         if isinstance(next_offset, bool) or not isinstance(next_offset, int) or not offset < next_offset <= MAX_MATCHES_OFFSET:
             raise ValueError("BlockFront API returned an invalid nextOffset")
         offset = next_offset
+
+
+DEFAULT_MATCH_SOURCE_URL = "https://vuis.dev/bfstats/players/denkz0ne/matches"
+_VUIS_PLAYER_PATH = re.compile(r"/bfstats/players/[A-Za-z0-9_]{1,32}/matches/?")
+_VUIS_MATCH_PATH = re.compile(r"/bfstats/match/([a-fA-F0-9-]{36})")
+_VUIS_DATE = re.compile(r"Date:\s*(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d{2}:\d{2}:\d{2}) UTC")
+
+
+def normalize_match_source_url(value: str) -> str:
+    if isinstance(value, str):
+        url = urlsplit(value.strip())
+        if url.scheme == "https" and url.netloc == "vuis.dev" and _VUIS_PLAYER_PATH.fullmatch(url.path) and not (url.query or url.fragment):
+            return f"https://vuis.dev{url.path.rstrip('/')}"
+    raise ValueError("Enter a vuis.dev BlockFront player matches URL.")
+
+
+class _VuisMatchRows(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.rows = []
+        self.cells = None
+        self.text = None
+        self.match_id = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self.cells, self.match_id = [], None
+        elif tag == "td" and self.cells is not None:
+            self.text = []
+        elif tag == "a" and self.text is not None and not self.cells:
+            match = _VUIS_MATCH_PATH.fullmatch(dict(attrs).get("href") or "")
+            if match:
+                self.match_id = match[1]
+
+    def handle_data(self, data):
+        if self.text is not None:
+            self.text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "td" and self.text is not None:
+            self.cells.append("".join(self.text).strip())
+            self.text = None
+        elif tag == "tr" and self.cells is not None:
+            if self.match_id and len(self.cells) == 11:
+                self.rows.append((self.match_id, self.cells))
+            self.cells, self.text = None, None
+
+
+def _vuis_html(url: str, timeout: float) -> str:
+    request = Request(url, headers={"Accept": "text/html", "User-Agent": "PrecutTool/0.12"})
+    with _open_request(request, timeout=timeout) as response:
+        html = response.read(1024 * 1024 + 1)
+    if len(html) > 1024 * 1024:
+        raise ValueError("BlockFront Stats page exceeded the response limit.")
+    return html.decode("utf-8")
+
+
+def fetch_vuis_matches(source_url, cached, is_enabled, timeout: float = 8.0):
+    source_url = normalize_match_source_url(source_url)
+    if not is_enabled():
+        return []
+    page = _VuisMatchRows()
+    page.feed(_vuis_html(source_url, timeout))
+    if not page.rows:
+        raise ValueError("BlockFront Stats did not return a match table with results.")
+    matches = []
+    for match_id, cells in dict(page.rows[:20]).items():
+        if not is_enabled():
+            return []
+        known = cached.get(match_id, {})
+        ended_at = known.get("ended_at")
+        if not ended_at:
+            date = _VUIS_DATE.search(_vuis_html(f"https://vuis.dev/bfstats/match/{match_id}", timeout))
+            if date:
+                day, month, year, clock = date.groups()
+                months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+                ended_at = datetime.fromisoformat(f"{year}-{months.index(month)+1:02d}-{int(day):02d}T{clock}+00:00").isoformat()
+        matches.append({
+            **known, "match_id": match_id, "game": cells[1], "map": cells[2],
+            "result": cells[3].lower(), "player_team": cells[4], "ended_at": ended_at,
+            "duration_seconds": known.get("duration_seconds"),
+        })
+    return matches
 
 
 def match_interval(match: dict[str, Any]) -> tuple[datetime, datetime]:

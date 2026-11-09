@@ -37,7 +37,7 @@ Exportná história ukladá každý pokus o export do VEGAS spolu so snapshotom 
 
 Pri zapnutom nastavení slow motion sa všetky snímky zdroja s vyššou snímkovou frekvenciou zachovajú v projekte VEGAS: napríklad 120 FPS zdroj hrá pri projekte 30 FPS rýchlosťou 0,25× a pri projekte 60 FPS rýchlosťou 0,5×. VEGAS projekt po exporte znovu otvorí a overí rýchlosť i dĺžku klipu.
 
-Pri nastavenom BlockFront UUID aplikácia synchronizuje zápasy z Blocklytics API (`GET /v1/players/{uuid}/matches`) po stránkach a podľa dôveryhodného UTC času nahrávky navrhne zápas pre video. Nastavenia obsahujú základnú API URL a API kľúč; kľúč sa posiela v hlavičke `Authorization: Bearer`, ukladá sa lokálne a API ho po uložení nikdy nevracia. Zápasy bez času alebo dĺžky zostanú v archíve na ručné priradenie, ale nevytvárajú časovú zhodu. Používateľ môže priradenie zmeniť alebo vymazať; neúspešná synchronizácia nemaže predtým uloženú históriu ani potvrdené snapshoty priradení. Potvrdená mapa je dostupná v šablóne názvu nových detegovaných klipov: predvolene `{map} - {event_type} - {date} {time}`. Šablóna podporuje aj `{game}`, `{event_tags}`, `{result}`, `{video}` a `{clip_number}`. Neisté alebo viaceré zhody sa vyberajú ručne.
+V **Settings → BlockFront matches** sa dá nastaviť verejná stránka hráča na BlockFront Stats a cez **Sync matches** načítať posledné zápasy. Zápas bez známeho trvania sa dá priradiť ručne podľa času konca. Uložené zápasy s overeným časom a trvaním sa dajú priradiť automaticky pri detekcii. Vypnutím **Enable match analysis** sa priradenia skryjú a synchronizácia sa zastaví. Lokálny archív sa opäť sprístupní po zapnutí.
 
 ## Dokumentácia pre agenta
 

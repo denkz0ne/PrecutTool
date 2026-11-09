@@ -325,7 +325,7 @@ async function loadData(preserveReview = false) {
   const deleteEpoch = videoDeleteEpoch;
   const stillVisible = row => !pendingVideoDeletes.has(row.source) && (deletedSources.get(row.source) || 0) <= deleteEpoch;
   const decisionEpoch = window.precutReviewDecisionEpoch || 0;
-  const [hr, vr, pr, ar, dr, sr, xr, mr] = await Promise.all([
+  const [hr, vr, pr, ar, dr, sr, xr] = await Promise.all([
     fetch("/api/highlights"),
     fetch("/api/videos"),
     fetch("/api/projects").catch(() => null),
@@ -333,7 +333,6 @@ async function loadData(preserveReview = false) {
     fetch("/api/detections").catch(() => null),
     fetch("/api/settings").catch(() => null),
     fetch("/api/diagnostics").catch(() => null),
-    fetch("/api/matches").catch(() => null),
   ]);
   const refreshedItems = await hr.json();
   for(const item of refreshedItems){
@@ -345,7 +344,8 @@ async function loadData(preserveReview = false) {
   const refreshedVideos = await vr.json();
   items = refreshedItems.filter(stillVisible); videos = refreshedVideos.filter(stillVisible); activityLogs = ar && ar.ok ? await ar.json() : []; detectionStates = dr && dr.ok ? await dr.json() : {};
   appSettings = sr && sr.ok ? await sr.json() : {}; diagnostics = xr && xr.ok ? await xr.json() : {};
-  matchArchive = mr && mr.ok ? await mr.json() : [];
+  const mr = matchAnalysisEnabled() ? await fetch("/api/matches").catch(() => null) : null;
+  matchArchive = mr?.ok && matchAnalysisEnabled() ? await mr.json() : [];
   player.volume = Number(appSettings.preview_volume ?? 1);
   projects = pr && pr.ok ? await pr.json() : fallbackProjects();
   if (activeProjectId == null) {
@@ -388,9 +388,11 @@ function formatMatchEndedAt(match){
   const ended = match?.ended_at ? new Date(match.ended_at) : null;
   return ended && Number.isFinite(ended.getTime()) ? ended.toLocaleString() : "Time unavailable";
 }
+function matchAnalysisEnabled(){ return appSettings.blockfront_match_enabled === true; }
 function renderVideoMatchPanel(){
   const panel = document.getElementById("videoMatchPanel"), video = currentVideo(); if (!panel) return;
-  if (!video) { panel.innerHTML = ""; return; }
+  panel.hidden = !matchAnalysisEnabled() || !video;
+  if (panel.hidden) { panel.innerHTML = ""; return; }
   const stamp = video.recording_time_utc ? new Date(video.recording_time_utc).toLocaleString() : "No recording timestamp";
   const source = video.recording_time_source === "metadata" ? "Embedded media timestamp" : video.recording_time_source === "filename" ? "NVIDIA capture time from filename" : video.recording_time_source === "filesystem" ? "Filesystem time (uncertain)" : "Manual match selection only";
   const candidates = video.match_candidates || [], chosen = video.match_snapshot || {};
@@ -689,7 +691,7 @@ function renderSettingsView(){
   const s = appSettings;
   settingsView.innerHTML = `<h2 class="panel-title">Settings</h2>
     <section class="settings-section"><h3>Scan & detection</h3><label class="settings-row"><input id="settingAutoDetect" type="checkbox" ${s.auto_detect_on_scan ? "checked" : ""}> Detect new videos after I start a folder scan</label><p class="panel-subtitle">Folder scans remain manual. This toggle only controls whether newly discovered videos enter the detector queue.</p></section>
-    <section class="settings-section"><h3>BlockFront match detection</h3><label class="field"><span>Player UUID</span><input id="settingPlayerUuid" type="text" maxlength="100" value="${escapeHtml(s.blockfront_player_uuid || "")}" placeholder="Enter your BlockFront player UUID"></label><label class="field"><span>Statistics API base URL</span><input id="settingBlockfrontApiUrl" type="url" maxlength="500" value="${escapeHtml(s.blockfront_api_base_url || "https://api.blocklytics.naknu.li/v1/")}" placeholder="https://api.blocklytics.naknu.li/v1/"></label><label class="field"><span>API key</span><input id="settingBlockfrontApiKey" type="password" maxlength="1024" autocomplete="new-password" placeholder="${s.blockfront_api_key_configured ? "Saved — leave blank to keep it" : "Enter your API key"}"></label><label class="settings-row"><input id="settingClearBlockfrontApiKey" type="checkbox"> Clear saved API key</label><p class="panel-subtitle">The key is sent as an Authorization Bearer token to this API URL and is never shown again after saving.</p><label class="field"><span>Recording padding before match (seconds)</span><input id="settingMatchPaddingBefore" type="number" min="0" max="86400" value="${Number(s.match_padding_before_seconds ?? 120)}"></label><label class="field"><span>Recording padding after match (seconds)</span><input id="settingMatchPaddingAfter" type="number" min="0" max="86400" value="${Number(s.match_padding_after_seconds ?? 120)}"></label><div class="actions"><button id="syncMatches">Sync matches</button><span id="matchSyncStatus" class="statusline"></span></div></section>
+    <section class="settings-section"><h3>BlockFront match analysis</h3><label class="settings-row"><input id="settingMatchEnabled" type="checkbox" ${s.blockfront_match_enabled ? "checked" : ""}> Enable match analysis</label><div id="matchSettingsFields" ${s.blockfront_match_enabled ? "" : "hidden"}><label class="field"><span>BlockFront Stats player matches URL</span><input id="settingMatchSource" type="url" maxlength="150" value="${escapeHtml(s.blockfront_match_source_url || "")}"></label><label class="field"><span>Recording padding before match (seconds)</span><input id="settingMatchPaddingBefore" type="number" min="0" max="86400" value="${Number(s.match_padding_before_seconds ?? 120)}"></label><label class="field"><span>Recording padding after match (seconds)</span><input id="settingMatchPaddingAfter" type="number" min="0" max="86400" value="${Number(s.match_padding_after_seconds ?? 120)}"></label><p class="panel-subtitle">Sync imports recent matches. Matches without a verified duration can be associated manually.</p><div class="actions"><button id="syncMatches">Sync matches</button><span id="matchSyncStatus" class="statusline"></span></div></div></section>
     <section class="settings-section"><h3>Clip title pattern</h3><label class="field"><span>Pattern</span><input id="settingClipNamePattern" type="text" maxlength="500" value="${escapeHtml(s.clip_name_pattern || "{map} - {event_type} - {date} {time}")}"></label><p class="panel-subtitle">Fields: {map}, {game}, {event_type}, {event_tags}, {date}, {time}, {result}, {video}, {clip_number}, {victim} (confirmed victim; empty when unknown). Example: {map} - {event_tags} - {date} {time}</p><p class="panel-subtitle">Preview: <span id="clipNamePatternPreview"></span></p></section>
     <section class="settings-section"><h3>Final renders</h3><label class="field"><span>File stability wait (seconds)</span><input id="settingRenderStability" type="number" min="1" max="60" step="1" value="${Number(s.final_render_stability_seconds ?? 2)}"></label><label class="field"><span>Maximum folder depth</span><input id="settingRenderDepth" type="number" min="0" max="6" step="1" value="${Number(s.final_render_max_depth ?? 2)}"></label></section>
     <section class="settings-section"><h3>VEGAS project defaults</h3><label class="field"><span>Canvas width</span><input id="settingVegasWidth" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_width ?? 1080)}"></label><label class="field"><span>Canvas height</span><input id="settingVegasHeight" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_height ?? 1920)}"></label><label class="field"><span>Frame rate</span><input id="settingVegasFps" type="number" min="1" max="240" step="0.001" value="${Number(s.vegas_fps ?? 60)}"></label><label class="settings-row"><input id="settingSlowMotionHfr" type="checkbox" ${s.slow_motion_high_fps !== false ? "checked" : ""}> Use all high-frame-rate footage for slow motion</label><p class="panel-subtitle">A 120 FPS source plays at 0.25× in a 30 FPS project or 0.5× in a 60 FPS project. Sound is muted on slowed clips.</p></section>
@@ -701,6 +703,9 @@ function renderSettingsView(){
   document.documentElement.style.setProperty("--ui-scale", String(Number(s.ui_scale ?? 1)));
   settingsView.querySelector("#saveGlobalSettings").onclick = saveGlobalSettings;
   settingsView.querySelector("#syncMatches").onclick = syncMatchesFromSettings;
+  settingsView.querySelector("#settingMatchEnabled").onchange = event => {
+    document.getElementById("matchSettingsFields").hidden = !event.target.checked;
+  };
   settingsView.querySelector("#settingClipNamePattern").oninput = updateClipNamePatternPreview;
   updateClipNamePatternPreview(); refreshMatchSyncStatus();
   settingsView.querySelector("#refreshDiagnostics").onclick = refreshDiagnostics;
@@ -712,13 +717,16 @@ function renderSettingsView(){
   settingsView.querySelector("#diagnosticsText").textContent = JSON.stringify(diagnostics, null, 2);
 }
 async function saveGlobalSettings(refresh=true){
-  const apiKeyInput = document.getElementById("settingBlockfrontApiKey");
-  const values = {auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), vegas_width:Number(document.getElementById("settingVegasWidth").value), vegas_height:Number(document.getElementById("settingVegasHeight").value), vegas_fps:Number(document.getElementById("settingVegasFps").value), slow_motion_high_fps:document.getElementById("settingSlowMotionHfr").checked, preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value), clip_name_pattern:document.getElementById("settingClipNamePattern").value, blockfront_player_uuid:document.getElementById("settingPlayerUuid").value, blockfront_api_base_url:document.getElementById("settingBlockfrontApiUrl").value, blockfront_clear_api_key:document.getElementById("settingClearBlockfrontApiKey").checked, match_padding_before_seconds:Number(document.getElementById("settingMatchPaddingBefore").value), match_padding_after_seconds:Number(document.getElementById("settingMatchPaddingAfter").value)};
-  if (apiKeyInput.value.trim()) values.blockfront_api_key = apiKeyInput.value.trim();
+  const values = {auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), vegas_width:Number(document.getElementById("settingVegasWidth").value), vegas_height:Number(document.getElementById("settingVegasHeight").value), vegas_fps:Number(document.getElementById("settingVegasFps").value), slow_motion_high_fps:document.getElementById("settingSlowMotionHfr").checked, preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value), clip_name_pattern:document.getElementById("settingClipNamePattern").value, blockfront_match_enabled:document.getElementById("settingMatchEnabled").checked};
+  if (values.blockfront_match_enabled) Object.assign(values, {
+    blockfront_match_source_url: document.getElementById("settingMatchSource").value,
+    match_padding_before_seconds: Number(document.getElementById("settingMatchPaddingBefore").value),
+    match_padding_after_seconds: Number(document.getElementById("settingMatchPaddingAfter").value)
+  });
   const response = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({settings:values})});
   const result = await response.json();
   if (!response.ok) { document.getElementById("settingsStatus").textContent = result.detail || "Could not save settings"; return false; }
-  appSettings = result; apiKeyInput.value = ""; document.getElementById("settingClearBlockfrontApiKey").checked = false; apiKeyInput.placeholder = result.blockfront_api_key_configured ? "Saved — leave blank to keep it" : "Enter your API key"; player.volume = Number(result.preview_volume); document.documentElement.style.setProperty("--ui-scale", String(Number(result.ui_scale)));
+  appSettings = result; player.volume = Number(result.preview_volume); document.documentElement.style.setProperty("--ui-scale", String(Number(result.ui_scale)));
   if (refresh) await loadData();
   settingsView.querySelector("#settingsStatus").textContent = "Settings saved";
   return true;
@@ -729,7 +737,7 @@ function updateClipNamePatternPreview(){
   output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1").replaceAll("{victim}", "ExampleEnemy");
 }
 async function refreshMatchSyncStatus(){
-  const output = document.getElementById("matchSyncStatus"); if (!output) return;
+  const output = document.getElementById("matchSyncStatus"); if (!output || !matchAnalysisEnabled()) return;
   const response = await fetch("/api/matches/status").catch(() => null); if (!response?.ok || !document.getElementById("matchSyncStatus")) return;
   const state = await response.json();
   output.textContent = state.state === "failed" ? `Sync failed; cached matches remain. ${state.error}` : state.last_success_at ? `Last success ${state.last_success_at} UTC · ${state.fetched_count} fetched` : "Matches have not been synced yet";

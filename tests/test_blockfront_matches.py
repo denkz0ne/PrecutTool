@@ -163,3 +163,29 @@ def test_api_client_refuses_redirects_for_credentialed_requests():
     request = Request("https://stats.example.test/v1/matches", headers={"Authorization": "Bearer private-key"})
 
     assert handler.redirect_request(request, None, 302, "Found", {}, "https://other.example.test/redirect") is None
+
+
+def test_vuis_reads_exact_utc_detail_and_stops_when_disabled(monkeypatch):
+    from bf_highlight import blockfront_matches as source
+
+    match_id = "12345678-1234-1234-1234-123456789abc"
+    url = "https://vuis.dev/bfstats/players/Fixture/matches"
+    detail = f"https://vuis.dev/bfstats/match/{match_id}"
+    table = f'<table><tr><td><a href="/bfstats/match/{match_id}">Full</a></td>'
+    table += "".join(f"<td>{cell}</td>" for cell in ("DOM", "Map &amp; Co", "WIN", "Axis", "2h ago", "#1", 4, 2, 1, 10))
+    pages = {url: table + "</tr></table>", detail: "<div>Date: 9 Nov 2026 20:19:52 UTC</div>"}
+    calls = []
+
+    def read(address, timeout):
+        calls.append(address)
+        return pages[address]
+
+    monkeypatch.setattr(source, "_vuis_html", read)
+    matches = source.fetch_vuis_matches(url, {}, lambda: True)
+    assert calls == [url, detail]
+    assert matches[0]["map"] == "Map & Co"
+    assert matches[0]["ended_at"] == "2026-11-09T20:19:52+00:00"
+    assert matches[0]["duration_seconds"] is None
+    calls.clear()
+    assert source.fetch_vuis_matches(url, {}, lambda: len(calls) < 1) == []
+    assert calls == [url]

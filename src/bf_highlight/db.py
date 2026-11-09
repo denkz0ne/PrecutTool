@@ -6,6 +6,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .blockfront_matches import DEFAULT_MATCH_SOURCE_URL
+
 
 CLIP_STATUSES = {"draft", "candidate", "selected", "used", "rejected"}
 VIDEO_REVIEW_STATUSES = {"new", "in_progress", "done"}
@@ -410,6 +412,8 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
     "vegas_fps": 60.0,
     "slow_motion_high_fps": True,
     "clip_name_pattern": "{map} - {event_type} - {date} {time}",
+    "blockfront_match_enabled": True,
+    "blockfront_match_source_url": DEFAULT_MATCH_SOURCE_URL,
     "blockfront_player_uuid": "",
     "blockfront_api_base_url": "https://api.blocklytics.naknu.li/v1/",
     "blockfront_api_key": "",
@@ -438,6 +442,9 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
             if not isinstance(value, str) or len(value) > 100:
                 raise ValueError("blockfront_player_uuid must be text up to 100 characters")
             value = value.strip()
+        elif key == "blockfront_match_source_url":
+            from .blockfront_matches import normalize_match_source_url
+            value = normalize_match_source_url(value)
         elif key == "blockfront_api_base_url":
             from .blockfront_matches import normalize_api_base_url
             value = normalize_api_base_url(value)
@@ -450,11 +457,11 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
             if not isinstance(value, dict):
                 raise ValueError("keyboard_shortcuts must be a command mapping")
             value = validate_shortcuts({**settings[key], **value})
-        if key in {"clip_name_pattern", "blockfront_player_uuid", "blockfront_api_base_url", "blockfront_api_key", "keyboard_shortcuts"}:
+        if key in {"clip_name_pattern", "blockfront_match_source_url", "blockfront_player_uuid", "blockfront_api_base_url", "blockfront_api_key", "keyboard_shortcuts"}:
             pass
-        elif key in {"auto_detect_on_scan", "slow_motion_high_fps"}:
+        elif key in {"auto_detect_on_scan", "slow_motion_high_fps", "blockfront_match_enabled"}:
             if not isinstance(value, bool):
-                raise ValueError("auto_detect_on_scan must be boolean")
+                raise ValueError(f"{key} must be boolean")
         elif key == "last_active_project_id":
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError("last_active_project_id must be a positive whole number")

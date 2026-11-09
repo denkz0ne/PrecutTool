@@ -157,6 +157,8 @@ renderSettingsView = function () {
   for (const id of ['saveGlobalSettings','revertGlobalSettings']) {
     const button = document.getElementById(id); if(button) button.hidden = settingsCategory === 'shortcuts';
   }
+  const matchShortcut = section?.querySelector('[data-shortcut="changeMatch"]')?.closest('.shortcut-row');
+  if (matchShortcut) matchShortcut.hidden = !matchAnalysisEnabled();
   if (!section || section.dataset.commandsBuilt) return;
   section.dataset.commandsBuilt = '1'; shortcutDraft = shortcutValues();
   section.innerHTML = '<h3>Keyboard shortcuts</h3><p class="panel-subtitle">Click a binding and press the desired keys. Clear disables it. Shortcuts do not fire while editing text or using a focused control. Navigation in lists: Up / Down. Space plays/pauses globally outside text entry and never selects rows. Ctrl+Space or Shift+Space toggles the focused list selection. P picks, Shift+X rejects, U clears and M marks Maybe. Escape closes menus and panels. Windows editing and window shortcuts remain managed by Windows.</p><div id="shortcutRows"></div><div class="shortcut-actions"><button id="resetShortcuts">Restore defaults</button><button id="saveShortcuts" class="primary">Save shortcuts</button><span id="shortcutStatus" role="status"></span></div>';
@@ -170,6 +172,7 @@ function renderShortcutRows() {
   for (const [id,group,label] of shortcutCommands) {
     if (group !== previousGroup) {const heading=document.createElement('h4');heading.textContent=group;rows.append(heading);previousGroup=group;}
     const row = document.createElement('div');row.className='shortcut-row';
+    row.hidden = id === 'changeMatch' && !matchAnalysisEnabled();
     row.innerHTML=`<span>${escapeHtml(label)}</span><button data-shortcut="${id}">${escapeHtml(shortcutLabel(shortcutDraft[id]))}</button><button class="clear-shortcut" title="Disable ${escapeHtml(label)}">Clear</button>`;
     const capture = row.querySelector('[data-shortcut]');
     capture.onclick=()=>{capture.textContent='Press keys…';capture.dataset.capturing='1';capture.focus();};

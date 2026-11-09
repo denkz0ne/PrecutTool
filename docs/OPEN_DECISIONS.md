@@ -70,3 +70,7 @@ The match provider is Blocklytics `GET /v1/players/{uuid}/matches`; use its pagi
 ## BlockFront reward validation
 
 - Synthetic OCR sequences cover repeated and partially visible notifications. Accuracy and review responsiveness on representative gameplay still need measurement.
+
+## Vuis BlockFront Stats source
+
+The public player and match-detail pages expose a UTC end time but no verified duration in the inspected responses. These matches support manual association. Automatic matching still requires a verified match interval from the local archive. The official BlockFront API documents duration and requires a separate API key.

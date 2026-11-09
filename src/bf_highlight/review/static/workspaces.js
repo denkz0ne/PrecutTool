@@ -880,7 +880,7 @@ renderVideoMatchPanel = function () {
   desktopBase.renderVideoMatchPanel();
   const panel = document.getElementById("videoMatchPanel"),
     video = currentVideo();
-  if (!video) return;
+  if (!video || !matchAnalysisEnabled()) return;
   const select = panel.querySelector("select"),
     saveButton = panel.querySelector("#saveVideoMatch"),
     match = video.match_snapshot || {};
@@ -897,7 +897,8 @@ renderVideoMatchPanel = function () {
     if (!candidate) return '';
     const end = new Date(candidate?.ended_at);
     const duration = Number(candidate?.duration_seconds);
-    if (!candidate?.ended_at || candidate?.duration_seconds == null || !Number.isFinite(duration) || duration < 0 || !Number.isFinite(end.getTime())) return 'Match interval unavailable';
+    if (!candidate?.ended_at || !Number.isFinite(end.getTime())) return 'Match time unavailable';
+    if (candidate.duration_seconds == null || !Number.isFinite(duration) || duration < 0) return `Match ended ${end.toLocaleString()} · duration unknown`;
     const start = new Date(end.getTime() - duration * 1000);
     return `Match (local): ${start.toLocaleString()} → ${end.toLocaleString()}`;
   };
@@ -1268,6 +1269,7 @@ renderSettingsView = function () {
         }
       });
   }
+  settingsView.querySelectorAll('[data-naming-token="map"], [data-naming-token="game"], [data-naming-token="result"]').forEach(button => { button.hidden = !matchAnalysisEnabled(); });
   document.getElementById("settingsNav").innerHTML = settingsCategories
     .map(
       ([key, label]) =>
@@ -1302,7 +1304,7 @@ function filteredExportClips() {
     return (
       (clipStatusFilters.has(clip.status) || (clipStatusFilters.has("used") && clip.export_count > 0)) &&
       (!exportFilters.source || clip.source === exportFilters.source) &&
-      (!exportFilters.map || map === exportFilters.map) &&
+      (!matchAnalysisEnabled() || !exportFilters.map || map === exportFilters.map) &&
       (!exportFilters.event ||
         (clip.kills || []).some(
           (event) => event.type === exportFilters.event,
@@ -1320,8 +1322,10 @@ function renderExportTable() {
     clips = filteredExportClips();
   const header = document.createElement("div");
   header.className = "export-header";
+  const showMap = matchAnalysisEnabled();
+  table.classList.toggle("match-disabled", !showMap);
   header.innerHTML =
-    "<span></span><span>Preview</span><span>Name / tags</span><span>Source video</span><span>Map</span><span>Events</span><span>Source range</span><span>Duration</span><span>State</span><span></span>";
+    `<span></span><span>Preview</span><span>Name / tags</span><span>Source video</span>${showMap ? "<span>Map</span>" : ""}<span>Events</span><span>Source range</span><span>Duration</span><span>State</span><span></span>`;
   if (!clips.length) {
     table.replaceChildren(header);
     table.insertAdjacentHTML(
@@ -1338,7 +1342,7 @@ function renderExportTable() {
       const row = document.createElement("div");
       row.className = `export-row${exportSelection.has(clip.id) ? " marked" : ""}`;
       const source = videos.find((video) => video.source === clip.source);
-      row.innerHTML = `<input type="checkbox" aria-label="Export ${escapeHtml(clip.category)}" ${exportSelection.has(clip.id) ? "checked" : ""}><img class="export-clip-thumb" loading="lazy" src="/api/videos/${source?.id}/thumbnail?time=${clip.kills?.[0]?.time??clip.start}" alt="Clip preview"><span title="${escapeHtml(clip.category)}"><span>${escapeHtml(clip.category)}</span><small class="export-tags" title="${escapeHtml(clip.tags||'')}">${escapeHtml(clip.tags||'')}</small></span><span title="${escapeHtml(fileName(clip.source))}">${escapeHtml(fileName(clip.source))}</span><span>${escapeHtml(source?.match_snapshot?.map || "—")}</span><span class="event-chips">${eventSummary(clip)}</span><span class="numeric">${formatClipTime(clip.start)} – ${formatClipTime(clip.end)}</span><span class="numeric">${(clip.end - clip.start).toFixed(1)}s</span><span class="pill ${statusClass(clip.status)}">${escapeHtml(clip.status)}</span><button title="Review this clip">↗</button>`;
+      row.innerHTML = `<input type="checkbox" aria-label="Export ${escapeHtml(clip.category)}" ${exportSelection.has(clip.id) ? "checked" : ""}><img class="export-clip-thumb" loading="lazy" src="/api/videos/${source?.id}/thumbnail?time=${clip.kills?.[0]?.time??clip.start}" alt="Clip preview"><span title="${escapeHtml(clip.category)}"><span>${escapeHtml(clip.category)}</span><small class="export-tags" title="${escapeHtml(clip.tags||'')}">${escapeHtml(clip.tags||'')}</small></span><span title="${escapeHtml(fileName(clip.source))}">${escapeHtml(fileName(clip.source))}</span>${showMap ? `<span>${escapeHtml(source?.match_snapshot?.map || "—")}</span>` : ""}<span class="event-chips">${eventSummary(clip)}</span><span class="numeric">${formatClipTime(clip.start)} – ${formatClipTime(clip.end)}</span><span class="numeric">${(clip.end - clip.start).toFixed(1)}s</span><span class="pill ${statusClass(clip.status)}">${escapeHtml(clip.status)}</span><button title="Review this clip">↗</button>`;
       row.querySelector('img').onerror=event=>{event.target.removeAttribute('src');};
       row.querySelector("input").onchange = () => {
         if (exportSelection.has(clip.id)) exportSelection.delete(clip.id);
@@ -1354,6 +1358,7 @@ function renderExportTable() {
 }
 function renderExportWorkspace() {
   if (desktopWorkspace !== "export") return;
+  document.getElementById("exportMapFilter").closest("label").hidden = !matchAnalysisEnabled();
   for (const [id, values, chosen, label] of [
     [
       "exportSourceFilter",

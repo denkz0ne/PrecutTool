@@ -166,3 +166,7 @@ Updated match sync from the retired `blockfrontapi.vuis.dev` list route to Block
 ## 0.12.3 — SAM2 progress
 
 - The inspector shows queue state, analysis stage and elapsed time. SAM2 progress is approximate. Remaining time uses previous comparable analyses from the same source.
+
+## 0.12.4 — BlockFront Stats match source
+
+- Import recent matches on demand from the public player page and its UTC match details. Records without verified duration remain available for manual association. The global switch disables match queries and hides the dedicated review and export controls.

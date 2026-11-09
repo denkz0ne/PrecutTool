@@ -1820,3 +1820,9 @@ svg.icon {
 #combatProgressPanel { margin: .45rem 0; }
 #combatProgress { display: block; width: 100%; accent-color: #528dcc; }
 #combatProgressDetail { color: var(--muted); }
+
+.export-filters label[hidden], .match-compact[hidden], .shortcut-row[hidden] { display: none; }
+.match-disabled :is(.export-header, .export-row) {
+  grid-template-columns: 2.16667rem 5rem minmax(11.66667rem, 1.2fr) minmax(8.33333rem, 1fr)
+    7.5rem 10.5rem 5rem 5.83333rem 2.5rem;
+}

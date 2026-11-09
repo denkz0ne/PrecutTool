@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.4 — 2026-11-09 (local only)
+
+- Use the public vuis.dev BlockFront Stats player match page and exact UTC timestamps from its match details.
+- Add a global match analysis switch that hides associations and blocks sync while disabled.
+
 ## 0.12.3 — 2026-11-09 (local only)
 
 - Show SAM2 analysis stages, approximate progress, elapsed time and a remaining-time estimate when comparable runs are available.
