@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.12.2 — 2026-11-09 (local only)
+
+- Windows packages use existing FFmpeg and FFprobe or offer setup at launch. Advanced SAM2 stays an optional installation.
+- Review Clips combines text search, exact tag and state filters, and selection of individual clips, a Shift range, or the filtered results.
 
 - Review keeps clip editing available during detection, filters repeated HUD rewards and removes videos from the list immediately after confirming the Recycle Bin action.
 

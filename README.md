@@ -4,6 +4,10 @@
 
 > **Stav repozitára (2026-10-10):** Repozitár je súkromný a aplikácia je určená len na osobné použitie; PrecutTool nemá produktovú licenciu a distribúcia aplikácie nie je plánovaná. Lokálne projekty, databázy, nahrávky a exporty zostávajú mimo Git. Schválený desktopový redizajn pracovných plôch je implementovaný vo verzii 0.6.0; vizuálne a workflow overenie je v [issue #4](https://github.com/denkz0ne/PrecutTool/issues/4).
 
+## Spustenie vo Windows
+
+Od verzie 0.12.2 sa FFmpeg a FFprobe používajú zo zvoleného priečinka alebo zo systémovej cesty. Ak chýbajú, PrecutTool ponúkne odkaz na stiahnutie Windows zostavy a výber jej priečinka `bin`. Potrebuje ich na skenovanie, náhľady a detekciu. Pokročilý SAM2 sa inštaluje samostatne v **Settings → Combat analysis**.
+
 ## Cieľový workflow
 
 ```text

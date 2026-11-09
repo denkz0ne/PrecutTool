@@ -41,10 +41,12 @@ document.getElementById('clearDetectionSelection').onclick = () => { detectionSe
 const renderLibraryBeforeTools = renderVideoList;
 renderVideoList = function () {
   renderLibraryBeforeTools();
-  // Selection uses checkboxes; active playback and export selection stay independent.
+  detectBar.hidden = mediaMode === 'clips';
+  if (mediaMode === 'clips') return;
+  // Source detection selection stays independent from clip selection.
   for (const row of videoList.querySelectorAll('[data-virtual-index]')) {
     const item = virtualListItems.get(videoList)?.[Number(row.dataset.virtualIndex)];
-    const video = mediaMode === 'clips' ? videos.find(video => video.source === item?.source) : item;
+    const video = item;
     if (!video) continue;
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox'; checkbox.className = 'detect-checkbox';

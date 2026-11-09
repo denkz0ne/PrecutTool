@@ -157,3 +157,8 @@ Updated match sync from the retired `blockfrontapi.vuis.dev` list route to Block
 
 - Track reward types independently across OCR observations, limit OCR and decoder threads, and refresh detection indicators without rebuilding the clip editor on each poll.
 - Delete video is visible beside Add clip and at the end of the video menu. Review hides the source immediately and restores it if deletion fails.
+
+## 0.12.2 — Review clip library
+
+- Review Clips combines text, tag and state filters. Individual, range and filtered selection feed the existing batch review and export actions. Source detection selection is available in Videos.
+- The Windows installer leaves FFmpeg and FFprobe external. PrecutTool can use an existing configured pair or find both tools on PATH, and offers setup when they are missing.

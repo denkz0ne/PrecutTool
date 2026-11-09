@@ -212,7 +212,7 @@
     </div>
     <div class="media-body">
       <div class="project-picker"><label for="projectSelector">Project</label><select id="projectSelector"></select></div>
-      <div class="search-row"><div class="segmented"><button id="mediaModeVideos" class="active">Videos</button><button id="mediaModeClips">Clips</button></div><input id="videoSearch" type="search" placeholder="Search videos..."></div>
+      <div class="search-row"><div class="segmented"><button id="mediaModeVideos" class="active">Videos</button><button id="mediaModeClips">Clips</button></div><input id="videoSearch" type="search" placeholder="Search videos..." aria-label="Search library"></div>
       <div class="clip-export-actions" id="clipExportActions" hidden>
         <div class="clip-status-filters" id="clipStatusFilters">
           <button type="button" class="active" data-clip-status-filter="draft">Draft</button><button type="button" class="active" data-clip-status-filter="candidate">Candidate</button><button type="button" class="active" data-clip-status-filter="selected">Selected</button><button type="button" class="active" data-clip-status-filter="used">Used</button>
@@ -1306,7 +1306,7 @@ function handleClipAutostop(){
 }
 player.addEventListener("timeupdate", handleClipAutostop);
 player.addEventListener("loadedmetadata", () => { const clip = activeItem(); player.currentTime = clip ? Number(clip.start) : 0; renderTimeline(); });
-videoSearch.addEventListener("input", renderVideoList);
+videoSearch.addEventListener("input", () => { videoList.scrollTop = 0; renderVideoList(); });
 mediaModeVideos.onclick = () => { mediaMode = "videos"; videoSearch.placeholder = "Search videos..."; renderVideoList(); };
 mediaModeClips.onclick = () => { mediaMode = "clips"; videoSearch.placeholder = "Search clips..."; renderVideoList(); };
 clipStatusFiltersElement.addEventListener("click", event => { const button = event.target.closest("[data-clip-status-filter]"); if (button) toggleClipStatusFilter(button.dataset.clipStatusFilter); });

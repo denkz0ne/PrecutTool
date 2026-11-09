@@ -197,9 +197,13 @@ svg.icon {
   padding: 0;
 }
 .library-detection-bar { display: flex; gap: .5rem; }
+.library-detection-bar[hidden] { display: none; }
+#reviewClipControls > select { width: 100%; }
+.review-clip-selection { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .4rem; }
+#reviewClipSelectionCount { color: var(--muted); }
 .library-detection-bar button:first-child { flex: 1; }
 .video-row, .clip-library-row { position: relative; }
-.detect-checkbox { position: absolute; top: .25rem; left: .25rem; z-index: 1; width: 1rem; height: 1rem; margin: 0; }
+.detect-checkbox, .review-clip-checkbox { position: absolute; top: .25rem; left: .25rem; z-index: 1; width: 1rem; height: 1rem; margin: 0; }
 .clip-library-row { height: 6.833333rem; min-height: 6.833333rem; border-radius: 0; padding: .5rem .83333rem; display: grid; grid-template-columns: 5.5rem minmax(0,1fr); gap: .75rem; border: 0; border-bottom: .08333rem solid var(--line-soft); overflow: hidden; }
 .clip-library-row .source-copy { gap: .16667rem; }
 .clip-library-row .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

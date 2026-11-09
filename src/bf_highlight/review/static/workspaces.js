@@ -334,6 +334,24 @@ function buildDesktopWorkspaces() {
           toggleClipStatusFilter(button.dataset.filterState)),
     );
   document.querySelector(".search-row").append(reviewStates);
+  const clipControls = document.createElement("div");
+  clipControls.id = "reviewClipControls";
+  clipControls.hidden = true;
+  clipControls.innerHTML = `<select id="reviewTagFilter" aria-label="Filter clips by tag"><option value="">All tags</option></select>
+    <div class="review-clip-selection"><button id="selectFilteredReviewClips">Select filtered</button><button id="clearReviewClipSelection">Clear</button><span id="reviewClipSelectionCount" aria-live="polite"></span></div>`;
+  document.querySelector(".search-row").append(clipControls);
+  document.getElementById("reviewTagFilter").onchange = () => {
+    videoList.scrollTop = 0;
+    renderVideoList();
+  };
+  document.getElementById("selectFilteredReviewClips").onclick = () => {
+    filteredReviewClips().forEach(clip => exportSelection.add(clip.id));
+    renderVideoList();
+  };
+  document.getElementById("clearReviewClipSelection").onclick = () => {
+    reviewSelectionAnchor = null;
+    clearMarkedClips();
+  };
   const reviewClips = document.querySelector(".work-spacer");
   reviewClips.className = "review-clips";
   reviewClips.innerHTML =
@@ -724,6 +742,7 @@ renderClipList = function () {
 renderVideoList = function () {
   document.getElementById("sourceStateFilter").hidden = mediaMode === "clips";
   document.getElementById("reviewStatusFilters").hidden = mediaMode !== "clips";
+  document.getElementById("reviewClipControls").hidden = mediaMode !== "clips";
   document
     .querySelectorAll("#reviewStatusFilters button")
     .forEach((button) =>
@@ -789,16 +808,44 @@ renderVideoList = function () {
     return row;
   });
 };
+let reviewSelectionAnchor = null;
+function filteredReviewClips() {
+  const terms = videoSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const tag = document.getElementById("reviewTagFilter").value;
+  return projectItems().filter(clip => {
+    if (!clipStatusFilters.has(clip.status) && !(clipStatusFilters.has("used") && clip.export_count > 0)) return false;
+    const searchable = `${clip.category || ""} ${clip.tags || ""} ${fileName(clip.source)}`.toLowerCase();
+    return terms.every(term => searchable.includes(term))
+      && (!tag || splitTags(clip.tags).some(value => value.toLowerCase() === tag));
+  });
+}
+function selectReviewClip(clip, extend, clips) {
+  const from = extend ? clips.findIndex(item => item.id === reviewSelectionAnchor) : -1;
+  if (from >= 0) {
+    const to = clips.findIndex(item => item.id === clip.id);
+    clips.slice(Math.min(from, to), Math.max(from, to) + 1).forEach(item => exportSelection.add(item.id));
+    renderVideoList();
+  } else {
+    reviewSelectionAnchor = clip.id;
+    toggleExportSelection(clip.id);
+  }
+}
 renderLibraryClips = function () {
-  const query = videoSearch.value.toLowerCase(),
-    clips = projectItems().filter(
-      (clip) =>
-        (clipStatusFilters.has(clip.status) || (clipStatusFilters.has("used") && clip.export_count > 0)) &&
-        (!query ||
-          `${clip.category} ${clip.tags} ${fileName(clip.source)}`
-            .toLowerCase()
-            .includes(query)),
-    );
+  const filter = document.getElementById("reviewTagFilter");
+  const tagOptions = new Map(projectItems().flatMap(clip => splitTags(clip.tags).map(tag => [tag.toLowerCase(), tag])));
+  const options = [...tagOptions].sort((left, right) => left[1].localeCompare(right[1]));
+  const tag = filter.value;
+  const optionMarkup = '<option value="">All tags</option>' + options.map(([key, label]) =>
+    `<option value="${escapeHtml(key)}">${escapeHtml(label)}</option>`).join("");
+  if (filter.dataset.options !== optionMarkup) {
+    filter.innerHTML = optionMarkup;
+    filter.dataset.options = optionMarkup;
+    filter.value = tagOptions.has(tag) ? tag : "";
+  }
+  const clips = filteredReviewClips();
+  document.getElementById("selectFilteredReviewClips").disabled = !clips.some(clip => !exportSelection.has(clip.id));
+  document.getElementById("clearReviewClipSelection").disabled = exportSelection.size === 0;
+  document.getElementById("reviewClipSelectionCount").textContent = `${exportSelection.size} selected`;
   if (!clips.length) {
     videoList.innerHTML =
       '<div class="empty-state">No clips match this view.</div>';
@@ -812,10 +859,20 @@ renderLibraryClips = function () {
     const previewTime = clip.kills?.[0]?.time ?? clip.start;
     row.innerHTML = `<img class="source-thumb" loading="lazy" src="/api/videos/${video?.id}/thumbnail?time=${previewTime}" alt="Clip preview"><span class="source-copy"><span class="row-title" title="${escapeHtml(clip.category)}">${escapeHtml(clip.category)}</span><span class="row-meta">${formatClipTime(clip.start)} · ${(clip.end-clip.start).toFixed(1)}s <i class="pill ${statusClass(clip.status)}">${escapeHtml(clip.status)}</i>${exportSelection.has(clip.id) ? " ✓" : ""}</span><span class="event-chips">${eventSummary(clip)}</span><span class="row-meta clip-properties" title="${escapeHtml(clip.tags || '')}">${escapeHtml(clip.tags || '')}</span></span>`;
     row.querySelector("img").onerror = event => { event.target.removeAttribute("src"); event.target.classList.add("unavailable"); };
-    row.onclick = (event) =>
-      event.ctrlKey || event.metaKey
-        ? toggleExportSelection(clip.id)
-        : selectClipFromLibrary(clip.id);
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "review-clip-checkbox";
+    checkbox.checked = exportSelection.has(clip.id);
+    checkbox.setAttribute("aria-label", `Select clip ${clip.category}`);
+    checkbox.onclick = (event) => {
+      event.stopPropagation();
+      selectReviewClip(clip, event.shiftKey, clips);
+    };
+    row.prepend(checkbox);
+    row.onclick = (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey) selectReviewClip(clip, event.shiftKey, clips);
+      else selectClipFromLibrary(clip.id);
+    };
     return row;
   });
 };
