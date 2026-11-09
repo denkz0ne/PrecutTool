@@ -318,7 +318,12 @@ function moveVirtualListFocus(container, rowHeight, direction, render){
 }
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
 const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), settingsView = document.getElementById("settingsView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject"), showSettings = document.getElementById("showSettings");
-async function loadData() {
+const pendingVideoDeletes = new Set();
+const deletedSources = new Map();
+let videoDeleteEpoch = 0;
+async function loadData(preserveReview = false) {
+  const deleteEpoch = videoDeleteEpoch;
+  const stillVisible = row => !pendingVideoDeletes.has(row.source) && (deletedSources.get(row.source) || 0) <= deleteEpoch;
   const decisionEpoch = window.precutReviewDecisionEpoch || 0;
   const [hr, vr, pr, ar, dr, sr, xr, mr] = await Promise.all([
     fetch("/api/highlights"),
@@ -337,7 +342,8 @@ async function loadData() {
       item.status=decision.status;item.approved=decision.status==='selected';
     }
   }
-  items = refreshedItems; videos = await vr.json(); activityLogs = ar && ar.ok ? await ar.json() : []; detectionStates = dr && dr.ok ? await dr.json() : {};
+  const refreshedVideos = await vr.json();
+  items = refreshedItems.filter(stillVisible); videos = refreshedVideos.filter(stillVisible); activityLogs = ar && ar.ok ? await ar.json() : []; detectionStates = dr && dr.ok ? await dr.json() : {};
   appSettings = sr && sr.ok ? await sr.json() : {}; diagnostics = xr && xr.ok ? await xr.json() : {};
   matchArchive = mr && mr.ok ? await mr.json() : [];
   player.volume = Number(appSettings.preview_volume ?? 1);
@@ -356,12 +362,23 @@ async function loadData() {
   const stats = await fetch(`/api/projects/${activeProjectId}/statistics`).catch(() => null);
   projectStatistics = stats && stats.ok ? await stats.json() : {};
   exportSelection = new Set([...exportSelection].filter(id => projectItems().some(clip => clip.id === id)));
+  const previousSource = currentSource, previousClip = activeId;
   if (currentSource && !projectVideos().some(video => video.source === currentSource)) currentSource = "";
   if (!currentSource && projectVideos().length) currentSource = projectVideos()[0].source;
   if (activeId && !items.some(item => item.id === activeId)) activeId = null;
   if (!activeId && !window.precutDraftRangeActive) { const first = sourceItems()[0]; if (first) activeId = first.id; }
-  render(); renderActivityLogs(); await refreshProposal(currentVideo()?.id);
+  if (preserveReview && currentSource === previousSource && activeId === previousClip) renderKeepingClipFields();
+  else render();
+  renderActivityLogs(); await refreshProposal(currentVideo()?.id);
   await refreshDetectionQueueStatus();
+}
+function renderKeepingClipFields(){
+  const fields = [category, statusField, tags, notes, start, end];
+  const values = fields.map(field => field.value);
+  render();
+  fields.forEach((field, index) => { field.value = values[index]; });
+  renderStatusButtons();
+  renderTagBadges();
 }
 function activeItem(){ return items.find(item => item.id === activeId) || null; }
 function projectVideos(){ return videos.filter(video => Number(video.project_id || 1) === Number(activeProjectId)); }
@@ -604,8 +621,18 @@ function addTagFromInput(){
   const value = tagInput.value.trim(); if (!value) return;
   tags.value = joinTags([...splitTags(tags.value), value]); tagInput.value = ""; renderTagBadges(); if (activeItem()) save(false);
 }
+function renderDetectionControl(){
+  const video = currentVideo(), detection = detectionFor(video);
+  const busy = ["queued", "detecting", "cancelling"].includes(detection?.state);
+  detectEvents.disabled = !video || busy;
+  deleteVideoTop.disabled = !video || video.missing || busy;
+  detectEvents.title = detection?.state === "failed" ? detection.error || "Retry event detection" : "";
+  detectEvents.textContent = detection?.state === "failed" ? "Retry detection"
+    : busy || detection?.state === "proposal_ready" ? detectionLabel(detection)
+    : video?.event_count ? "Redetect events" : "Detect events";
+}
 function renderEditor(){
-  const video = currentVideo(), clip = activeItem(), clips = sourceItems(), detection = detectionFor(video); sourceTitle.textContent = video ? fileName(video.source) : "No video selected"; sourceMeta.textContent = formatVideoMeta(video); clipCount.textContent = `${clips.length} clips`; markDoneTop.disabled = !video; deleteVideoTop.disabled = !video; detectEvents.disabled = !video || ["queued", "detecting", "cancelling"].includes(detection?.state); detectEvents.textContent = detection ? detectionLabel(detection) : video?.event_count ? "Redetect" : "Detect events"; markDoneTop.textContent = video?.review_status === "done" ? "UnDONE" : "DONE"; renderProposalPanel(); if (!video) return;
+  const video = currentVideo(), clip = activeItem(), clips = sourceItems(); sourceTitle.textContent = video ? fileName(video.source) : "No video selected"; sourceMeta.textContent = formatVideoMeta(video); clipCount.textContent = `${clips.length} clips`; markDoneTop.disabled = !video; renderDetectionControl(); markDoneTop.textContent = video?.review_status === "done" ? "UnDONE" : "DONE"; renderProposalPanel(); if (!video) return;
   if (!player.src || !player.src.includes(`/media/video/${video.id}`)) player.src = `/media/video/${video.id}`;
   setEditorFromClip(clip);
 }
@@ -893,7 +920,7 @@ async function detectCurrentVideo(){
   } catch (error) {
     statusLine.textContent = `Detection failed: ${error.message}`;
   } finally {
-    renderEditor();
+    renderDetectionControl();
   }
 }
 async function cancelDetection(videoId){
@@ -902,16 +929,27 @@ async function cancelDetection(videoId){
   statusLine.textContent = response.ok && result.cancelled ? (result.state === "removed" ? "Detection removed from queue" : "Stopping detection...") : "No active detection to cancel";
   await refreshDetectionState();
 }
-async function refreshDetectionState(){
-  const [detectionsResponse, activityResponse] = await Promise.all([fetch("/api/detections"), fetch("/api/activity")]);
-  const previousStates = detectionStates;
-  if (detectionsResponse.ok) detectionStates = await detectionsResponse.json();
-  if (activityResponse.ok) { activityLogs = await activityResponse.json(); renderActivityLogs(); }
-  await refreshDetectionQueueStatus();
-  const completedNow = Object.entries(detectionStates).some(([videoId, detection]) => ["complete", "proposal_ready"].includes(detection.state) && previousStates[videoId]?.state !== detection.state);
-  if (completedNow) { await loadData(); return; }
-  renderVideoList();
-  renderEditor();
+let detectionRefresh = null;
+function refreshDetectionState(){
+  if (detectionRefresh) return detectionRefresh;
+  detectionRefresh = (async () => {
+    const [detectionsResponse, activityResponse] = await Promise.all([fetch("/api/detections"), fetch("/api/activity")]);
+    const previousStates = detectionStates;
+    if (detectionsResponse.ok) detectionStates = await detectionsResponse.json();
+    if (activityResponse.ok) {
+      const refreshedLogs = await activityResponse.json();
+      if (JSON.stringify(refreshedLogs) !== JSON.stringify(activityLogs)) {
+        activityLogs = refreshedLogs;
+        renderActivityLogs();
+      }
+    }
+    await refreshDetectionQueueStatus();
+    const completedNow = Object.entries(detectionStates).some(([videoId, detection]) => ["complete", "proposal_ready"].includes(detection.state) && previousStates[videoId]?.state !== detection.state);
+    if (completedNow) { await loadData(true); return; }
+    if (JSON.stringify(previousStates) !== JSON.stringify(detectionStates)) renderVideoList();
+    renderDetectionControl();
+  })().finally(() => { detectionRefresh = null; });
+  return detectionRefresh;
 }
 async function refreshDetectionQueueStatus(){
   const response = await fetch("/api/detections/status").catch(() => null);
@@ -934,20 +972,57 @@ async function toggleVideoDone(){
   statusLine.textContent = response.ok ? (nextStatus === "done" ? "Video marked DONE" : "Video reopened as DRAFT") : await response.text();
   await loadData();
 }
-async function deleteCurrentVideo(){
-  const video = currentVideo(), clips = sourceItems(); if (!video) return;
+async function deleteCurrentVideo(video = currentVideo()){
+  if (!video || video.missing || pendingVideoDeletes.has(video.source)) return;
+  if (["queued", "detecting", "cancelling"].includes(detectionFor(video)?.state)) {
+    statusLine.textContent = "Cancel or finish detection before deleting this video.";
+    return;
+  }
+  const clips = items.filter(item => item.source === video.source);
   const orderedVideos = projectVideos();
-  const currentIndex = orderedVideos.findIndex(item => item.source === video.source);
-  const nextVideo = orderedVideos[currentIndex + 1] || orderedVideos[currentIndex - 1] || null;
+  const currentIndex = orderedVideos.findIndex(item => item.id === video.id);
+  const nextVideo = orderedVideos[currentIndex + 1] || orderedVideos[currentIndex - 1];
   const clipWarning = clips.length ? `\nThis also deletes ${clips.length} clip(s) from PrecutTool.` : "";
   if (!confirm(`Move this source video to Recycle Bin?\n${fileName(video.source)}${clipWarning}`)) return;
-  player.pause(); player.removeAttribute("src"); player.load();
-  await new Promise(resolve => setTimeout(resolve, 400));
-  const response = await fetch(`/api/videos/${video.id}`, {method: "DELETE"});
-  if (!response.ok) { statusLine.textContent = await response.text(); return; }
-  statusLine.textContent = "Video moved to Recycle Bin";
-  currentSource = nextVideo ? nextVideo.source : ""; activeId = null;
-  await loadData();
+
+  pendingVideoDeletes.add(video.source);
+  videos = videos.filter(item => item.id !== video.id);
+  items = items.filter(item => item.source !== video.source);
+  if (currentSource === video.source) {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+    selectVideo(nextVideo?.source || "");
+  } else {
+    renderVideoList();
+    renderExportWorkspace();
+    renderDesktopStatus();
+  }
+  statusLine.textContent = "Moving video to Recycle Bin…";
+  try {
+    const response = await fetch(`/api/videos/${video.id}`, {method: "DELETE"});
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || `Request failed (${response.status})`);
+    }
+    deletedSources.set(video.source, ++videoDeleteEpoch);
+    detectionSelection.delete(video.id);
+    clips.forEach(clip => exportSelection.delete(clip.id));
+    renderClipExportActions();
+    statusLine.textContent = "Video moved to Recycle Bin";
+  } catch (error) {
+    videos.splice(Math.min(currentIndex < 0 ? videos.length : currentIndex, videos.length), 0, video);
+    items.push(...clips);
+    if (!currentSource && Number(video.project_id) === Number(activeProjectId)) selectVideo(video.source);
+    else {
+      renderVideoList();
+      renderExportWorkspace();
+      renderDesktopStatus();
+    }
+    statusLine.textContent = `Could not delete video: ${error.message}`;
+  } finally {
+    pendingVideoDeletes.delete(video.source);
+  }
 }
 async function relinkVideo(videoId, trigger){
   if (trigger) trigger.textContent = "Choose file...";
@@ -1255,7 +1330,7 @@ trim.addEventListener("pointerup", event => { if (isScrubbingTimeline) { scrubTi
 trim.addEventListener("pointercancel", event => { if (isScrubbingTimeline) { isScrubbingTimeline = false; trim.releasePointerCapture(event.pointerId); } if (clipDrag) clipDrag = null; });
 document.addEventListener("pointermove", event => { if (activeHandle) setHandle(activeHandle, event, false); if (clipDrag) updateClipDrag(event); });
 document.addEventListener("pointerup", event => { if (activeHandle) { setHandle(activeHandle, event, true); activeHandle = null; } if (clipDrag) finishClipDrag(); });
-document.getElementById("save").onclick = () => save(false); document.getElementById("saveTop").onclick = () => save(true); document.getElementById("delete").onclick = deleteCurrent; document.getElementById("add").onclick = () => addNew(false); document.getElementById("addTop").onclick = () => addNew(false); markDoneTop.onclick = toggleVideoDone; deleteVideoTop.onclick = deleteCurrentVideo;
+document.getElementById("save").onclick = () => save(false); document.getElementById("saveTop").onclick = () => save(true); document.getElementById("delete").onclick = deleteCurrent; document.getElementById("add").onclick = () => addNew(false); document.getElementById("addTop").onclick = () => addNew(false); markDoneTop.onclick = toggleVideoDone; deleteVideoTop.onclick = () => deleteCurrentVideo();
 document.getElementById("newProjectTop").onclick = createProject; document.getElementById("archiveProjectTop").onclick = archiveProject; document.getElementById("deleteProjectTop").onclick = deleteProject; document.getElementById("scanFoldersTop").onclick = scanProjectFolders; document.getElementById("saveProject").onclick = () => saveProjectSettings(false); document.getElementById("addProjectFolder").onclick = () => browseFolder("projectInputFolders", true);
 document.querySelectorAll(".browse-folder").forEach(button => { button.onclick = () => browseFolder(button.dataset.folderTarget, button.dataset.folderAppend === "true"); });
 function showEditor(){ app.classList.remove("project-mode", "settings-mode"); syncRailButtons(); }

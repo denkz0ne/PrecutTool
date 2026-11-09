@@ -66,3 +66,7 @@ Owner requests activate timeline zoom from the earlier exploratory list. Left sh
 ## BlockFront match API update (2026-10-20)
 
 The match provider is Blocklytics `GET /v1/players/{uuid}/matches`; use its paginated camelCase response and preserve null match timing as unknown. Settings expose the API base URL and API key; requests send `Authorization: Bearer`, settings responses redact the key, and explicit UI action is required to clear a saved key. Mode remains available through the existing `game` UI/storage field. No schema or history migration is intended. Official schema was checked; a live response still needs the owner's API key.
+
+## BlockFront reward validation
+
+- Synthetic OCR sequences cover repeated and partially visible notifications. Accuracy and review responsiveness on representative gameplay still need measurement.

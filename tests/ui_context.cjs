@@ -41,6 +41,31 @@ const {chromium,_electron}=require('playwright');
     await other.focus();await page.keyboard.press('Shift+F10');await action('Source information').focus();await page.keyboard.press('Enter');assert.equal(await menu().count(),0);
     await other.locator('[data-context-trigger]').click();await action('Select for batch detection').click();
     await other.click({button:'right'});assert.equal(await menu().getByRole('menuitem',{name:'Detect selection (1 sources)',exact:true}).count(),1);await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#deleteVideoTop + #addTop').count(),1);
+    assert.equal(await page.locator('.source-actions').count(),0);
+    // Queue polling leaves unfocused, unsaved inspector edits intact.
+    await page.evaluate(()=>refreshDetectionState());
+    assert.equal(await page.locator('#notes').inputValue(),'Unsaved metadata stays here');
+    // Delay and reject the deletion request so no source file is touched.
+    const deleted = await page.evaluate(()=>projectVideos()[1]);
+    let releaseDelete;
+    const deleteGate = new Promise(resolve=>{releaseDelete=resolve;});
+    const deleteUrl = `**/api/videos/${deleted.id}`;
+    await page.route(deleteUrl,async route=>{
+      if(route.request().method()!=='DELETE')return route.continue();
+      await deleteGate;
+      await route.fulfill({status:400,json:{detail:'Synthetic delete failure'}});
+    });
+    page.once('dialog',dialog=>dialog.accept());
+    await other.click({button:'right'});
+    assert.match(await menu().getByRole('menuitem').last().textContent(),/^Delete video/);
+    await action('Delete video').click();
+    await page.waitForFunction(id=>!projectVideos().some(video=>video.id===id),deleted.id);
+    assert.equal(await page.evaluate(()=>currentSource),original.source);
+    releaseDelete();
+    await page.waitForFunction(id=>projectVideos().some(video=>video.id===id),deleted.id);
+    assert.match(await page.locator('#appMessage').textContent(),/Synthetic delete failure/);
+    await page.unroute(deleteUrl);
     // Right click timeline clips never starts dragging or seeks.
     const bounds=await page.evaluate(()=>sourceItems().map(c=>({id:c.id,start:c.start,end:c.end})));
     await page.locator('#trim .trim-window.active').first().click({button:'right'});await menu().waitFor();

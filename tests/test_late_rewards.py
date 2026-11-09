@@ -43,3 +43,17 @@ def test_new_classification_survives_canonical_spelling_and_spacing_noise():
     with patch('bf_highlight.detection.iter_score_hud_frames', return_value=iter(frames)), patch('bf_highlight.detection.reward_text_delta', return_value=.02), patch('bf_highlight.detection.read_score_text', side_effect=texts):
         events = scan_video(Path('synthetic.mp4'), 1, config, 1.1, 4, 4, 'h264')
     assert [(e['timestamp'], e['event_type']) for e in events if e['event_type'] == 'kill'] == [(.5, 'kill')]
+
+def test_partial_reward_stack_does_not_reemit_visible_events():
+    texts = [
+        '+1 KILL +1 HEADSHOT',
+        '+1 KILL +1 HEADSHOT +1 DEATH',
+        '+1 KILL +1 DEATH',
+        '+1 KILL +1 HEADSHOT +1 DEATH',
+        '+2 KILLS +1 HEADSHOT +1 DEATH',
+    ]
+    frames = [(n * .5, np.ones((4, 4, 3), dtype=np.uint8)) for n in range(len(texts))]
+    config = {'scan': {'sample_fps': 2}, 'detection': {'score_text_delta_min': .0004, 'score_text_delta_max': 1, 'score_ocr_min_gap_seconds': 2}}
+    with patch('bf_highlight.detection.iter_score_hud_frames', return_value=iter(frames)), patch('bf_highlight.detection.reward_text_delta', return_value=.02), patch('bf_highlight.detection.read_score_text', side_effect=texts):
+        events = scan_video(Path('synthetic.mp4'), 1, config, 2.1, 4, 4, 'h264')
+    assert [(e['timestamp'], e['event_type']) for e in events] == [(0., 'kill'), (0., 'headshot'), (.5, 'death'), (2., 'kill')]

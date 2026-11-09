@@ -184,6 +184,7 @@ contextCommands=function(record){
   statusLine.textContent=`Advanced analysis: ${result.jobs.length} queued or reused`;
   if(currentVideo()?.id===source.id){combatReview.open=true;await refreshCombatJobs();}
  }
+ const deleteAction = record.kind === 'video' ? actions.splice(-2) : [];
  actions.push(null,contextAction('Analyse target & response',async()=>{
   if(record.kind==='clip'){selectClip(record.item.id);setWorkspace('review');await batch({clip_ids:[record.item.id]});}
   else if(record.kind==='video'){selectVideo(source.source);setWorkspace('review');await batch({video_ids:[source.id]});}
@@ -191,5 +192,6 @@ contextCommands=function(record){
  },unavailable));
  if(record.kind==='video'&&selectedDetectionVideos().length>1){const selected=selectedDetectionVideos();actions.push(contextAction(`Analyse selected sources (${selected.length})`,()=>batch({video_ids:selected.map(item=>item.id)}),selected.some(item=>item.missing)?'Selection contains missing media':''));}
  if(record.kind==='clip'&&contextBatchClips().length>1){const selected=contextBatchClips();actions.push(contextAction(`Analyse selected clips (${selected.length})`,()=>batch({clip_ids:selected.map(item=>item.id)})));}
+ actions.push(...deleteAction);
  return actions;
 };

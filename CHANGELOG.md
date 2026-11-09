@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Review keeps clip editing available during detection, filters repeated HUD rewards and removes videos from the list immediately after confirming the Recycle Bin action.
+
 ## 0.12.1 — 2026-10-22 (local only)
 
 - Added configurable Blocklytics API base URL and bearer API key for match synchronization.

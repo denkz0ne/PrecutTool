@@ -202,13 +202,12 @@ class ReviewTemplateTests(unittest.TestCase):
             'id="sourceMeta"',
             'formatVideoMeta',
             'sourceMeta.textContent',
-            'const nextVideo = orderedVideos[currentIndex + 1] || orderedVideos[currentIndex - 1] || null;',
-            'player.removeAttribute("src"); player.load();',
-            'await new Promise(resolve => setTimeout(resolve, 400));',
+            'pendingVideoDeletes.add(video.source);',
+            'selectVideo(nextVideo?.source || "");',
             "detectCurrentVideo",
             "refreshDetectionState",
             "completedNow",
-            "await loadData(); return;",
+            "await loadData(true); return;",
             "/api/videos/${video.id}/detect",
             "workStart = 0; workEnd = durationLimit();",
             "player.currentTime = Number(clip.start);",
@@ -230,7 +229,7 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertIn('Current clip ranges', html)
         self.assertIn('Proposed clip ranges', html)
         self.assertIn('Existing clips and manual edits stay unchanged.', html)
-        self.assertIn('video?.event_count ? "Redetect" : "Detect events"', html)
+        self.assertIn('video?.event_count ? "Redetect events" : "Detect events"', html)
         self.assertIn('video?.review_status === "done" ? "UnDONE" : "DONE"', html)
         self.assertIn('video.review_status === "done" ? "in_progress" : "done"', html)
         self.assertNotIn('id="collapseLeft"', html)

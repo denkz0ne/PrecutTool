@@ -302,12 +302,6 @@ function buildDesktopWorkspaces() {
   showRight.innerHTML = "Inspector";
   showRight.onclick = () => toggleCompactDrawer("inspector");
   document.querySelector(".toolbar-right").append(showRight);
-  const sourceActions = document.createElement("details");
-  sourceActions.className = "source-actions";
-  sourceActions.innerHTML =
-    '<summary title="Source actions" aria-label="Source actions">⋯</summary>';
-  deleteVideoTop.before(sourceActions);
-  sourceActions.append(deleteVideoTop);
   const sourceToggle = document.createElement("button");
   sourceToggle.className = "pane-toggle";
   sourceToggle.id = "toggleSources";
@@ -898,14 +892,6 @@ renderEditor = function () {
         renderTimeline();
       }),
   );
-  if (detectionFor(video)?.state === "complete")
-    detectEvents.textContent = video?.event_count
-      ? "Redetect events"
-      : "Detect events";
-  if (detectionFor(video)?.state === "failed") {
-    detectEvents.textContent = "Retry detection";
-    detectEvents.title = detectionFor(video).error || "Retry event detection";
-  }
   if (video)
     markDoneTop.textContent =
       video.review_status === "done" ? "UnDONE" : "Mark done";
@@ -951,13 +937,17 @@ renderTimeline = function () {
         })),
       );
   const sameTimeCounts = new Map();
+  const renderedEvents = new Set();
   for (const event of occurrences) {
+    const timeKey = Number(event.timestamp).toFixed(3);
+    const eventKey = `${timeKey}:${event.event_type}`;
+    if (renderedEvents.has(eventKey)) continue;
+    renderedEvents.add(eventKey);
     const marker = document.createElement("button");
     marker.className = "event-marker";
     marker.dataset.eventTime = event.timestamp; marker.dataset.eventType = event.event_type;
     marker.style.left = percent(Number(event.timestamp));
-    const timeKey = Number(event.timestamp).toFixed(3),
-      offset = sameTimeCounts.get(timeKey) || 0;
+    const offset = sameTimeCounts.get(timeKey) || 0;
     sameTimeCounts.set(timeKey, offset + 1);
     marker.style.transform = `translateX(${offset * 3}px)`;
     marker.style.setProperty(
@@ -1462,9 +1452,9 @@ render = function () {
   renderDesktopStatus();
   syncRailButtons();
 };
-loadData = async function () {
+loadData = async function (preserveReview = false) {
   try {
-    await desktopBase.loadData();
+    await desktopBase.loadData(preserveReview === true);
   } catch (error) {
     desktopMessage = "Could not load the project. Retry or check Diagnostics.";
     renderDesktopStatus();
@@ -1489,7 +1479,8 @@ loadData = async function () {
       }
     } catch {}
   }
-  render();
+  if (preserveReview === true) renderKeepingClipFields();
+  else render();
 };
 refreshDetectionQueueStatus = async function () {
   await desktopBase.refreshDetectionQueueStatus();
