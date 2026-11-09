@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.3 — 2026-11-09 (local only)
+
+- Show SAM2 analysis stages, approximate progress, elapsed time and a remaining-time estimate when comparable runs are available.
+
 ## 0.12.2 — 2026-11-09 (local only)
 
 - Windows packages use existing FFmpeg and FFprobe or offer setup at launch. Advanced SAM2 stays an optional installation.

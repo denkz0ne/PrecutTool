@@ -3,13 +3,14 @@ const {chromium}=require('playwright');
 (async()=>{
  const browser=await chromium.launch({channel:process.env.PRECUTTOOL_TEST_BROWSER==='chromium'?undefined:'chrome',headless:true});
  const page=await browser.newPage({viewport:{width:1600,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
- let setupCalls=0,setupState='idle',job=null,submitted=null,reviewBody=null,delaySubmit=false;
+ let setupCalls=0,setupState='idle',job=null,finished=null,historyJob=null,submitted=null,reviewBody=null,delaySubmit=false;
  const reply=(route,value)=>route.fulfill({json:value});
  await page.route('**/api/combat/setup',route=>{if(route.request().method()==='POST'){setupCalls++;setupState='completed';}return reply(route,{state:setupState,progress:setupState==='completed'?1:0,phase:'Synthetic setup status',error:''});});
  await page.route('**/api/combat/jobs',async route=>{
-  if(route.request().method()==='GET')return reply(route,{jobs:job?[job]:[]});
+  if(route.request().method()==='GET')return reply(route,{jobs:[job,historyJob].filter(Boolean)});
   submitted=route.request().postDataJSON();if(delaySubmit)await new Promise(resolve=>setTimeout(resolve,250));
-  job={id:'synthetic-auto',video_id:submitted.video_id,state:'completed',progress:1,request:submitted,stale:false,result:{first_visible_seconds:10,first_shot_seconds:10.25,victim_name:'SupportedFixture',victim_association:'supported',target_association_confident:true,visibility_transition_confirmed:true,metrics:{visual_response_to_shot:{seconds:.25,basis:'corroborated_evidence',confidence:'supported'}},track:[]},review:{state:'proposed',corrections:{}}};return reply(route,job);
+  finished={id:'synthetic-auto',video_id:submitted.video_id,state:'completed',progress:1,request:submitted,stale:false,result:{first_visible_seconds:10,first_shot_seconds:10.25,victim_name:'SupportedFixture',victim_association:'supported',target_association_confident:true,visibility_transition_confirmed:true,metrics:{visual_response_to_shot:{seconds:.25,basis:'corroborated_evidence',confidence:'supported'}},track:[]},review:{state:'proposed',corrections:{}}};
+  job={...finished,state:'queued',progress:0,result:null,settings:{backend:'sam2'}};return reply(route,job);
  });
  await page.route('**/api/combat/jobs/synthetic-auto/review',route=>{reviewBody=route.request().postDataJSON();job.review={state:reviewBody.state,corrections:{...job.review.corrections,...reviewBody.corrections},metrics:reviewBody.corrections.first_visible_seconds===null?{}:job.result.metrics};return reply(route,job);});
  try{
@@ -22,6 +23,20 @@ const {chromium}=require('playwright');
   await page.locator('#saveCombatSettings').click();await page.waitForFunction(()=>document.getElementById('combatSettingsStatus').textContent.includes('saved'));assert.equal((await page.request.get(new URL('/api/combat/settings',page.url()).href)).ok(),true);
   await page.locator('#combatSetupStart').click();await page.waitForFunction(()=>document.getElementById('combatSetupStatus').textContent.includes('completed'));assert.equal(setupCalls,1);
   await page.evaluate(()=>setWorkspace('review'));await page.locator('#combatReview summary').click();await page.locator('#combatAnchor').fill('10.5');await page.locator('#startCombatAnalysis').click();await page.waitForFunction(()=>combatCurrentJob?.id==='synthetic-auto');
+  assert.match(await page.locator('#combatProgressDetail').textContent(),/Waiting for the analysis worker/);
+  assert.equal(await page.locator('#combatProgress').getAttribute('value'),null);
+  const startedAt=Date.now()/1000-10;
+  job={...job,state:'running',phase:'load_model',progress:.36,started_at:startedAt};
+  await page.waitForFunction(()=>document.getElementById('combatProgress').value===36);
+  assert.match(await page.locator('#combatProgressDetail').textContent(),/Loading the SAM2 model · ~36% · 0:[0-9]{2} elapsed/);
+  assert.doesNotMatch(await page.locator('#combatProgressDetail').textContent(),/left/);
+  historyJob={...finished,id:'earlier-run',settings:job.settings,started_at:startedAt-100,finished_at:startedAt-40};
+  job={...job,phase:'refine',progress:.81};
+  await page.waitForFunction(()=>document.getElementById('combatProgress').value===81);
+  assert.match(await page.locator('#combatProgressDetail').textContent(),/full frame rate.*~0:[0-9]{2} left/);
+  job={...finished,started_at:startedAt,finished_at:startedAt+20};
+  await page.waitForFunction(()=>document.getElementById('combatProgress').value===100);
+  assert.equal(await page.locator('#combatProgressDetail').textContent(),'Analysis finished · 0:20 elapsed');
   assert.equal(submitted.seed,null,'SAM2 must support automatic seed');assert.equal(await page.locator('#combatVictim').inputValue(),'SupportedFixture');assert.equal(await page.locator('#combatFirstShot').inputValue(),'10.25');assert.match(await page.locator('#combatResponseValue').textContent(),/^250 ms.*proposal/);
   await page.locator('#combatAccept').click();await page.waitForFunction(()=>combatCurrentJob.review.state==='accepted');assert.deepEqual(reviewBody.corrections,{});
   await page.locator('#combatFirstVisible').fill('');await page.locator('#combatAccept').click();await page.waitForFunction(()=>combatCurrentJob.review.corrections.first_visible_seconds===null);assert.deepEqual(reviewBody.corrections,{first_visible_seconds:null});assert.equal(await page.locator('#combatResponseValue').textContent(),'');

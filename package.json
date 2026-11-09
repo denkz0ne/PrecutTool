@@ -1,6 +1,6 @@
 {
   "name": "precuttool-desktop",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "private": true,
   "description": "PrecutTool desktop shell for Windows",
   "main": "electron/main.cjs",

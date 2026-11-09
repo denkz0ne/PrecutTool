@@ -1816,3 +1816,7 @@ svg.icon {
 .combat-review .field { margin-top:.5rem; }
 .combat-review .actions { flex-wrap:wrap; }
 #combatTrackOverlay { position:absolute; border:2px solid #79db97; pointer-events:none; z-index:10; color:#d2ffe0; font-size:.8rem; }
+
+#combatProgressPanel { margin: .45rem 0; }
+#combatProgress { display: block; width: 100%; accent-color: #528dcc; }
+#combatProgressDetail { color: var(--muted); }

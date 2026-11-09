@@ -162,3 +162,7 @@ Updated match sync from the retired `blockfrontapi.vuis.dev` list route to Block
 
 - Review Clips combines text, tag and state filters. Individual, range and filtered selection feed the existing batch review and export actions. Source detection selection is available in Videos.
 - The Windows installer leaves FFmpeg and FFprobe external. PrecutTool can use an existing configured pair or find both tools on PATH, and offers setup when they are missing.
+
+## 0.12.3 — SAM2 progress
+
+- The inspector shows queue state, analysis stage and elapsed time. SAM2 progress is approximate. Remaining time uses previous comparable analyses from the same source.
