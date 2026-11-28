@@ -83,6 +83,17 @@ class ProjectScanTests(unittest.TestCase):
                 repeated = scan_project_media(db, config, 1, [media])
                 self.assertEqual(0, repeated["added"])
                 self.assertEqual([], repeated["new_video_ids"])
+
+                alias = media / "same-content.mp4"
+                alias.write_bytes(video.read_bytes())
+                with patch("bf_highlight.review.app.media_info", return_value={
+                    **fake_media_info(None, video), "path": str(alias.resolve()),
+                }) as probe:
+                    duplicate = scan_project_media(db, config, 1, [media])
+                self.assertEqual(1, probe.call_count)
+                self.assertEqual(2, duplicate["existing"])
+                self.assertEqual(0, duplicate["added"])
+                self.assertEqual([], duplicate["new_video_ids"])
             finally:
                 db.close()
 

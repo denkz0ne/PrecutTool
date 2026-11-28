@@ -234,6 +234,21 @@ def scan_project_media(conn, config: dict, project_id: int, input_folders: list[
     project = conn.execute("SELECT file_filters FROM projects WHERE id = ?", (project_id,)).fetchone()
     allowed_extensions = split_file_filters(project["file_filters"] if project else "")
     result: dict[str, Any] = {"seen": 0, "added": 0, "existing": 0, "missing_sources": 0, "deferred": 0, "failed": 0, "new_video_ids": []}
+    resolved_anchors: dict[str, Path] = {}
+
+    def path_key(path: Path) -> str:
+        path = Path(os.path.abspath(path))
+        if os.name == "nt" and path.drive and not path.drive.startswith("\\"):
+            if path.anchor not in resolved_anchors:
+                anchor = Path(path.anchor)
+                try:
+                    resolved_anchors[path.anchor] = anchor.resolve()
+                except OSError:
+                    resolved_anchors[path.anchor] = anchor
+            path = resolved_anchors[path.anchor].joinpath(*path.parts[1:])
+        return os.path.normcase(str(path))
+
+    known_paths = {path_key(Path(row["path"])) for row in conn.execute("SELECT path FROM videos")}
     for source in project_scan_sources(conn, config, project_id, input_folders):
         if not source.exists():
             result["missing_sources"] += 1
@@ -244,22 +259,31 @@ def scan_project_media(conn, config: dict, project_id: int, input_folders: list[
             if allowed_extensions and video.suffix.lower() not in allowed_extensions:
                 continue
             result["seen"] += 1
-            resolved = str(video.resolve())
-            before = conn.execute("SELECT id FROM videos WHERE path = ?", (resolved,)).fetchone()
-            if before is not None:
+            key = path_key(video)
+            if key in known_paths:
                 result["existing"] += 1
                 continue
             try:
                 before = video.stat()
                 info = media_info(ffprobe, video)
                 after = video.stat()
-            except (OSError, RuntimeError, ValueError):
+            except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError):
                 result["failed"] += 1
                 continue
             if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
                 result["deferred"] += 1
                 continue
-            video_id = upsert_video(conn, {**info, "project_id": project_id})
+            known_paths.add(key)
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                existing = conn.execute(
+                    "SELECT id FROM videos WHERE path = ? OR (sha256 = ? AND size_bytes = ?)",
+                    (info["path"], info["sha256"], info["size_bytes"]),
+                ).fetchone()
+                if existing:
+                    result["existing"] += 1
+                    continue
+                video_id = upsert_video(conn, {**info, "project_id": project_id})
             result["added"] += 1
             result["new_video_ids"].append(video_id)
     return result
@@ -499,6 +523,13 @@ def create_app(config: dict) -> FastAPI:
             detection_logger.info("scan start video_id=%s name=%s", video_id, name)
             db = conn()
             try:
+                if mode == "detect" and db.execute(
+                    "SELECT 1 FROM events WHERE video_id = ? LIMIT 1", (video_id,)
+                ).fetchone():
+                    set_detection_job(db, video_id, "complete", mode)
+                    with detection_state_lock:
+                        detection_states.pop(video_id, None)
+                    continue
                 set_detection_job(db, video_id, "detecting", mode)
                 sync_result = sync_blockfront_matches(db)
                 video = db.execute("SELECT duration, width, height, video_codec, recording_time_utc, recording_time_source, blockfront_match_id FROM videos WHERE id = ?", (video_id,)).fetchone()
@@ -1015,7 +1046,8 @@ def create_app(config: dict) -> FastAPI:
                     queued_job = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes, on_enqueue=persist_scan_job)
                     if queued_job["queued"]:
                         queued += 1
-            export_master(db, project_path(config, config["paths"]["export_json"]))
+            if result["added"]:
+                export_master(db, project_path(config, config["paths"]["export_json"]))
             return JSONResponse({"ok": True, **result, "detection_queued": queued})
         finally:
             db.close()

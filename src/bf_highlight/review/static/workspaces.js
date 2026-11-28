@@ -1030,6 +1030,7 @@ function renderDesktopStatus() {
   const pause = document.getElementById("statusPause");
   pause.textContent = detectionQueue.paused ? "Resume" : "Pause";
   pause.disabled = !busy && !detectionQueue.paused;
+  renderDetectionManager();
 }
 renderProjectView = function () {
   const project = activeProject();
@@ -1513,6 +1514,101 @@ saveGlobalSettings = async function (refresh = true) {
   return result;
 };
 buildDesktopWorkspaces();
+
+const manageDetections = document.createElement("button");
+manageDetections.type = "button";
+manageDetections.textContent = "Manage detections";
+document.getElementById("statusPause").after(manageDetections);
+
+const detectionDialog = document.createElement("dialog");
+detectionDialog.className = "detection-manager";
+detectionDialog.setAttribute("aria-labelledby", "detectionManagerHeading");
+detectionDialog.innerHTML = `
+  <h2 id="detectionManagerHeading">Detection queue</h2>
+  <p aria-live="polite" data-queue-message></p>
+  <div data-queue-list></div>
+  <div class="project-actions">
+    <button type="button" data-selected>Remove selected</button>
+    <button type="button" class="danger" data-all>Remove all</button>
+    <form method="dialog"><button>Close</button></form>
+  </div>`;
+document.body.append(detectionDialog);
+const queueList = detectionDialog.querySelector("[data-queue-list]");
+const queueMessage = detectionDialog.querySelector("[data-queue-message]");
+const queueSelected = detectionDialog.querySelector("[data-selected]");
+const queueAll = detectionDialog.querySelector("[data-all]");
+const queueSelection = new Set();
+let removingDetections = false;
+let removableDetections = [];
+
+function renderDetectionManager() {
+  if (!detectionDialog.open || removingDetections) return;
+  const rows = Object.entries(detectionStates)
+    .filter(([, job]) => ["queued", "detecting", "cancelling"].includes(job.state))
+    .sort(([, a], [, b]) => a.position - b.position);
+  removableDetections = rows.filter(([, job]) => job.state !== "cancelling").map(([id]) => id);
+  for (const id of queueSelection) {
+    if (!removableDetections.includes(id)) queueSelection.delete(id);
+  }
+  queueSelected.disabled = !queueSelection.size;
+  queueAll.disabled = !removableDetections.length;
+  const signature = JSON.stringify(rows.map(([id, job]) => [id, job.state, job.position]));
+  if (queueList.dataset.signature === signature) return;
+  queueList.dataset.signature = signature;
+  const byId = new Map(videos.map(video => [String(video.id), video]));
+  queueList.replaceChildren(...rows.map(([id, job]) => {
+    const label = document.createElement("label");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = queueSelection.has(id);
+    check.disabled = job.state === "cancelling";
+    check.onchange = () => {
+      if (check.checked) queueSelection.add(id);
+      else queueSelection.delete(id);
+      queueSelected.disabled = !queueSelection.size;
+    };
+    const name = byId.get(id)?.source;
+    label.append(check, `${name ? fileName(name) : `Video #${id}`} · ${job.state}${job.position ? ` #${job.position}` : ""}`);
+    return label;
+  }));
+  if (!rows.length) queueList.textContent = "No active or waiting detections.";
+}
+
+async function removeDetectionJobs(ids) {
+  if (removingDetections || !ids.length) return;
+  removingDetections = true;
+  queueSelected.disabled = queueAll.disabled = true;
+  let cancelled = 0, failed = 0;
+  try {
+    for (const id of ids) {
+      try {
+        const response = await fetch(`/api/videos/${id}/detect`, {method: "DELETE"});
+        if (!response.ok) throw new Error("Cancellation failed");
+        if ((await response.json()).cancelled) cancelled++;
+        queueSelection.delete(id);
+      } catch {
+        failed++;
+      }
+    }
+    queueMessage.textContent = `${cancelled} removed or stopping${failed ? `, ${failed} failed` : ""}.`;
+    await refreshDetectionState();
+  } finally {
+    removingDetections = false;
+    delete queueList.dataset.signature;
+    renderDetectionManager();
+  }
+}
+queueSelected.onclick = () => removeDetectionJobs([...queueSelection]);
+queueAll.onclick = () => {
+  const ids = [...removableDetections];
+  if (ids.length && confirm(`Remove all ${ids.length} waiting or running detections?`)) removeDetectionJobs(ids);
+};
+manageDetections.onclick = async () => {
+  detectionDialog.showModal();
+  renderDetectionManager();
+  await refreshDetectionState();
+};
+
 setWorkspace(desktopWorkspace);
 applyDesktopScale();
 (async () => {
@@ -1542,6 +1638,13 @@ applyDesktopScale();
     setWorkspace(desktopWorkspace);
   } catch {}
   await loadData();
+  if (window.precutToolDesktop && desktopContextReady && activeProject()?.id &&
+      (activeProject().input_dir?.trim() || activeProject().id === 1)) {
+    scanProjectFolders({ startup: true }).catch(error => {
+      desktopMessage = `Startup scan failed: ${error.message}`;
+      renderDesktopStatus();
+    });
+  }
 })();
 window.flushDesktopContext = async function () {
   if (!desktopContextReady) return { ok: true };
