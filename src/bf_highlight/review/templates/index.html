@@ -212,7 +212,7 @@
     </div>
     <div class="media-body">
       <div class="project-picker"><label for="projectSelector">Project</label><select id="projectSelector"></select></div>
-      <div class="search-row"><div class="segmented"><button id="mediaModeVideos" class="active">Videos</button><button id="mediaModeClips">Clips</button></div><input id="videoSearch" type="search" placeholder="Search videos..."></div>
+      <div class="search-row"><div class="segmented"><button id="mediaModeVideos" class="active">Videos</button><button id="mediaModeClips">Clips</button></div><input id="videoSearch" type="search" placeholder="Search videos..." aria-label="Search library"></div>
       <div class="clip-export-actions" id="clipExportActions" hidden>
         <div class="clip-status-filters" id="clipStatusFilters">
           <button type="button" class="active" data-clip-status-filter="draft">Draft</button><button type="button" class="active" data-clip-status-filter="candidate">Candidate</button><button type="button" class="active" data-clip-status-filter="selected">Selected</button><button type="button" class="active" data-clip-status-filter="used">Used</button>
@@ -318,9 +318,14 @@ function moveVirtualListFocus(container, rowHeight, direction, render){
 }
 const MANUAL_CLIP_STATUSES = ["candidate", "selected"];
 const app = document.getElementById("app"), player = document.getElementById("player"), videoList = document.getElementById("videoList"), videoSearch = document.getElementById("videoSearch"), clipList = document.getElementById("clipList"), sourceTitle = document.getElementById("sourceTitle"), sourceMeta = document.getElementById("sourceMeta"), clipCount = document.getElementById("clipCount"), libraryStats = document.getElementById("libraryStats"), timeRuler = document.getElementById("timeRuler"), timecode = document.getElementById("timecode"), trim = document.getElementById("trim"), startHandle = document.getElementById("startHandle"), endHandle = document.getElementById("endHandle"), playhead = document.getElementById("playhead"), category = document.getElementById("category"), statusField = document.getElementById("status"), statusButtons = document.getElementById("statusButtons"), tags = document.getElementById("tags"), tagBadges = document.getElementById("tagBadges"), tagInput = document.getElementById("tagInput"), addTagButton = document.getElementById("addTagButton"), notes = document.getElementById("notes"), start = document.getElementById("start"), end = document.getElementById("end"), statusLine = document.getElementById("statusLine"), clipActivityLog = document.getElementById("clipActivityLog"), detectEvents = document.getElementById("detectEvents"), markDoneTop = document.getElementById("markDoneTop"), deleteVideoTop = document.getElementById("deleteVideoTop"), projectView = document.getElementById("projectView"), settingsView = document.getElementById("settingsView"), projectSelector = document.getElementById("projectSelector"), projectToolbarTitle = document.getElementById("projectToolbarTitle"), inspectorTitle = document.getElementById("inspectorTitle"), inspectorSubtitle = document.getElementById("inspectorSubtitle"), projectName = document.getElementById("projectName"), projectInputFolders = document.getElementById("projectInputFolders"), projectWorkFolder = document.getElementById("projectWorkFolder"), projectExportFolder = document.getElementById("projectExportFolder"), projectVegasJson = document.getElementById("projectVegasJson"), projectFileFilters = document.getElementById("projectFileFilters"), projectStatusLine = document.getElementById("projectStatusLine"), projectActivityLog = document.getElementById("projectActivityLog"), mediaModeVideos = document.getElementById("mediaModeVideos"), mediaModeClips = document.getElementById("mediaModeClips"), clipExportActions = document.getElementById("clipExportActions"), clipStatusFiltersElement = document.getElementById("clipStatusFilters"), exportSelectionCount = document.getElementById("exportSelectionCount"), clearExportSelection = document.getElementById("clearExportSelection"), exportMarkedClipsButton = document.getElementById("exportMarkedClips"), showLeft = document.getElementById("showLeft"), showRight = document.getElementById("showRight"), showProject = document.getElementById("showProject"), showSettings = document.getElementById("showSettings");
-async function loadData() {
+const pendingVideoDeletes = new Set();
+const deletedSources = new Map();
+let videoDeleteEpoch = 0;
+async function loadData(preserveReview = false) {
+  const deleteEpoch = videoDeleteEpoch;
+  const stillVisible = row => !pendingVideoDeletes.has(row.source) && (deletedSources.get(row.source) || 0) <= deleteEpoch;
   const decisionEpoch = window.precutReviewDecisionEpoch || 0;
-  const [hr, vr, pr, ar, dr, sr, xr, mr] = await Promise.all([
+  const [hr, vr, pr, ar, dr, sr, xr] = await Promise.all([
     fetch("/api/highlights"),
     fetch("/api/videos"),
     fetch("/api/projects").catch(() => null),
@@ -328,7 +333,6 @@ async function loadData() {
     fetch("/api/detections").catch(() => null),
     fetch("/api/settings").catch(() => null),
     fetch("/api/diagnostics").catch(() => null),
-    fetch("/api/matches").catch(() => null),
   ]);
   const refreshedItems = await hr.json();
   for(const item of refreshedItems){
@@ -337,9 +341,11 @@ async function loadData() {
       item.status=decision.status;item.approved=decision.status==='selected';
     }
   }
-  items = refreshedItems; videos = await vr.json(); activityLogs = ar && ar.ok ? await ar.json() : []; detectionStates = dr && dr.ok ? await dr.json() : {};
+  const refreshedVideos = await vr.json();
+  items = refreshedItems.filter(stillVisible); videos = refreshedVideos.filter(stillVisible); activityLogs = ar && ar.ok ? await ar.json() : []; detectionStates = dr && dr.ok ? await dr.json() : {};
   appSettings = sr && sr.ok ? await sr.json() : {}; diagnostics = xr && xr.ok ? await xr.json() : {};
-  matchArchive = mr && mr.ok ? await mr.json() : [];
+  const mr = matchAnalysisEnabled() ? await fetch("/api/matches").catch(() => null) : null;
+  matchArchive = mr?.ok && matchAnalysisEnabled() ? await mr.json() : [];
   player.volume = Number(appSettings.preview_volume ?? 1);
   projects = pr && pr.ok ? await pr.json() : fallbackProjects();
   if (activeProjectId == null) {
@@ -356,24 +362,41 @@ async function loadData() {
   const stats = await fetch(`/api/projects/${activeProjectId}/statistics`).catch(() => null);
   projectStatistics = stats && stats.ok ? await stats.json() : {};
   exportSelection = new Set([...exportSelection].filter(id => projectItems().some(clip => clip.id === id)));
+  const previousSource = currentSource, previousClip = activeId;
   if (currentSource && !projectVideos().some(video => video.source === currentSource)) currentSource = "";
   if (!currentSource && projectVideos().length) currentSource = projectVideos()[0].source;
   if (activeId && !items.some(item => item.id === activeId)) activeId = null;
   if (!activeId && !window.precutDraftRangeActive) { const first = sourceItems()[0]; if (first) activeId = first.id; }
-  render(); renderActivityLogs(); await refreshProposal(currentVideo()?.id);
+  if (preserveReview && currentSource === previousSource && activeId === previousClip) renderKeepingClipFields();
+  else render();
+  renderActivityLogs(); await refreshProposal(currentVideo()?.id);
   await refreshDetectionQueueStatus();
+}
+function renderKeepingClipFields(){
+  const fields = [category, statusField, tags, notes, start, end];
+  const values = fields.map(field => field.value);
+  render();
+  fields.forEach((field, index) => { field.value = values[index]; });
+  renderStatusButtons();
+  renderTagBadges();
 }
 function activeItem(){ return items.find(item => item.id === activeId) || null; }
 function projectVideos(){ return videos.filter(video => Number(video.project_id || 1) === Number(activeProjectId)); }
 function projectItems(){ return items.filter(item => Number(item.project_id || 1) === Number(activeProjectId)); }
 function currentVideo(){ return projectVideos().find(video => video.source === currentSource) || null; }
+function formatMatchEndedAt(match){
+  const ended = match?.ended_at ? new Date(match.ended_at) : null;
+  return ended && Number.isFinite(ended.getTime()) ? ended.toLocaleString() : "Time unavailable";
+}
+function matchAnalysisEnabled(){ return appSettings.blockfront_match_enabled === true; }
 function renderVideoMatchPanel(){
   const panel = document.getElementById("videoMatchPanel"), video = currentVideo(); if (!panel) return;
-  if (!video) { panel.innerHTML = ""; return; }
+  panel.hidden = !matchAnalysisEnabled() || !video;
+  if (panel.hidden) { panel.innerHTML = ""; return; }
   const stamp = video.recording_time_utc ? new Date(video.recording_time_utc).toLocaleString() : "No recording timestamp";
   const source = video.recording_time_source === "metadata" ? "Embedded media timestamp" : video.recording_time_source === "filename" ? "NVIDIA capture time from filename" : video.recording_time_source === "filesystem" ? "Filesystem time (uncertain)" : "Manual match selection only";
   const candidates = video.match_candidates || [], chosen = video.match_snapshot || {};
-  const options = matchArchive.map(match => `<option value="${escapeHtml(match.match_id)}" ${match.match_id === video.match_id ? "selected" : ""}>${escapeHtml(match.map || "Unknown map")} · ${escapeHtml(match.game || "Game")} · ${new Date(match.ended_at).toLocaleString()} · ${escapeHtml(match.result || "")}</option>`).join("");
+  const options = matchArchive.map(match => `<option value="${escapeHtml(match.match_id)}" ${match.match_id === video.match_id ? "selected" : ""}>${escapeHtml(match.map || "Unknown map")} · ${escapeHtml(match.game || "Game")} · ${escapeHtml(formatMatchEndedAt(match))} · ${escapeHtml(match.result || "")}</option>`).join("");
   panel.innerHTML = `<h3>BlockFront match</h3><p class="panel-subtitle">Recording: ${escapeHtml(stamp)} · ${escapeHtml(source)}</p>${video.match_id ? `<p class="panel-subtitle">Saved: ${escapeHtml(chosen.map || "Unknown map")} · ${escapeHtml(chosen.game || "")} · ${escapeHtml(chosen.result || "")}</p>` : `<p class="panel-subtitle">${candidates.length === 1 ? "One trusted time match is available." : candidates.length > 1 ? `${candidates.length} possible matches; choose the right one.` : "No trusted time match. Choose manually after syncing."}</p>`}<select id="videoMatchSelect"><option value="">No match</option>${options}</select><div class="actions"><button id="saveVideoMatch" class="primary">Save match</button></div>`;
   panel.querySelector("#saveVideoMatch").onclick = async () => {
     const response = await fetch(`/api/videos/${video.id}/match`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({match_id:panel.querySelector("#videoMatchSelect").value || null})});
@@ -600,8 +623,18 @@ function addTagFromInput(){
   const value = tagInput.value.trim(); if (!value) return;
   tags.value = joinTags([...splitTags(tags.value), value]); tagInput.value = ""; renderTagBadges(); if (activeItem()) save(false);
 }
+function renderDetectionControl(){
+  const video = currentVideo(), detection = detectionFor(video);
+  const busy = ["queued", "detecting", "cancelling"].includes(detection?.state);
+  detectEvents.disabled = !video || busy;
+  deleteVideoTop.disabled = !video || video.missing || busy;
+  detectEvents.title = detection?.state === "failed" ? detection.error || "Retry event detection" : "";
+  detectEvents.textContent = detection?.state === "failed" ? "Retry detection"
+    : busy || detection?.state === "proposal_ready" ? detectionLabel(detection)
+    : video?.event_count ? "Redetect events" : "Detect events";
+}
 function renderEditor(){
-  const video = currentVideo(), clip = activeItem(), clips = sourceItems(), detection = detectionFor(video); sourceTitle.textContent = video ? fileName(video.source) : "No video selected"; sourceMeta.textContent = formatVideoMeta(video); clipCount.textContent = `${clips.length} clips`; markDoneTop.disabled = !video; deleteVideoTop.disabled = !video; detectEvents.disabled = !video || ["queued", "detecting", "cancelling"].includes(detection?.state); detectEvents.textContent = detection ? detectionLabel(detection) : video?.event_count ? "Redetect" : "Detect events"; markDoneTop.textContent = video?.review_status === "done" ? "UnDONE" : "DONE"; renderProposalPanel(); if (!video) return;
+  const video = currentVideo(), clip = activeItem(), clips = sourceItems(); sourceTitle.textContent = video ? fileName(video.source) : "No video selected"; sourceMeta.textContent = formatVideoMeta(video); clipCount.textContent = `${clips.length} clips`; markDoneTop.disabled = !video; renderDetectionControl(); markDoneTop.textContent = video?.review_status === "done" ? "UnDONE" : "DONE"; renderProposalPanel(); if (!video) return;
   if (!player.src || !player.src.includes(`/media/video/${video.id}`)) player.src = `/media/video/${video.id}`;
   setEditorFromClip(clip);
 }
@@ -658,7 +691,7 @@ function renderSettingsView(){
   const s = appSettings;
   settingsView.innerHTML = `<h2 class="panel-title">Settings</h2>
     <section class="settings-section"><h3>Scan & detection</h3><label class="settings-row"><input id="settingAutoDetect" type="checkbox" ${s.auto_detect_on_scan ? "checked" : ""}> Detect new videos after I start a folder scan</label><p class="panel-subtitle">Folder scans remain manual. This toggle only controls whether newly discovered videos enter the detector queue.</p></section>
-    <section class="settings-section"><h3>BlockFront match detection</h3><label class="field"><span>Player UUID</span><input id="settingPlayerUuid" type="text" maxlength="100" value="${escapeHtml(s.blockfront_player_uuid || "")}" placeholder="Enter your BlockFront player UUID"></label><label class="field"><span>Recording padding before match (seconds)</span><input id="settingMatchPaddingBefore" type="number" min="0" max="86400" value="${Number(s.match_padding_before_seconds ?? 120)}"></label><label class="field"><span>Recording padding after match (seconds)</span><input id="settingMatchPaddingAfter" type="number" min="0" max="86400" value="${Number(s.match_padding_after_seconds ?? 120)}"></label><div class="actions"><button id="syncMatches">Sync matches</button><span id="matchSyncStatus" class="statusline"></span></div></section>
+    <section class="settings-section"><h3>BlockFront match analysis</h3><label class="settings-row"><input id="settingMatchEnabled" type="checkbox" ${s.blockfront_match_enabled ? "checked" : ""}> Enable match analysis</label><div id="matchSettingsFields" ${s.blockfront_match_enabled ? "" : "hidden"}><label class="field"><span>BlockFront Stats player matches URL</span><input id="settingMatchSource" type="url" maxlength="150" value="${escapeHtml(s.blockfront_match_source_url || "")}"></label><label class="field"><span>Recording padding before match (seconds)</span><input id="settingMatchPaddingBefore" type="number" min="0" max="86400" value="${Number(s.match_padding_before_seconds ?? 120)}"></label><label class="field"><span>Recording padding after match (seconds)</span><input id="settingMatchPaddingAfter" type="number" min="0" max="86400" value="${Number(s.match_padding_after_seconds ?? 120)}"></label><p class="panel-subtitle">Sync imports recent matches. Matches without a verified duration can be associated manually.</p><div class="actions"><button id="syncMatches">Sync matches</button><span id="matchSyncStatus" class="statusline"></span></div></div></section>
     <section class="settings-section"><h3>Clip title pattern</h3><label class="field"><span>Pattern</span><input id="settingClipNamePattern" type="text" maxlength="500" value="${escapeHtml(s.clip_name_pattern || "{map} - {event_type} - {date} {time}")}"></label><p class="panel-subtitle">Fields: {map}, {game}, {event_type}, {event_tags}, {date}, {time}, {result}, {video}, {clip_number}, {victim} (confirmed victim; empty when unknown). Example: {map} - {event_tags} - {date} {time}</p><p class="panel-subtitle">Preview: <span id="clipNamePatternPreview"></span></p></section>
     <section class="settings-section"><h3>Final renders</h3><label class="field"><span>File stability wait (seconds)</span><input id="settingRenderStability" type="number" min="1" max="60" step="1" value="${Number(s.final_render_stability_seconds ?? 2)}"></label><label class="field"><span>Maximum folder depth</span><input id="settingRenderDepth" type="number" min="0" max="6" step="1" value="${Number(s.final_render_max_depth ?? 2)}"></label></section>
     <section class="settings-section"><h3>VEGAS project defaults</h3><label class="field"><span>Canvas width</span><input id="settingVegasWidth" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_width ?? 1080)}"></label><label class="field"><span>Canvas height</span><input id="settingVegasHeight" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_height ?? 1920)}"></label><label class="field"><span>Frame rate</span><input id="settingVegasFps" type="number" min="1" max="240" step="0.001" value="${Number(s.vegas_fps ?? 60)}"></label><label class="settings-row"><input id="settingSlowMotionHfr" type="checkbox" ${s.slow_motion_high_fps !== false ? "checked" : ""}> Use all high-frame-rate footage for slow motion</label><p class="panel-subtitle">A 120 FPS source plays at 0.25× in a 30 FPS project or 0.5× in a 60 FPS project. Sound is muted on slowed clips.</p></section>
@@ -670,6 +703,9 @@ function renderSettingsView(){
   document.documentElement.style.setProperty("--ui-scale", String(Number(s.ui_scale ?? 1)));
   settingsView.querySelector("#saveGlobalSettings").onclick = saveGlobalSettings;
   settingsView.querySelector("#syncMatches").onclick = syncMatchesFromSettings;
+  settingsView.querySelector("#settingMatchEnabled").onchange = event => {
+    document.getElementById("matchSettingsFields").hidden = !event.target.checked;
+  };
   settingsView.querySelector("#settingClipNamePattern").oninput = updateClipNamePatternPreview;
   updateClipNamePatternPreview(); refreshMatchSyncStatus();
   settingsView.querySelector("#refreshDiagnostics").onclick = refreshDiagnostics;
@@ -681,7 +717,12 @@ function renderSettingsView(){
   settingsView.querySelector("#diagnosticsText").textContent = JSON.stringify(diagnostics, null, 2);
 }
 async function saveGlobalSettings(refresh=true){
-  const values = {auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), vegas_width:Number(document.getElementById("settingVegasWidth").value), vegas_height:Number(document.getElementById("settingVegasHeight").value), vegas_fps:Number(document.getElementById("settingVegasFps").value), slow_motion_high_fps:document.getElementById("settingSlowMotionHfr").checked, preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value), clip_name_pattern:document.getElementById("settingClipNamePattern").value, blockfront_player_uuid:document.getElementById("settingPlayerUuid").value, match_padding_before_seconds:Number(document.getElementById("settingMatchPaddingBefore").value), match_padding_after_seconds:Number(document.getElementById("settingMatchPaddingAfter").value)};
+  const values = {auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), vegas_width:Number(document.getElementById("settingVegasWidth").value), vegas_height:Number(document.getElementById("settingVegasHeight").value), vegas_fps:Number(document.getElementById("settingVegasFps").value), slow_motion_high_fps:document.getElementById("settingSlowMotionHfr").checked, preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value), clip_name_pattern:document.getElementById("settingClipNamePattern").value, blockfront_match_enabled:document.getElementById("settingMatchEnabled").checked};
+  if (values.blockfront_match_enabled) Object.assign(values, {
+    blockfront_match_source_url: document.getElementById("settingMatchSource").value,
+    match_padding_before_seconds: Number(document.getElementById("settingMatchPaddingBefore").value),
+    match_padding_after_seconds: Number(document.getElementById("settingMatchPaddingAfter").value)
+  });
   const response = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({settings:values})});
   const result = await response.json();
   if (!response.ok) { document.getElementById("settingsStatus").textContent = result.detail || "Could not save settings"; return false; }
@@ -696,7 +737,7 @@ function updateClipNamePatternPreview(){
   output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1").replaceAll("{victim}", "ExampleEnemy");
 }
 async function refreshMatchSyncStatus(){
-  const output = document.getElementById("matchSyncStatus"); if (!output) return;
+  const output = document.getElementById("matchSyncStatus"); if (!output || !matchAnalysisEnabled()) return;
   const response = await fetch("/api/matches/status").catch(() => null); if (!response?.ok || !document.getElementById("matchSyncStatus")) return;
   const state = await response.json();
   output.textContent = state.state === "failed" ? `Sync failed; cached matches remain. ${state.error}` : state.last_success_at ? `Last success ${state.last_success_at} UTC · ${state.fetched_count} fetched` : "Matches have not been synced yet";
@@ -887,7 +928,7 @@ async function detectCurrentVideo(){
   } catch (error) {
     statusLine.textContent = `Detection failed: ${error.message}`;
   } finally {
-    renderEditor();
+    renderDetectionControl();
   }
 }
 async function cancelDetection(videoId){
@@ -896,16 +937,27 @@ async function cancelDetection(videoId){
   statusLine.textContent = response.ok && result.cancelled ? (result.state === "removed" ? "Detection removed from queue" : "Stopping detection...") : "No active detection to cancel";
   await refreshDetectionState();
 }
-async function refreshDetectionState(){
-  const [detectionsResponse, activityResponse] = await Promise.all([fetch("/api/detections"), fetch("/api/activity")]);
-  const previousStates = detectionStates;
-  if (detectionsResponse.ok) detectionStates = await detectionsResponse.json();
-  if (activityResponse.ok) { activityLogs = await activityResponse.json(); renderActivityLogs(); }
-  await refreshDetectionQueueStatus();
-  const completedNow = Object.entries(detectionStates).some(([videoId, detection]) => ["complete", "proposal_ready"].includes(detection.state) && previousStates[videoId]?.state !== detection.state);
-  if (completedNow) { await loadData(); return; }
-  renderVideoList();
-  renderEditor();
+let detectionRefresh = null;
+function refreshDetectionState(){
+  if (detectionRefresh) return detectionRefresh;
+  detectionRefresh = (async () => {
+    const [detectionsResponse, activityResponse] = await Promise.all([fetch("/api/detections"), fetch("/api/activity")]);
+    const previousStates = detectionStates;
+    if (detectionsResponse.ok) detectionStates = await detectionsResponse.json();
+    if (activityResponse.ok) {
+      const refreshedLogs = await activityResponse.json();
+      if (JSON.stringify(refreshedLogs) !== JSON.stringify(activityLogs)) {
+        activityLogs = refreshedLogs;
+        renderActivityLogs();
+      }
+    }
+    await refreshDetectionQueueStatus();
+    const completedNow = Object.entries(detectionStates).some(([videoId, detection]) => ["complete", "proposal_ready"].includes(detection.state) && previousStates[videoId]?.state !== detection.state);
+    if (completedNow) { await loadData(true); return; }
+    if (JSON.stringify(previousStates) !== JSON.stringify(detectionStates)) renderVideoList();
+    renderDetectionControl();
+  })().finally(() => { detectionRefresh = null; });
+  return detectionRefresh;
 }
 async function refreshDetectionQueueStatus(){
   const response = await fetch("/api/detections/status").catch(() => null);
@@ -928,20 +980,57 @@ async function toggleVideoDone(){
   statusLine.textContent = response.ok ? (nextStatus === "done" ? "Video marked DONE" : "Video reopened as DRAFT") : await response.text();
   await loadData();
 }
-async function deleteCurrentVideo(){
-  const video = currentVideo(), clips = sourceItems(); if (!video) return;
+async function deleteCurrentVideo(video = currentVideo()){
+  if (!video || video.missing || pendingVideoDeletes.has(video.source)) return;
+  if (["queued", "detecting", "cancelling"].includes(detectionFor(video)?.state)) {
+    statusLine.textContent = "Cancel or finish detection before deleting this video.";
+    return;
+  }
+  const clips = items.filter(item => item.source === video.source);
   const orderedVideos = projectVideos();
-  const currentIndex = orderedVideos.findIndex(item => item.source === video.source);
-  const nextVideo = orderedVideos[currentIndex + 1] || orderedVideos[currentIndex - 1] || null;
+  const currentIndex = orderedVideos.findIndex(item => item.id === video.id);
+  const nextVideo = orderedVideos[currentIndex + 1] || orderedVideos[currentIndex - 1];
   const clipWarning = clips.length ? `\nThis also deletes ${clips.length} clip(s) from PrecutTool.` : "";
   if (!confirm(`Move this source video to Recycle Bin?\n${fileName(video.source)}${clipWarning}`)) return;
-  player.pause(); player.removeAttribute("src"); player.load();
-  await new Promise(resolve => setTimeout(resolve, 400));
-  const response = await fetch(`/api/videos/${video.id}`, {method: "DELETE"});
-  if (!response.ok) { statusLine.textContent = await response.text(); return; }
-  statusLine.textContent = "Video moved to Recycle Bin";
-  currentSource = nextVideo ? nextVideo.source : ""; activeId = null;
-  await loadData();
+
+  pendingVideoDeletes.add(video.source);
+  videos = videos.filter(item => item.id !== video.id);
+  items = items.filter(item => item.source !== video.source);
+  if (currentSource === video.source) {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+    selectVideo(nextVideo?.source || "");
+  } else {
+    renderVideoList();
+    renderExportWorkspace();
+    renderDesktopStatus();
+  }
+  statusLine.textContent = "Moving video to Recycle Bin…";
+  try {
+    const response = await fetch(`/api/videos/${video.id}`, {method: "DELETE"});
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || `Request failed (${response.status})`);
+    }
+    deletedSources.set(video.source, ++videoDeleteEpoch);
+    detectionSelection.delete(video.id);
+    clips.forEach(clip => exportSelection.delete(clip.id));
+    renderClipExportActions();
+    statusLine.textContent = "Video moved to Recycle Bin";
+  } catch (error) {
+    videos.splice(Math.min(currentIndex < 0 ? videos.length : currentIndex, videos.length), 0, video);
+    items.push(...clips);
+    if (!currentSource && Number(video.project_id) === Number(activeProjectId)) selectVideo(video.source);
+    else {
+      renderVideoList();
+      renderExportWorkspace();
+      renderDesktopStatus();
+    }
+    statusLine.textContent = `Could not delete video: ${error.message}`;
+  } finally {
+    pendingVideoDeletes.delete(video.source);
+  }
 }
 async function relinkVideo(videoId, trigger){
   if (trigger) trigger.textContent = "Choose file...";
@@ -1225,7 +1314,7 @@ function handleClipAutostop(){
 }
 player.addEventListener("timeupdate", handleClipAutostop);
 player.addEventListener("loadedmetadata", () => { const clip = activeItem(); player.currentTime = clip ? Number(clip.start) : 0; renderTimeline(); });
-videoSearch.addEventListener("input", renderVideoList);
+videoSearch.addEventListener("input", () => { videoList.scrollTop = 0; renderVideoList(); });
 mediaModeVideos.onclick = () => { mediaMode = "videos"; videoSearch.placeholder = "Search videos..."; renderVideoList(); };
 mediaModeClips.onclick = () => { mediaMode = "clips"; videoSearch.placeholder = "Search clips..."; renderVideoList(); };
 clipStatusFiltersElement.addEventListener("click", event => { const button = event.target.closest("[data-clip-status-filter]"); if (button) toggleClipStatusFilter(button.dataset.clipStatusFilter); });
@@ -1249,7 +1338,7 @@ trim.addEventListener("pointerup", event => { if (isScrubbingTimeline) { scrubTi
 trim.addEventListener("pointercancel", event => { if (isScrubbingTimeline) { isScrubbingTimeline = false; trim.releasePointerCapture(event.pointerId); } if (clipDrag) clipDrag = null; });
 document.addEventListener("pointermove", event => { if (activeHandle) setHandle(activeHandle, event, false); if (clipDrag) updateClipDrag(event); });
 document.addEventListener("pointerup", event => { if (activeHandle) { setHandle(activeHandle, event, true); activeHandle = null; } if (clipDrag) finishClipDrag(); });
-document.getElementById("save").onclick = () => save(false); document.getElementById("saveTop").onclick = () => save(true); document.getElementById("delete").onclick = deleteCurrent; document.getElementById("add").onclick = () => addNew(false); document.getElementById("addTop").onclick = () => addNew(false); markDoneTop.onclick = toggleVideoDone; deleteVideoTop.onclick = deleteCurrentVideo;
+document.getElementById("save").onclick = () => save(false); document.getElementById("saveTop").onclick = () => save(true); document.getElementById("delete").onclick = deleteCurrent; document.getElementById("add").onclick = () => addNew(false); document.getElementById("addTop").onclick = () => addNew(false); markDoneTop.onclick = toggleVideoDone; deleteVideoTop.onclick = () => deleteCurrentVideo();
 document.getElementById("newProjectTop").onclick = createProject; document.getElementById("archiveProjectTop").onclick = archiveProject; document.getElementById("deleteProjectTop").onclick = deleteProject; document.getElementById("scanFoldersTop").onclick = scanProjectFolders; document.getElementById("saveProject").onclick = () => saveProjectSettings(false); document.getElementById("addProjectFolder").onclick = () => browseFolder("projectInputFolders", true);
 document.querySelectorAll(".browse-folder").forEach(button => { button.onclick = () => browseFolder(button.dataset.folderTarget, button.dataset.folderAppend === "true"); });
 function showEditor(){ app.classList.remove("project-mode", "settings-mode"); syncRailButtons(); }

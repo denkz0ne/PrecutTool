@@ -197,9 +197,13 @@ svg.icon {
   padding: 0;
 }
 .library-detection-bar { display: flex; gap: .5rem; }
+.library-detection-bar[hidden] { display: none; }
+#reviewClipControls > select { width: 100%; }
+.review-clip-selection { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .4rem; }
+#reviewClipSelectionCount { color: var(--muted); }
 .library-detection-bar button:first-child { flex: 1; }
 .video-row, .clip-library-row { position: relative; }
-.detect-checkbox { position: absolute; top: .25rem; left: .25rem; z-index: 1; width: 1rem; height: 1rem; margin: 0; }
+.detect-checkbox, .review-clip-checkbox { position: absolute; top: .25rem; left: .25rem; z-index: 1; width: 1rem; height: 1rem; margin: 0; }
 .clip-library-row { height: 6.833333rem; min-height: 6.833333rem; border-radius: 0; padding: .5rem .83333rem; display: grid; grid-template-columns: 5.5rem minmax(0,1fr); gap: .75rem; border: 0; border-bottom: .08333rem solid var(--line-soft); overflow: hidden; }
 .clip-library-row .source-copy { gap: .16667rem; }
 .clip-library-row .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -341,15 +345,6 @@ svg.icon {
 }
 #saveTop {
   display: none;
-}
-#deleteVideoTop {
-  width: 2.33333rem;
-  padding: 0;
-  font-size: 0;
-}
-#deleteVideoTop:after {
-  content: "⋯";
-  font-size: 1.58333rem;
 }
 .viewer {
   align-self: stretch;
@@ -1678,33 +1673,6 @@ svg.icon {
   margin-left: auto;
 }
 
-.source-actions {
-  position: relative;
-}
-.source-actions summary {
-  cursor: pointer;
-  font-size: 1.5rem;
-  list-style: none;
-  padding: 0 0.5rem;
-}
-.source-actions[open] #deleteVideoTop {
-  display: block;
-  position: absolute;
-  right: 0;
-  top: 2.4rem;
-  min-width: 11rem;
-  z-index: 40;
-  font-size: 1rem;
-  padding: 0.5rem;
-  background: #292b2e;
-  width: auto;
-}
-.source-actions:not([open]) #deleteVideoTop {
-  display: none;
-}
-.source-actions #deleteVideoTop:after {
-  display: none;
-}
 .desktop-popup {
   position: fixed;
   z-index: 50;
@@ -1868,4 +1836,14 @@ svg.icon {
   gap: .6rem;
   padding: .35rem;
   overflow-wrap: anywhere;
+}
+
+#combatProgressPanel { margin: .45rem 0; }
+#combatProgress { display: block; width: 100%; accent-color: #528dcc; }
+#combatProgressDetail { color: var(--muted); }
+
+.export-filters label[hidden], .match-compact[hidden], .shortcut-row[hidden] { display: none; }
+.match-disabled :is(.export-header, .export-row) {
+  grid-template-columns: 2.16667rem 5rem minmax(11.66667rem, 1.2fr) minmax(8.33333rem, 1fr)
+    7.5rem 10.5rem 5rem 5.83333rem 2.5rem;
 }

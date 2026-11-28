@@ -12,7 +12,7 @@ from rapidfuzz.distance import Levenshtein
 
 
 _score_reader: Any = None
-DETECTOR_VERSION = "blockfront-score-hud-3"
+DETECTOR_VERSION = "blockfront-score-hud-4"
 HEADSHOT_PATTERN = r"HE(?:AD|[A-Z]D)\s*SHOT(?:S|CSY|CS|SY|TS)?\b"
 
 
@@ -134,7 +134,7 @@ def read_score_text(image: np.ndarray) -> str:
     try:
         if _score_reader is None:
             from rapidocr_onnxruntime import RapidOCR
-            _score_reader = RapidOCR()
+            _score_reader = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
         scale = min(2.5, max(1.0, 640.0 / image.shape[1]))
         enlarged = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         result, _ = _score_reader(enlarged)
@@ -258,6 +258,8 @@ def iter_score_hud_frames(
     ffmpeg = Path(config["paths"]["ffmpeg"])
     command = [str(ffmpeg), "-hide_banner", "-loglevel", "error"]
     command.extend([
+        "-threads", "2",
+        "-filter_threads", "1",
         "-i",
         str(video_path),
         "-vf",
@@ -297,7 +299,13 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
     sample_fps = float(config["scan"].get("score_sample_fps", config["scan"]["sample_fps"]))
     thresholds = config["detection"]
     previous_score: np.ndarray | None = None
-    previous_notification: tuple[str, tuple[str, ...]] = ("", ())
+    visible_rewards: dict[str, tuple[tuple[int, ...], float]] = {}
+    previous_reward_keys: set[str] = set()
+    reward_patterns = {
+        "kill": r"KILL", "headshot": r"HEADSHOT|HS", "death": r"DEATH",
+        "no_scope": r"NO\s*SCOPE", "first_blood": r"FIRST\s+BLOOD",
+    }
+    dropout_seconds = max(0.75, 2.0 / sample_fps)
     last_ocr_timestamp = -float("inf")
     raw_events: list[dict[str, Any]] = []
     frame_count = 0
@@ -325,26 +333,50 @@ def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration
             last_ocr_timestamp = timestamp
             ocr_attempts += 1
             retry_unreadable = not bool(text) and bool(np.any(reward_text_mask(score_hud)))
-        classified = classify_score_events(text)
-        identity = notification_identity(text)
-        notification = (identity, tuple(event["event_type"] for event in classified))
-        if classified and notification != previous_notification:
-            confidence = min(0.98, 0.65 + min(score_delta, 35.0) / 100.0)
+        if should_read:
+            classified = classify_score_events(text)
+            identity = notification_identity(text)
+            player_rewards = re.sub(r"\bBOT KILL\b", "", identity)
+            if not classified and ((text and identity) or not retry_unreadable):
+                visible_rewards.clear()
+            if classified:
+                visible_rewards = {
+                    key: reward for key, reward in visible_rewards.items()
+                    if key in previous_reward_keys or timestamp - reward[1] <= dropout_seconds
+                }
+                previous_reward_keys = set()
             for event in classified:
+                event_type = event["event_type"]
+                pattern = reward_patterns.get(event_type)
+                if pattern:
+                    amounts = tuple(sorted(
+                        int(amount or 1) for amount in re.findall(
+                            rf"(?:\+(\d+)\s*)?\b(?:{pattern})\b", player_rewards
+                        )
+                    )) or (1,)
+                    reward_key = event_type
+                else:
+                    amounts = (1,)
+                    reward_key = f"{event_type}:{identity}"
+                previous_reward_keys.add(reward_key)
+                previous_amounts, _ = visible_rewards.get(reward_key, ((), timestamp))
+                visible_rewards[reward_key] = (amounts, timestamp)
+                # Other lines in the stack can change or briefly drop out of OCR.
+                # Emit an existing reward again only if its count grows.
+                if previous_amounts and (amounts == previous_amounts or sum(amounts) < sum(previous_amounts)):
+                    if sum(amounts) < sum(previous_amounts):
+                        visible_rewards[reward_key] = (previous_amounts, timestamp)
+                    continue
+                confidence = min(0.98, 0.65 + min(score_delta, 35.0) / 100.0)
                 raw_events.append({
                     "video_id": video_id,
                     "timestamp": timestamp,
-                    "event_type": event["event_type"],
+                    "event_type": event_type,
                     "confidence": confidence,
                     "signals": {"detector_version": DETECTOR_VERSION, "score_hud_delta": round(score_delta, 3), "score_text": event["text"], "tags": event["tags"]},
                 })
                 if diagnostic:
-                    diagnostic(f"event t={timestamp:.3f} type={event['event_type']} tags={','.join(event['tags'])} delta={score_delta:.6f} text={event['text']}")
-        if text:
-            previous_notification = notification
-        elif should_read:
-            # A cleared reward area lets the same reward text count again later.
-            previous_notification = ("", ())
+                    diagnostic(f"event t={timestamp:.3f} type={event_type} tags={','.join(event['tags'])} delta={score_delta:.6f} text={event['text']}")
         # reward_text_delta expects the original BGR HUD crop on the next frame.
         previous_score = score_hud
     if cancelled and cancelled():

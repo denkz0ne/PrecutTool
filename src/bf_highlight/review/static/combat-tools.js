@@ -62,10 +62,12 @@ renderSettingsView=function(...args){
 const combatReview=document.createElement('details');combatReview.id='combatReview';combatReview.className='settings-section combat-review';
 combatReview.innerHTML=`<summary>Target & response analysis (experimental)</summary><p class="panel-subtitle">Choose a clear pre-kill frame and drag a target box. Tracking alone cannot establish first appearance or victim identity. Confirm anchors manually; leave unknown fields empty.</p><label class="field"><span>Kill event</span><select id="combatEvent"><option value="">Manual notification anchor</option></select></label>${combatField('combatAnchor','HUD notification time (seconds)',0)}<div class="actions"><button id="combatAnchorNow">Use playhead</button><button id="combatSeedButton">Select target</button><button id="combatCancelSeed">Cancel selection</button></div><p id="combatSeedStatus"></p><div class="actions"><button id="startCombatAnalysis">Analyse target</button><button id="combatRetry">Rerun</button><button id="combatCancelJob">Cancel job</button></div><span id="combatStatus" role="status"></span><label class="field"><span>Analysis history</span><select id="combatJobList"></select></label>${combatField('combatVictim','Confirmed victim nickname','','text')}${combatField('combatFirstVisible','First visible appearance (s)')}${combatField('combatAimStart','Start of aim response (s)')}${combatField('combatFirstShot','First associated shot (s)')}${combatField('combatLethalHit','Lethal hit (s)')}<div class="actions"><button id="combatSaveReview">Save corrections</button><button id="combatAccept">Accept evidence</button><button id="combatReject">Reject result</button></div><div>Response to shot: <output id="combatResponseValue"></output></div><div>Engagement to lethal hit: <output id="combatEngagementValue"></output></div><p id="combatReasons" class="panel-subtitle"></p><button id="combatApplyClipName">Apply naming pattern to current clip</button>`;
 document.getElementById('clipInspector').append(combatReview);
+document.getElementById('combatStatus').insertAdjacentHTML('afterend',
+ '<div id="combatProgressPanel" hidden><progress id="combatProgress" max="100" aria-label="Estimated analysis progress"></progress><small id="combatProgressDetail"></small></div>');
 combatReview.querySelector('summary').textContent='Target & response analysis';
 combatReview.querySelector('.panel-subtitle').textContent='SAM2 can propose a target automatically. A manual target box remains available. Review source evidence and correct individual anchors or identities; unknown fields stay empty.';
 const combatBatchButton=document.createElement('button');combatBatchButton.id='combatBatchVideo';combatBatchButton.textContent='Analyse all Kill events in this source';document.getElementById('startCombatAnalysis').parentElement.append(combatBatchButton);
-combatBatchButton.onclick=async()=>{try{const source=currentVideo()?.id;if(!source)throw new Error('Choose a source video.');const result=await combatRequest('/api/combat/batches','POST',{video_ids:[source]});if(currentVideo()?.id!==source)return;document.getElementById('combatStatus').textContent=`${result.jobs.length} Kill analyses queued or reused`;await refreshCombatJobs();}catch(e){document.getElementById('combatStatus').textContent=e.message;}};
+combatBatchButton.onclick=async()=>{try{const source=currentVideo()?.id;if(!source)throw new Error('Choose a source video.');const result=await combatRequest('/api/combat/batches','POST',{video_ids:[source]});if(currentVideo()?.id!==source)return;showSubmittedCombatJobs(result.jobs);await refreshCombatJobs();}catch(e){document.getElementById('combatStatus').textContent=e.message;}};
 function cancelCombatSeed(){combatOverlay?.remove();combatOverlay=null;combatSeedStart=null;}
 function selectCombatSeed(){
  if(!currentVideo()||currentVideo().missing)return;cancelCombatSeed();stopNavigationHolds();player.pause();
@@ -84,14 +86,70 @@ document.addEventListener('keydown',event=>{if(!combatOverlay)return;if(event.ke
 document.getElementById('combatAnchorNow').onclick=()=>{document.getElementById('combatAnchor').value=player.currentTime;document.getElementById('combatEvent').value='';};
 document.getElementById('combatAnchor').oninput=()=>{document.getElementById('combatEvent').value='';};
 document.getElementById('combatEvent').onchange=event=>{const match=timelineEvents.find(e=>String(e.id)===event.target.value);if(match)document.getElementById('combatAnchor').value=match.timestamp;};
+const combatPhases = {
+ prepare: 'Starting analysis',
+ evidence: 'Reading the HUD and killfeed',
+ decode: 'Decoding video frames',
+ load_model: 'Loading the SAM2 model',
+ track: 'Tracking the target',
+ refine: 'Checking the target at full frame rate',
+ verify: 'Verifying the result',
+ complete: 'Saving the result',
+};
+function renderCombatProgress(job) {
+ const panel = document.getElementById('combatProgressPanel');
+ const bar = document.getElementById('combatProgress');
+ const detail = document.getElementById('combatProgressDetail');
+ panel.hidden = !['queued', 'running', 'completed'].includes(job?.state);
+ if (panel.hidden) return;
+ const elapsed = Number.isFinite(job.started_at)
+  ? Math.max(0, (job.finished_at ?? Date.now() / 1000) - job.started_at) : null;
+ if (job.state === 'queued') {
+  bar.removeAttribute('value');
+  detail.textContent = 'Waiting for the analysis worker';
+  return;
+ }
+ const percent = job.state === 'completed' ? 100 : Math.min(99, Math.round(job.progress * 100));
+ if (Number.isFinite(percent) && (job.state === 'completed' || job.settings?.backend === 'sam2')) bar.value = percent;
+ else bar.removeAttribute('value');
+ const parts = [job.state === 'completed' ? 'Analysis finished' : combatPhases[job.phase] || 'Analysing'];
+ if (bar.hasAttribute('value') && job.state === 'running') parts.push(`~${percent}%`);
+ if (elapsed !== null) parts.push(`${formatShortTime(elapsed)} elapsed`);
+ if (job.state === 'running' && elapsed !== null && job.settings?.backend === 'sam2') {
+  const comparable = combatJobs.filter(other =>
+   other.state === 'completed' && !other.stale && other.video_id === job.video_id
+   && ['backend', 'quality', 'device', 'lookback_seconds', 'post_anchor_seconds'].every(key => other.settings?.[key] === job.settings[key])
+   && Number.isFinite(other.finished_at) && Number.isFinite(other.started_at) && other.finished_at > other.started_at
+  ).slice(0, 5).map(other => other.finished_at - other.started_at).sort((a, b) => a - b);
+  const estimate = comparable[Math.floor(comparable.length / 2)];
+  if (estimate > elapsed + 5) parts.push(`~${formatShortTime(estimate - elapsed)} left`);
+ }
+ detail.textContent = parts.join(' · ');
+}
+function showSubmittedCombatJobs(jobs) {
+ const own = jobs.filter(job => job.video_id === currentVideo()?.id);
+ const job = own.find(item => item.state === 'running') || own.find(item => item.state === 'queued') || own[0];
+ if (!job) return;
+ combatCurrentJob = job;
+ renderCombatResult(true);
+}
 async function refreshCombatJobs(){
  const requestedSource=currentVideo()?.id,requestId=++combatJobRequest;const jobs=(await combatRequest('/api/combat/jobs')).jobs;if(requestId!==combatJobRequest||requestedSource!==currentVideo()?.id)return;combatJobs=jobs;
  const select=document.getElementById('combatJobList'),source=currentVideo();const own=combatJobs.filter(job=>job.video_id===source?.id);
  select.innerHTML='<option value="">Select analysis</option>'+own.map(job=>`<option value="${job.id}">${escapeHtml(job.state)} · ${formatClipTime(job.request.anchor_seconds)}${job.stale?' · stale':''}</option>`).join('');
- if(combatCurrentJob){const updated=own.find(j=>j.id===combatCurrentJob.id);if(updated){const newlyCompleted=!combatCurrentJob.result&&!!updated.result;combatCurrentJob=updated;select.value=updated.id;renderCombatResult(newlyCompleted);}}
+ const updated = combatCurrentJob
+  ? own.find(job => job.id === combatCurrentJob.id)
+  : own.find(job => job.state === 'running') || own.find(job => job.state === 'queued');
+ if (updated) {
+  const fill = !combatCurrentJob || (!combatCurrentJob.result && Boolean(updated.result));
+  combatCurrentJob = updated;
+  select.value = updated.id;
+  renderCombatResult(fill);
+ }
 }
 function renderCombatResult(fill){
  const job=combatCurrentJob,review=job?.review||{},corrections=review.corrections||{};
+ renderCombatProgress(job);
  document.getElementById('combatStatus').textContent=job?`${job.state}${job.stale?' · stale: source/settings/event changed':''}${job.error?' · '+job.error:''}`:'';
  if(fill)for(const [id,key] of [['combatVictim','victim_name'],['combatFirstVisible','first_visible_seconds'],['combatFirstShot','first_shot_seconds'],['combatLethalHit','lethal_hit_seconds'],['combatAimStart','aim_start_seconds']])document.getElementById(id).value=combatEffectiveValue(job,key)??'';
  for(const [id,key] of [['combatResponseValue','visual_response_to_shot'],['combatEngagementValue','engagement_to_lethal_hit']]){
@@ -136,7 +194,10 @@ document.getElementById('combatEvent').onchange=event=>{const time=event.target.
 renderEditor=function(...args){editorBeforeCombat(...args);if(combatReviewSource!==currentVideo()?.id){cancelCombatSeed();combatSeed=null;combatSeedSource=null;combatCurrentJob=null;combatReviewSource=currentVideo()?.id;document.getElementById('combatJobList').innerHTML='<option value="">Select analysis</option>';document.getElementById('combatEvent').innerHTML='<option value="">Manual notification anchor</option>';document.getElementById('combatAnchor').value=activeItem()?.start??0;renderCombatResult(true);if(combatReview.open){refreshCombatEvents().catch(()=>{});refreshCombatJobs().catch(()=>{});}}combatReview.hidden=desktopWorkspace!=='review'||!currentVideo();};
 combatReview.addEventListener('toggle',()=>{if(combatReview.open){refreshCombatEvents().catch(e=>document.getElementById('combatStatus').textContent=e.message);refreshCombatJobs().catch(e=>document.getElementById('combatStatus').textContent=e.message);}});
 const workspaceBeforeCombat=setWorkspace;setWorkspace=function(...args){cancelCombatSeed();const result=workspaceBeforeCombat(...args);if(document.getElementById('combatTrackOverlay'))renderCombatTrack();return result;};
-setInterval(()=>{if(desktopWorkspace==='review'&&combatReview.open&&(['queued','running'].includes(combatCurrentJob?.state)||combatJobs.some(job=>['queued','running'].includes(job.state))))refreshCombatJobs().catch(()=>{});},1500);
+setInterval(()=>{if (desktopWorkspace === 'review' && combatReview.open && [combatCurrentJob, ...combatJobs].some(job => job?.video_id === currentVideo()?.id && ['queued','running'].includes(job?.state))) {
+ renderCombatProgress(combatCurrentJob);
+ refreshCombatJobs().catch(()=>{});
+}},1500);
 renderCombatResult(true);
 
 const combatTrackOverlay=document.createElement('div');combatTrackOverlay.id='combatTrackOverlay';combatTrackOverlay.hidden=true;document.querySelector('.viewer').append(combatTrackOverlay);
@@ -182,8 +243,9 @@ contextCommands=function(record){
  async function batch(body){
   const result=await combatRequest('/api/combat/batches','POST',body);
   statusLine.textContent=`Advanced analysis: ${result.jobs.length} queued or reused`;
-  if(currentVideo()?.id===source.id){combatReview.open=true;await refreshCombatJobs();}
+  if(currentVideo()?.id===source.id){combatReview.open=true;showSubmittedCombatJobs(result.jobs);await refreshCombatJobs();}
  }
+ const deleteAction = record.kind === 'video' ? actions.splice(-2) : [];
  actions.push(null,contextAction('Analyse target & response',async()=>{
   if(record.kind==='clip'){selectClip(record.item.id);setWorkspace('review');await batch({clip_ids:[record.item.id]});}
   else if(record.kind==='video'){selectVideo(source.source);setWorkspace('review');await batch({video_ids:[source.id]});}
@@ -191,5 +253,6 @@ contextCommands=function(record){
  },unavailable));
  if(record.kind==='video'&&selectedDetectionVideos().length>1){const selected=selectedDetectionVideos();actions.push(contextAction(`Analyse selected sources (${selected.length})`,()=>batch({video_ids:selected.map(item=>item.id)}),selected.some(item=>item.missing)?'Selection contains missing media':''));}
  if(record.kind==='clip'&&contextBatchClips().length>1){const selected=contextBatchClips();actions.push(contextAction(`Analyse selected clips (${selected.length})`,()=>batch({clip_ids:selected.map(item=>item.id)})));}
+ actions.push(...deleteAction);
  return actions;
 };

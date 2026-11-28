@@ -175,6 +175,7 @@ async function api(url) {
       timelineEvents = [
         ...timelineEvents,
         { timestamp: 13, event_type: "headshot" },
+        { timestamp: 13, event_type: "headshot" },
       ];
       renderTimeline();
     });

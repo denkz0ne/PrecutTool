@@ -6,7 +6,7 @@ const net = require('node:net');
 const path = require('node:path');
 const yaml = require('yaml');
 const { loadLegacySource } = require('./migration.cjs');
-const { configureMediaTools } = require('./media-tools.cjs');
+const { findMediaTools, mediaToolsIn } = require('./media-tools.cjs');
 const { chooseDatabaseBackup, coordinateDatabaseRestore } = require('./database-restore.cjs');
 const { clearChromiumCache } = require('./maintenance.cjs');
 const APP_VERSION = require('../package.json').version;
@@ -68,41 +68,74 @@ async function prepareConfig(port) {
   const examplePath = app.isPackaged
     ? path.join(process.resourcesPath, 'pipeline.example.yaml')
     : path.join(app.getAppPath(), 'config', 'pipeline.example.yaml');
-  let config;
-  if (fs.existsSync(userConfigPath)) {
-    config = yaml.parse(fs.readFileSync(userConfigPath, 'utf8')) || {};
-  } else {
-    config = yaml.parse(fs.readFileSync(examplePath, 'utf8')) || {};
-    configureMediaTools(config, { packaged: app.isPackaged, resourcesPath: process.resourcesPath });
-    if (!fs.existsSync(databasePath)) {
-      const legacy = await chooseLegacySource();
-      if (legacy) {
-        if (!fs.existsSync(legacy.databasePath)) {
-          throw new Error('The selected legacy configuration points to a database that does not exist. No data was copied.');
-        }
-        const counts = migrateLegacyDatabase(legacy.databasePath, databasePath, config.paths.ffprobe);
-        config = legacy.config || config;
-        await dialog.showMessageBox({
-          type: 'info',
-          title: 'PrecutTool projects copied',
-          message: 'Your previous projects were copied into this app profile.',
-          detail: `${counts.projects} projects, ${counts.videos} videos, ${counts.events} events and ${counts.highlights} clips were copied. The original database was left in place.`,
-          buttons: ['Continue'],
-        });
-      }
+  const newConfig = !fs.existsSync(userConfigPath);
+  let config = yaml.parse(fs.readFileSync(newConfig ? examplePath : userConfigPath, 'utf8')) || {};
+  const legacy = newConfig && !fs.existsSync(databasePath) ? await chooseLegacySource() : null;
+  let chosenTools = null;
+  let mediaTools = app.isPackaged ? findMediaTools(legacy?.config || config, { resourcesPath: process.resourcesPath }) : null;
+  if (app.isPackaged && !mediaTools) {
+    chosenTools = await chooseMediaTools();
+    mediaTools = chosenTools;
+  }
+  if (legacy) {
+    if (!fs.existsSync(legacy.databasePath)) {
+      throw new Error('The selected legacy configuration points to a database that does not exist. No data was copied.');
     }
-    fs.writeFileSync(userConfigPath, yaml.stringify(config), 'utf8');
+    const counts = migrateLegacyDatabase(legacy.databasePath, databasePath, mediaTools?.ffprobe ?? config.paths?.ffprobe);
+    config = legacy.config || config;
+    await dialog.showMessageBox({
+      type: 'info',
+      title: 'PrecutTool projects copied',
+      message: 'Your previous projects were copied into this app profile.',
+      detail: `${counts.projects} projects, ${counts.videos} videos, ${counts.events} events and ${counts.highlights} clips were copied. The original database was left in place.`,
+      buttons: ['Continue'],
+    });
   }
   config.paths = config.paths || {};
+  if (chosenTools) Object.assign(config.paths, chosenTools);
+  if (newConfig || chosenTools) fs.writeFileSync(userConfigPath, yaml.stringify(config), 'utf8');
   config.paths.database = databasePath;
   config.paths.export_json = path.join(dataDir, 'highlights.json');
   config.paths.vegas_json = path.join(dataDir, 'vegas_approved_highlights.json');
   config.paths.sources = config.paths.sources || [];
-  configureMediaTools(config, { packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+  if (app.isPackaged) {
+    const missingToolsPath = path.join(process.resourcesPath, 'ffmpeg');
+    Object.assign(config.paths, mediaTools || {
+      ffmpeg: path.join(missingToolsPath, 'ffmpeg.exe'),
+      ffprobe: path.join(missingToolsPath, 'ffprobe.exe'),
+    });
+  }
   config.review = { ...(config.review || {}), host: '127.0.0.1', port };
   const runtimeConfig = path.join(configDir, 'runtime.yaml');
   fs.writeFileSync(runtimeConfig, yaml.stringify(config), 'utf8');
   return { runtimeConfig, appData, port };
+}
+
+async function chooseMediaTools() {
+  for (;;) {
+    const { response } = await dialog.showMessageBox({
+      type: 'info',
+      title: 'PrecutTool media tools',
+      message: 'FFmpeg and FFprobe are needed for video scanning, thumbnails and detection.',
+      detail: 'Download a Windows build and select its bin folder, or continue to the library with limited media features.',
+      buttons: ['Choose folder', 'Get FFmpeg', 'Continue without'],
+      cancelId: 2,
+    });
+    if (response === 2) return null;
+    if (response === 1) {
+      await shell.openExternal('https://ffmpeg.org/download.html');
+      continue;
+    }
+    const selection = await dialog.showOpenDialog({ title: 'Select the FFmpeg bin folder', properties: ['openDirectory'] });
+    if (selection.canceled) continue;
+    const tools = mediaToolsIn(selection.filePaths[0]);
+    if (tools) return tools;
+    await dialog.showMessageBox({
+      type: 'warning',
+      title: 'FFmpeg tools not found',
+      message: 'Choose a folder that contains both ffmpeg.exe and ffprobe.exe.',
+    });
+  }
 }
 
 async function chooseLegacySource() {

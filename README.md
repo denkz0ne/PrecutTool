@@ -4,6 +4,10 @@
 
 > **Stav repozitára (2026-10-10):** Repozitár je súkromný a aplikácia je určená len na osobné použitie; PrecutTool nemá produktovú licenciu a distribúcia aplikácie nie je plánovaná. Lokálne projekty, databázy, nahrávky a exporty zostávajú mimo Git. Schválený desktopový redizajn pracovných plôch je implementovaný vo verzii 0.6.0; vizuálne a workflow overenie je v [issue #4](https://github.com/denkz0ne/PrecutTool/issues/4).
 
+## Spustenie vo Windows
+
+Od verzie 0.12.2 sa FFmpeg a FFprobe používajú zo zvoleného priečinka alebo zo systémovej cesty. Ak chýbajú, PrecutTool ponúkne odkaz na stiahnutie Windows zostavy a výber jej priečinka `bin`. Potrebuje ich na skenovanie, náhľady a detekciu. Pokročilý SAM2 sa inštaluje samostatne v **Settings → Combat analysis**.
+
 ## Cieľový workflow
 
 ```text
@@ -33,7 +37,7 @@ Exportná história ukladá každý pokus o export do VEGAS spolu so snapshotom 
 
 Pri zapnutom nastavení slow motion sa všetky snímky zdroja s vyššou snímkovou frekvenciou zachovajú v projekte VEGAS: napríklad 120 FPS zdroj hrá pri projekte 30 FPS rýchlosťou 0,25× a pri projekte 60 FPS rýchlosťou 0,5×. VEGAS projekt po exporte znovu otvorí a overí rýchlosť i dĺžku klipu.
 
-Pri nastavenom BlockFront UUID aplikácia synchronizuje zápasy z API a podľa dôveryhodného UTC času nahrávky navrhne zápas pre video. Používateľ môže priradenie zmeniť alebo vymazať. Potvrdená mapa je dostupná v šablóne názvu nových detegovaných klipov: predvolene `{map} - {event_type} - {date} {time}`. Šablóna podporuje aj `{game}`, `{event_tags}`, `{result}`, `{video}` a `{clip_number}`. Neisté alebo viaceré zhody sa vyberajú ručne.
+V **Settings → BlockFront matches** sa dá nastaviť verejná stránka hráča na BlockFront Stats a cez **Sync matches** načítať posledné zápasy. Zápas bez známeho trvania sa dá priradiť ručne podľa času konca. Uložené zápasy s overeným časom a trvaním sa dajú priradiť automaticky pri detekcii. Vypnutím **Enable match analysis** sa priradenia skryjú a synchronizácia sa zastaví. Lokálny archív sa opäť sprístupní po zapnutí.
 
 ## Dokumentácia pre agenta
 

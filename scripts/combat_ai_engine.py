@@ -113,8 +113,12 @@ def execute(request):
             else:
                 settings={**settings,'candidate_seconds':max(start,latest['source_seconds']-.05)}
     resolved='cuda' if settings.get('device')=='auto' and torch.cuda.is_available() else ('cpu' if settings.get('device')=='auto' else settings['device'])
+    progress(.36,'load_model')
     predictor=build_sam2_video_predictor(settings['model_config'],settings['model_path'],device=resolved,apply_postprocessing=False)
-    result,masks=track_sam2(frames,settings,anchor,seed,progress,predictor)
+    progress(.42,'track')
+    def tracking_progress(value, phase):
+        progress(.42 + .30 * (value - .4) / .45, phase)
+    result,masks=track_sam2(frames,settings,anchor,seed,tracking_progress,predictor)
     times=[t for t,_ in frames]
     # Refine around independently observed actions at original source rate.
     # Each bounded pass releases SAM2 state before the next; no sparse timestamp
@@ -128,10 +132,13 @@ def execute(request):
     # These are sampling windows, never inferred action timestamps.
     anchors.extend(hit['source_seconds']+offset for hit in evidence.get('damage_candidates',[]) for offset in (.15,.30) if hit['source_seconds']+offset<end)
     if result.get('first_visible_seconds') is not None:anchors.append(result['first_visible_seconds'])
-    for action_time in sorted(set(anchors))[:12]:
+    refinement_anchors = sorted(set(anchors))[:12]
+    for index, action_time in enumerate(refinement_anchors):
+        refinement_start = .73 + .21 * index / len(refinement_anchors)
         if not result['track']:break
         near=min((item[0] for item in support.values()),key=lambda item:abs(item['time_seconds']-action_time))
         if abs(near['time_seconds']-action_time)>.15:continue
+        progress(refinement_start,'refine')
         dense=[]
         dense_start=max(start,min(action_time-.10,near['time_seconds']-.02));dense_end=min(end,max(action_time+.10,near['time_seconds']+.02))
         for t,f in native_frames(path,dense_start,dense_end,None):
@@ -144,7 +151,9 @@ def execute(request):
         # Carry the verified object mask across the identical source frame.
         # A rectangular re-prompt can switch to the cover behind a partial head.
         seed_mask=support[near['time_seconds']][2]
-        refined,dm=track_sam2(dense,settings,anchor,{'time_seconds':near['time_seconds'],'box':near['box'],'confirmed':False},progress,predictor,seed_mask=seed_mask)
+        def refinement_progress(value, _phase):
+            progress(refinement_start + (.21 / len(refinement_anchors)) * (value - .4) / .45, 'refine')
+        refined,dm=track_sam2(dense,settings,anchor,{'time_seconds':near['time_seconds'],'box':near['box'],'confirmed':False},refinement_progress,predictor,seed_mask=seed_mask)
         if not refined['forward_agreement'] or _iou(dm[shared],seed_mask)<settings['minimum_track_confidence']:continue
         dense_times=[t for t,_ in dense]
         for sample in refined['track']:
@@ -157,6 +166,7 @@ def execute(request):
         if refined.get('first_visible_seconds') is not None:
             result.update({k:refined[k] for k in ('first_visible_seconds','visibility_transition_confirmed','visibility_uncertainty_seconds','visibility_reason')})
     # Automatic association needs independent action evidence and stable target.
+    progress(.95,'verify')
     associated=[s for s in evidence['shot_candidates'] if s.get('association')=='crosshair_target']
     result.update(analyze_target_actions(frames,masks,evidence,settings))
     if refined_support:

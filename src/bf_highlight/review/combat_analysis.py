@@ -268,18 +268,21 @@ class CombatService:
             with self.lock:
                 job=self.get(job_id)
                 if cancel.is_set():return
-                job.update(state='running',progress=.05);self.write('combat_job:'+job_id,job)
+                job.update(state='running',progress=.05,phase='prepare' if job['settings']['backend']=='sam2' else 'decode',started_at=time.time());self.write('combat_job:'+job_id,job)
             request=job['request'];settings=job['settings'];video,event=self.source(request);anchor=request['anchor_seconds']
             if settings['backend']=='sam2':
                 def progress(value,phase):
                     with self.lock:
                         current=self.get(job_id)
                         if current['state']=='running':
-                            current.update(progress=min(.99,max(.05,value)),phase=phase);self.write('combat_job:'+job_id,current)
+                            percent = min(99, max(round(current['progress'] * 100), round(value * 100)))
+                            if percent != round(current['progress'] * 100) or phase != current.get('phase'):
+                                current.update(progress=percent / 100,phase=phase)
+                                self.write('combat_job:'+job_id,current)
                 result=combat_runtime.run_analysis(settings,{'operation':'analyze','source_path':video['path'],'anchor_seconds':anchor,'seed':request.get('seed'),'video':{key:video[key] for key in ('width','height','fps','duration')},'event':{'id':event['id'],'timestamp':event['timestamp'],'type':event['event_type']} if event else None},cancel,progress)
                 result=validate_result(result,video)
                 with self.lock:
-                    current=self.get(job_id);current.update(state='cancelled' if cancel.is_set() else 'completed',progress=1,result=result);self.write('combat_job:'+job_id,current)
+                    current=self.get(job_id);current.update(state='cancelled' if cancel.is_set() else 'completed',progress=1,result=result,finished_at=time.time());self.write('combat_job:'+job_id,current)
                 return
             frames=decode_window(video['path'],max(0,anchor-settings['lookback_seconds']),min(video['duration'],anchor+settings['post_anchor_seconds']),cancel,settings['cache_budget_mb'])
             seed=request.get('seed')
@@ -297,10 +300,10 @@ class CombatService:
             result.update(hud_notification_seconds=anchor,lethal_hit_seconds=None,first_shot_seconds=None,aim_start_seconds=None,feed_observations=[],source_timestamp_policy='decoded_presentation_timestamps',decoded_frames=len(frames),seed=seed)
             with self.lock:
                 # Review can be edited while the worker runs; preserve latest version.
-                job=self.get(job_id);job.update(state='cancelled' if cancel.is_set() else 'completed',progress=1,result=result);self.write('combat_job:'+job_id,job)
+                job=self.get(job_id);job.update(state='cancelled' if cancel.is_set() else 'completed',progress=1,result=result,finished_at=time.time());self.write('combat_job:'+job_id,job)
         except Exception as exc:
             with self.lock:
-                job=self.get(job_id);job.update(state='cancelled' if cancel.is_set() or isinstance(exc,InterruptedError) else 'failed',error=str(exc)[:1000]);self.write('combat_job:'+job_id,job)
+                job=self.get(job_id);job.update(state='cancelled' if cancel.is_set() or isinstance(exc,InterruptedError) else 'failed',error=str(exc)[:1000],finished_at=time.time());self.write('combat_job:'+job_id,job)
         finally:
             with self.lock:self.cancellations.pop(job_id,None)
 
@@ -310,7 +313,7 @@ class CombatService:
             if job['state'] in ('queued','running'):
                 event=self.cancellations.get(job_id)
                 if event:event.set()
-                job['state']='cancelled';self.write('combat_job:'+job_id,job)
+                job.update(state='cancelled',finished_at=time.time());self.write('combat_job:'+job_id,job)
             return self.get(job_id)
 
     def review(self,job_id,values):

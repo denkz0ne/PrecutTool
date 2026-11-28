@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 from ..config import ROOT, project_path
 from .. import __version__
-from ..blockfront_matches import fetch_matches, find_match_candidates, unique_trusted_match_candidate
+from ..blockfront_matches import fetch_vuis_matches, find_match_candidates, unique_trusted_match_candidate
 from ..clip_naming import format_clip_name
 from ..backups import create_database_backup
 from ..db import add_activity_log, add_highlight, apply_detection_proposal, connect, create_vegas_export_job, delete_highlight, delete_video_record, finish_vegas_export, get_app_settings, get_blockfront_match_sync, list_blockfront_matches, latest_detection_proposal, recent_activity_logs, recent_vegas_export_jobs, recover_detection_jobs, recover_interrupted_vegas_exports, replace_detected_highlights, replace_events, save_app_settings, save_detection_proposal, set_detection_job, set_review, set_video_match, set_vegas_export_target, set_video_review_status, update_blockfront_match_sync, upsert_blockfront_matches, upsert_video, validate_project_settings
@@ -118,6 +118,14 @@ class RelinkVideoRequest(BaseModel):
 
 class VideoMatchUpdate(BaseModel):
     match_id: str | None = None
+
+
+def _public_app_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """Keep the API key in local storage, never in a settings response."""
+    public = dict(settings)
+    public["blockfront_api_key_configured"] = bool(public.get("blockfront_api_key"))
+    public["blockfront_api_key"] = ""
+    return public
 
 
 def choose_folder() -> Path | None:
@@ -329,7 +337,7 @@ def detect_video_events(conn, config: dict, video_id: int, cancelled=None, proce
     highlights = make_highlights(int(video["id"]), float(video["duration"]), events, config)
     settings = get_app_settings(conn)
     try:
-        matched = json.loads(video["match_snapshot_json"] or "{}")
+        matched = json.loads(video["match_snapshot_json"] or "{}") if settings["blockfront_match_enabled"] else {}
     except (KeyError, TypeError, json.JSONDecodeError):
         matched = {}
     recording_time = str(video["recording_time_utc"] or "")
@@ -396,13 +404,28 @@ def create_app(config: dict) -> FastAPI:
     def conn():
         return connect(db_path)
 
+    match_sync_lock = threading.Lock()
+
     def sync_blockfront_matches(db) -> dict[str, Any]:
         settings = get_app_settings(db)
+        source = settings["blockfront_match_source_url"]
+
+        def source_is_active():
+            current = get_app_settings(db)
+            return current["blockfront_match_enabled"] and current["blockfront_match_source_url"] == source
+
+        if not source_is_active():
+            raise HTTPException(409, "Match analysis is disabled.")
         try:
-            matches = fetch_matches(settings["blockfront_player_uuid"])
+            cached = {match["match_id"]: match for match in list_blockfront_matches(db)}
+            matches = fetch_vuis_matches(source, cached, source_is_active)
+            if not source_is_active():
+                raise HTTPException(409, "Match analysis was disabled or its source changed.")
             count = upsert_blockfront_matches(db, matches)
             update_blockfront_match_sync(db, "success", fetched_count=count)
             return {"ok": True, "fetched": count, "status": get_blockfront_match_sync(db)}
+        except HTTPException:
+            raise
         except Exception as exc:
             update_blockfront_match_sync(db, "failed", str(exc))
             return {"ok": False, "fetched": 0, "status": get_blockfront_match_sync(db)}
@@ -531,10 +554,9 @@ def create_app(config: dict) -> FastAPI:
                         detection_states.pop(video_id, None)
                     continue
                 set_detection_job(db, video_id, "detecting", mode)
-                sync_result = sync_blockfront_matches(db)
                 video = db.execute("SELECT duration, width, height, video_codec, recording_time_utc, recording_time_source, blockfront_match_id FROM videos WHERE id = ?", (video_id,)).fetchone()
                 settings = get_app_settings(db)
-                if video:
+                if video and settings["blockfront_match_enabled"]:
                     candidates = find_match_candidates(
                         list_blockfront_matches(db), video["recording_time_utc"], float(video["duration"]),
                         settings["match_padding_before_seconds"], settings["match_padding_after_seconds"], video["recording_time_source"],
@@ -542,8 +564,6 @@ def create_app(config: dict) -> FastAPI:
                     trusted_candidate = unique_trusted_match_candidate(candidates, video["recording_time_source"])
                     if trusted_candidate and not video["blockfront_match_id"]:
                         set_video_match(db, video_id, trusted_candidate)
-                if not sync_result["ok"]:
-                    detection_logger.warning("match sync unavailable video_id=%s error=%s", video_id, sync_result["status"]["error"])
                 if video:
                     detection_logger.info("scan media video_id=%s duration=%.3f resolution=%sx%s codec=%s", video_id, video["duration"], video["width"], video["height"], video["video_codec"])
                 result = detect_video_events(
@@ -698,20 +718,29 @@ def create_app(config: dict) -> FastAPI:
     def read_settings():
         db = conn()
         try:
-            return get_app_settings(db)
+            return _public_app_settings(get_app_settings(db))
         finally:
             db.close()
 
     @app.post("/api/settings")
     def update_settings(update: SettingsUpdate):
+        submitted = dict(update.settings)
+        clear_api_key = submitted.pop("blockfront_clear_api_key", False)
+        submitted.pop("blockfront_api_key_configured", None)
+        if not isinstance(clear_api_key, bool):
+            raise HTTPException(status_code=400, detail="blockfront_clear_api_key must be boolean")
+        if clear_api_key:
+            submitted["blockfront_api_key"] = ""
+        elif "blockfront_api_key" in submitted and not str(submitted["blockfront_api_key"]).strip():
+            submitted.pop("blockfront_api_key")
         db = conn()
         try:
-            settings = save_app_settings(db, update.settings)
+            settings = save_app_settings(db, submitted)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
             db.close()
-        return settings
+        return _public_app_settings(settings)
 
     @app.get("/api/ui-context")
     def read_ui_context():
@@ -753,7 +782,7 @@ def create_app(config: dict) -> FastAPI:
     def blockfront_match_status():
         db = conn()
         try:
-            return get_blockfront_match_sync(db)
+            return get_blockfront_match_sync(db) if get_app_settings(db)["blockfront_match_enabled"] else {"state": "disabled"}
         finally:
             db.close()
 
@@ -761,7 +790,7 @@ def create_app(config: dict) -> FastAPI:
     def archived_matches():
         db = conn()
         try:
-            return list_blockfront_matches(db)
+            return list_blockfront_matches(db) if get_app_settings(db)["blockfront_match_enabled"] else []
         finally:
             db.close()
 
@@ -769,7 +798,8 @@ def create_app(config: dict) -> FastAPI:
     def sync_matches():
         db = conn()
         try:
-            result = sync_blockfront_matches(db)
+            with match_sync_lock:
+                result = sync_blockfront_matches(db)
             return JSONResponse(result, status_code=200 if result["ok"] else 502)
         finally:
             db.close()
@@ -1384,7 +1414,8 @@ def create_app(config: dict) -> FastAPI:
         db = conn()
         try:
             settings = get_app_settings(db)
-            match_archive = list_blockfront_matches(db)
+            match_enabled = settings["blockfront_match_enabled"]
+            match_archive = list_blockfront_matches(db) if match_enabled else []
             rows = db.execute(
                 """
                 SELECT v.*, COUNT(h.id) AS clip_count
@@ -1412,12 +1443,12 @@ def create_app(config: dict) -> FastAPI:
                     "proposal_status": (db.execute("SELECT status FROM detection_proposals WHERE video_id = ? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone() or {"status": None})["status"],
                     "recording_time_utc": row["recording_time_utc"],
                     "recording_time_source": row["recording_time_source"],
-                    "match_id": row["blockfront_match_id"],
-                    "match_snapshot": json.loads(row["match_snapshot_json"] or "{}"),
+                    "match_id": row["blockfront_match_id"] if match_enabled else "",
+                    "match_snapshot": json.loads(row["match_snapshot_json"] or "{}") if match_enabled else {},
                     "match_candidates": find_match_candidates(
                         match_archive, row["recording_time_utc"], float(row["duration"]),
                         settings["match_padding_before_seconds"], settings["match_padding_after_seconds"], row["recording_time_source"],
-                    ),
+                    ) if match_enabled else [],
                 }
                 for row in rows
             ]
@@ -1475,6 +1506,8 @@ def create_app(config: dict) -> FastAPI:
     def update_video_match(video_id: int, request: VideoMatchUpdate):
         db = conn()
         try:
+            if not get_app_settings(db)["blockfront_match_enabled"]:
+                raise HTTPException(409, "Match analysis is disabled.")
             match = None
             if request.match_id:
                 match = db.execute("SELECT match_json FROM blockfront_matches WHERE match_id=?", (request.match_id,)).fetchone()
@@ -1821,13 +1854,14 @@ def create_app(config: dict) -> FastAPI:
                 name = app.state.combat_service.accepted_victim(video['id'], event['id'], event['timestamp'])
                 if name and name not in victims:
                     victims.append(name)
-            match = json.loads(video['match_snapshot_json'] or '{}')
+            settings = get_app_settings(db)
+            match = json.loads(video['match_snapshot_json'] or '{}') if settings['blockfront_match_enabled'] else {}
             recording = video['recording_time_utc']
             local = datetime.fromisoformat(recording.replace('Z', '+00:00')).astimezone() if recording else None
             occurrences = json.loads(clip['kills_json'] or '[]')
             types = list(dict.fromkeys(event.get('type', '') for event in occurrences if event.get('type')))
             number = db.execute('SELECT count(*) FROM highlights WHERE video_id=? AND id<=?', (video['id'], highlight_id)).fetchone()[0]
-            name = format_clip_name(get_app_settings(db)['clip_name_pattern'], {
+            name = format_clip_name(settings['clip_name_pattern'], {
                 'map': match.get('map', ''), 'game': match.get('game', ''), 'result': match.get('result', ''),
                 'event_type': ' + '.join(types) or 'highlight', 'event_tags': clip['tags'],
                 'date': local.strftime('%Y-%m-%d') if local else '', 'time': local.strftime('%H-%M-%S') if local else '',

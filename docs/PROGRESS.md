@@ -145,6 +145,32 @@ The optional SAM2 workflow, configurable target-candidate threshold, source-time
 
 Real-footage gate remains open: on the tested encounter, shot cues were observed, but SAM2 masks disagreed across the scope transition, so target association, victim name and response/kill timings correctly stayed empty. Increasing the diagnostic post-window hit the five-minute analysis cap before a second pass completed. Issue #28 remains open until positive real-footage association is demonstrated; #29 remains deferred as requested. No owner DB, recordings or VEGAS files were modified.
 
+## 0.12.1 — Local Blocklytics API patch (2026-10-22)
+
+Packaged the configurable Blocklytics API base URL and locally stored bearer API key from commit `69f5259` for Windows x64. Installer: `dist/PrecutTool-0.12.1-Setup-x64.exe`, 280,629,776 bytes, SHA-256 `2B798187A67B61DDF347071C01C442771B933E9DBDA540079EC7DA627BF4484F`. Portable: `dist/PrecutTool-0.12.1-Portable-x64.exe`, 280,409,746 bytes, SHA-256 `9D23375FC42522E88CA86BC467F4EB14F4A00BD6AAF6BCF26D1B886129A5957C`. Both are unsigned and remain local; checksum manifest is `dist/SHA256SUMS-0.12.1.txt`. The bundled backend `--help` smoke check succeeded and the packaged app opened against `work/ui-profile`. The full UI acceptance script is stale for this profile: it expected six event markers, while the packaged app correctly loaded seven clips/markers. No live match sync was attempted because no API key was supplied. PR #33 remains open; hosted CI still fails in the unrelated pinned FFmpeg download step before tests. No GitHub release or binary upload was created.
+
+## BlockFront match API migration (in progress)
+
+Updated match sync from the retired `blockfrontapi.vuis.dev` list route to Blocklytics `GET /v1/players/{uuid}/matches`, consuming the camelCase `{data, meta.pagination}` response and every `nextOffset` page. The client uses a configurable API base URL and the required `Authorization: Bearer` API key. The key is persisted locally, masked in Settings, redacted from settings responses, and never included in request errors; redirects are refused so credentials cannot be forwarded to a different host. Blank key input retains the saved key; an explicit checkbox clears it. New API `mode` and `team` map onto the existing `game` and `player_team` storage fields while `mode` is also retained. Existing match IDs, database layout, archive and confirmed association snapshots remain compatible; failed sync leaves the previous archive intact. Nullable match time/duration are preserved as unknown and are excluded from automatic time matching; the picker and interval summary now label missing time instead of showing `Invalid Date` or a fabricated zero-length interval. Schema and pagination contract were checked against the official API docs/OpenAPI; live endpoint success still requires the owner's API key. CI remains blocked before tests by the existing unavailable FFmpeg download in the workflow.
+
+## Review responsiveness and repeated HUD rewards
+
+- Track reward types independently across OCR observations, limit OCR and decoder threads, and refresh detection indicators without rebuilding the clip editor on each poll.
+- Delete video is visible beside Add clip and at the end of the video menu. Review hides the source immediately and restores it if deletion fails.
+
+## 0.12.2 — Review clip library
+
+- Review Clips combines text, tag and state filters. Individual, range and filtered selection feed the existing batch review and export actions. Source detection selection is available in Videos.
+- The Windows installer leaves FFmpeg and FFprobe external. PrecutTool can use an existing configured pair or find both tools on PATH, and offers setup when they are missing.
+
+## 0.12.3 — SAM2 progress
+
+- The inspector shows queue state, analysis stage and elapsed time. SAM2 progress is approximate. Remaining time uses previous comparable analyses from the same source.
+
+## 0.12.4 — BlockFront Stats match source
+
+- Import recent matches on demand from the public player page and its UTC match details. Records without verified duration remain available for manual association. The global switch disables match queries and hides the dedicated review and export controls.
+
 ## 0.13.0 - Incremental scan and detection queue
 
 The desktop scans the restored project once per launch. Known paths bypass probing and hashing. Existing content returned by the database never counts as a new import. The detection manager supports selective and bulk cancellation without deleting source media or saved events.

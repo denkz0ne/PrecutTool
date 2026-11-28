@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.12.4 — 2026-11-09 (local only)
+
+- Use the public vuis.dev BlockFront Stats player match page and exact UTC timestamps from its match details.
+- Add a global match analysis switch that hides associations and blocks sync while disabled.
+
+## 0.12.3 — 2026-11-09 (local only)
+
+- Show SAM2 analysis stages, approximate progress, elapsed time and a remaining-time estimate when comparable runs are available.
+
+## 0.12.2 — 2026-11-09 (local only)
+
+- Windows packages use existing FFmpeg and FFprobe or offer setup at launch. Advanced SAM2 stays an optional installation.
+- Review Clips combines text search, exact tag and state filters, and selection of individual clips, a Shift range, or the filtered results.
+
+- Review keeps clip editing available during detection, filters repeated HUD rewards and removes videos from the list immediately after confirming the Recycle Bin action.
+
+## 0.12.1 — 2026-10-22 (local only)
+
+- Added configurable Blocklytics API base URL and bearer API key for match synchronization.
+- Kept API credentials local, redacted them from settings responses, preserved saved keys when the password field is blank, and added an explicit clear-key action.
+- No GitHub release or application binaries are published; this patch is packaged for local Windows use.
+
 ## 0.6.0 — 2026-10-10
 
 - Implemented the approved compact desktop redesign: persistent Projects / Review / Export / Settings workspaces, neutral flat surfaces, slim commands and a persistent status bar.

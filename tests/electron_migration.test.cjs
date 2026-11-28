@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { loadLegacySource } = require('../electron/migration.cjs');
-const { configureMediaTools } = require('../electron/media-tools.cjs');
+const { findMediaTools, mediaToolsIn } = require('../electron/media-tools.cjs');
 
 test('resolves the legacy database relative to the legacy project root and retains settings', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'PrecutTool legacy '));
@@ -59,15 +59,51 @@ test('packaged app supports an explicit isolated user-data profile before startu
   assert.match(main, /PRECUTTOOL_USER_DATA[\s\S]*?app\.setPath\('userData', isolatedUserData\)/);
 });
 
-test('packaged runtime uses bundled FFmpeg tools while development keeps configured paths', () => {
-  const packaged = configureMediaTools({ paths: { ffmpeg: 'external-ffmpeg', ffprobe: 'external-ffprobe' } }, {
-    packaged: true,
-    resourcesPath: 'C:\\Program Files\\PrecutTool\\resources',
+test('media tools prefer an explicit pair, then PATH, then an older bundled pair', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'PrecutTool media tools '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const makeTools = directory => {
+    fs.mkdirSync(directory, { recursive: true });
+    for (const name of ['ffmpeg.exe', 'ffprobe.exe']) fs.writeFileSync(path.join(directory, name), '');
+    return mediaToolsIn(directory);
+  };
+  const resourcesPath = path.join(root, 'resources');
+  const bundled = makeTools(path.join(resourcesPath, 'ffmpeg'));
+  const system = makeTools(path.join(root, 'system'));
+  const configured = makeTools(path.join(root, 'configured'));
+  const incomplete = path.join(root, 'configured', 'ffmpeg.exe');
+  const searchPath = ['relative', `"${path.dirname(system.ffmpeg)}"`].join(path.delimiter);
+  assert.deepEqual(findMediaTools({ paths: configured }, { searchPath, resourcesPath }), configured);
+  assert.deepEqual(findMediaTools({ paths: { ffmpeg: incomplete } }, { searchPath, resourcesPath }), system);
+  assert.deepEqual(findMediaTools({}, { searchPath: '', resourcesPath }), bundled);
+  assert.equal(findMediaTools({}, { searchPath: 'relative' }), null);
+  assert.equal(mediaToolsIn(root), null);
+});
+
+test('missing media tools offer a download, validate the chosen folder and allow skipping', async () => {
+  const main = fs.readFileSync(path.resolve(__dirname, '../electron/main.cjs'), 'utf8');
+  const source = main.slice(main.indexOf('async function chooseMediaTools()'), main.indexOf('async function chooseLegacySource()'));
+  const tools = { ffmpeg: 'selected ffmpeg', ffprobe: 'selected ffprobe' };
+  const downloads = [];
+  const responses = [1, 0, 0, 2];
+  const directories = ['invalid', 'valid'];
+  const warnings = [];
+  const choose = vm.runInNewContext(source + '\nchooseMediaTools', {
+    dialog: {
+      showMessageBox: async options => {
+        if (options.type === 'warning') {
+          warnings.push(options.message);
+          return { response: 0 };
+        }
+        return { response: responses.shift() };
+      },
+      showOpenDialog: async () => ({ canceled: false, filePaths: [directories.shift()] }),
+    },
+    mediaToolsIn: directory => directory === 'valid' ? tools : null,
+    shell: { openExternal: async url => downloads.push(url) },
   });
-  assert.equal(packaged.paths.ffmpeg, path.join('C:\\Program Files\\PrecutTool\\resources', 'ffmpeg', 'ffmpeg.exe'));
-  assert.equal(packaged.paths.ffprobe, path.join('C:\\Program Files\\PrecutTool\\resources', 'ffmpeg', 'ffprobe.exe'));
-  const development = { paths: { ffmpeg: 'configured-ffmpeg', ffprobe: 'configured-ffprobe' } };
-  assert.equal(configureMediaTools(development, { packaged: false, resourcesPath: 'unused' }), development);
-  assert.equal(development.paths.ffmpeg, 'configured-ffmpeg');
-  assert.equal(development.paths.ffprobe, 'configured-ffprobe');
+  assert.equal(await choose(), tools);
+  assert.equal(await choose(), null);
+  assert.deepEqual(downloads, ['https://ffmpeg.org/download.html']);
+  assert.equal(warnings.length, 1);
 });

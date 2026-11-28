@@ -69,7 +69,7 @@ function contextFileActions(kind,item,missing) {
   },missing || (!window.precutToolDesktop?.revealLibraryItem?'Desktop file reveal unavailable':'')),contextAction('Copy file path',()=>contextCopyPath(kind,item.id),missing || (!navigator.clipboard?'Clipboard unavailable':''))];
 }
 function contextSource(clip){return videos.find(video=>video.source===clip.source);}
-function contextBusy(video){return ['queued','detecting'].includes(detectionStates[video?.id]?.state);}
+function contextBusy(video){return ['queued','detecting','cancelling'].includes(detectionStates[video?.id]?.state);}
 function contextBatchClips(){return projectItems().filter(clip=>exportSelection.has(clip.id));}
 async function contextDetect(videosToDetect){
   if(batchDetectionBusy)return;
@@ -110,11 +110,11 @@ function contextCommands(record) {
     actions.push(contextAction(video.review_status==='done'?'Undo reviewed → draft':'Mark reviewed',()=>contextReview([video],video.review_status==='done'?'in_progress':'done')));
     actions.push(contextAction(detectionSelection.has(video.id)?'Remove from detection selection':'Select for batch detection',()=>{detectionSelection.has(video.id)?detectionSelection.delete(video.id):detectionSelection.add(video.id);renderVideoList();},missing));
     actions.push(contextAction('Relink missing source',()=>relinkVideo(video.id),video.missing?'':'Source is available; relink is for missing media'));
-    actions.push(contextAction('Match association',()=>{selectVideo(video.source);setWorkspace('review');document.getElementById('changeVideoMatch')?.click();document.getElementById('videoMatchPanel')?.scrollIntoView({block:'nearest'});},missing));
+    if(matchAnalysisEnabled()) actions.push(contextAction('Match association',()=>{selectVideo(video.source);setWorkspace('review');document.getElementById('changeVideoMatch')?.click();document.getElementById('videoMatchPanel')?.scrollIntoView({block:'nearest'});},missing));
     actions.push(contextAction('Source information',()=>{statusLine.textContent=`${fileName(video.source)} · ${formatClipTime(video.duration)} · ${video.fps || '?'} FPS · ${video.clip_count || 0} clips`;}));
     actions.push(...contextFileActions('video',video,missing));
-    actions.push(contextAction('Move source to Recycle Bin',()=>{selectVideo(video.source);return deleteCurrentVideo();},missing || (detectionBusy?'Wait for detection to finish':'')));
     const batch=selectedDetectionVideos();if(batch.length){actions.push(null);actions.push(contextAction(`Detect selection (${batch.length} sources)`,()=>contextDetect(batch),batchDetectionBusy?'Detection queue command in progress':batch.some(video=>video.missing)?'Selection contains missing source media':batch.some(contextBusy)?'Selection contains queued or running sources':''));actions.push(contextAction(`Mark selection reviewed (${batch.length} sources)`,()=>contextReview(batch,'done')),contextAction(`Undo reviewed selection → draft (${batch.length} sources)`,()=>contextReview(batch,'in_progress')));}
+    actions.push(null,contextAction('Delete video',()=>deleteCurrentVideo(video),missing || (detectionBusy?'Wait for detection to finish':'')));
   }else if(record.kind==='event'){
     const missing=!record.video || record.video.missing?'Source media missing':'';
     actions.push(contextAction(`Seek ${formatClipTime(record.time)} ${record.eventType}`,()=>{player.currentTime=record.time;renderTimeline();},missing),contextAction('Inspect event',()=>{statusLine.textContent=`Event ${record.eventType || 'unknown'} at ${formatClipTime(record.time)}; source event retained`;}));

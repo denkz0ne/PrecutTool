@@ -173,3 +173,31 @@ def test_capability_probe_cache_tracks_assets_and_explicit_refresh(tmp_path,monk
     svc.capabilities();assert len(calls)==3
     model.write_bytes(b'changed model');svc.capabilities();assert len(calls)==4
     svc.close()
+
+
+def test_sam2_job_reports_phase_monotonic_progress_and_duration(tmp_path, monkeypatch):
+    svc, vid = service(tmp_path)
+    svc.settings({'enabled': True, 'backend': 'sam2'})
+    updates = []
+
+    def analyze(settings, request, cancel, progress):
+        job = svc.jobs()[0]
+        assert job['phase'] == 'prepare'
+        assert job['started_at'] > 0
+        for value, phase in ((.36, 'load_model'), (.65, 'track'), (.55, 'refine'), (.95, 'verify')):
+            progress(value, phase)
+            current = svc.get(job['id'])
+            updates.append((current['progress'], current['phase']))
+        return {'track': []}
+
+    monkeypatch.setattr('bf_highlight.review.combat_analysis.combat_runtime.run_analysis', analyze)
+    try:
+        job = svc.enqueue({'video_id': vid, 'anchor_seconds': 1})
+        svc.executor.submit(lambda: None).result(timeout=5)
+        result = svc.get(job['id'])
+        assert updates == [(.36, 'load_model'), (.65, 'track'), (.65, 'refine'), (.95, 'verify')]
+        assert result['state'] == 'completed'
+        assert result['progress'] == 1
+        assert result['finished_at'] >= result['started_at']
+    finally:
+        svc.close()

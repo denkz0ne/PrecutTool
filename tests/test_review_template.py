@@ -10,7 +10,7 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertIn('restoreDatabaseFromSettings()', html)
         self.assertIn('precutToolDesktop.restoreDatabase()', html)
 
-    def test_sync_saves_current_uuid_before_requesting_match_history(self):
+    def test_sync_saves_current_source_before_requesting_match_history(self):
         html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
 
         sync = html.split("async function syncMatchesFromSettings(){", 1)[1].split("\n}", 1)[0]
@@ -18,6 +18,12 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertLess(sync.index("saveGlobalSettings(false)"), sync.index('fetch("/api/matches/sync"'))
         self.assertIn("Settings could not be saved; matches were not synced.", sync)
         self.assertIn("async function saveGlobalSettings(refresh=true)", html)
+
+    def test_blockfront_settings_offer_source_and_switch(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+        self.assertIn('id="settingMatchEnabled"', html)
+        self.assertIn('id="settingMatchSource" type="url"', html)
+        self.assertIn('matchAnalysisEnabled() ? await fetch("/api/matches")', html)
 
     def test_settings_exposes_confirmed_cache_clearing_action(self):
         html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
@@ -192,13 +198,12 @@ class ReviewTemplateTests(unittest.TestCase):
             'id="sourceMeta"',
             'formatVideoMeta',
             'sourceMeta.textContent',
-            'const nextVideo = orderedVideos[currentIndex + 1] || orderedVideos[currentIndex - 1] || null;',
-            'player.removeAttribute("src"); player.load();',
-            'await new Promise(resolve => setTimeout(resolve, 400));',
+            'pendingVideoDeletes.add(video.source);',
+            'selectVideo(nextVideo?.source || "");',
             "detectCurrentVideo",
             "refreshDetectionState",
             "completedNow",
-            "await loadData(); return;",
+            "await loadData(true); return;",
             "/api/videos/${video.id}/detect",
             "workStart = 0; workEnd = durationLimit();",
             "player.currentTime = Number(clip.start);",
@@ -220,13 +225,24 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertIn('Current clip ranges', html)
         self.assertIn('Proposed clip ranges', html)
         self.assertIn('Existing clips and manual edits stay unchanged.', html)
-        self.assertIn('video?.event_count ? "Redetect" : "Detect events"', html)
+        self.assertIn('video?.event_count ? "Redetect events" : "Detect events"', html)
         self.assertIn('video?.review_status === "done" ? "UnDONE" : "DONE"', html)
         self.assertIn('video.review_status === "done" ? "in_progress" : "done"', html)
         self.assertNotIn('id="collapseLeft"', html)
         self.assertNotIn('id="collapseRight"', html)
         self.assertNotIn('id="focusMode"', html)
         self.assertNotIn('class="transport"', html)
+
+
+    def test_match_picker_handles_nullable_blockfront_match_timestamps(self):
+        html = Path("src/bf_highlight/review/templates/index.html").read_text(encoding="utf-8")
+        self.assertIn("function formatMatchEndedAt(match)", html)
+        self.assertIn('"Time unavailable"', html)
+        self.assertIn("formatMatchEndedAt(match)", html)
+        self.assertNotIn('new Date(match.ended_at).toLocaleString()', html)
+        workspaces = Path("src/bf_highlight/review/static/workspaces.js").read_text(encoding="utf-8")
+        self.assertIn("candidate.duration_seconds == null", workspaces)
+        self.assertIn("return 'Match time unavailable'", workspaces)
 
 
 if __name__ == "__main__":
