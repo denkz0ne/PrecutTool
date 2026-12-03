@@ -1,0 +1,71 @@
+name: PrecutTool private Windows installer
+
+on:
+  push:
+    branches: [build/precuttool-0.13.1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build:win -- --publish never
+      - name: Verify installer and packaged preview
+        shell: pwsh
+        run: |
+          $serverRoot = 'dist/PrecutToolServer'
+          & "$serverRoot/PrecutToolServer.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged backend did not start.' }
+          $resources = "$serverRoot/_internal/src/bf_highlight/review"
+          $source = 'src/bf_highlight/review'
+          foreach ($path in @('templates/index.html', 'static/preview-tools.js', 'static/navigation-tools.js')) {
+            if ((Get-FileHash "$resources/$path").Hash -ne (Get-FileHash "$source/$path").Hash) {
+              throw "Packaged preview differs from source: $path"
+            }
+          }
+          $installer = Get-Item -LiteralPath 'dist/PrecutTool-0.13.1-Setup-x64.exe'
+          $portable = Get-Item -LiteralPath 'dist/PrecutTool-0.13.1-Portable-x64.exe'
+          $installer, $portable | ForEach-Object {
+            $hash = Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256
+            "$($hash.Hash.ToLowerInvariant())  $($_.Name)"
+          } | Set-Content -LiteralPath 'dist/SHA256SUMS-0.13.1.txt' -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrecutTool-0.13.1-Windows-x64
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          path: |
+            dist/PrecutTool-0.13.1-Setup-x64.exe
+            dist/PrecutTool-0.13.1-Portable-x64.exe
+            dist/SHA256SUMS-0.13.1.txt
+
+  navigation:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: node tests/ui_navigation_settings.cjs
+        env:
+          PRECUTTOOL_TEST_BROWSER: chromium
