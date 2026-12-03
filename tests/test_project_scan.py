@@ -59,7 +59,7 @@ class ProjectScanTests(unittest.TestCase):
             def fake_media_info(_ffprobe, path):
                 return {
                     "path": str(path.resolve()),
-                    "sha256": path.name,
+                    "sha256": path.read_bytes().hex(),
                     "size_bytes": path.stat().st_size,
                     "duration": 12.0,
                     "fps": 60.0,
@@ -80,20 +80,65 @@ class ProjectScanTests(unittest.TestCase):
                 self.assertEqual(str(video.resolve()), row["path"])
                 self.assertEqual(1, row["project_id"])
                 self.assertEqual([row["id"]], result["new_video_ids"])
-                repeated = scan_project_media(db, config, 1, [media])
+                with patch("bf_highlight.review.app.media_info") as probe:
+                    repeated = scan_project_media(db, config, 1, [media])
+                probe.assert_not_called()
                 self.assertEqual(0, repeated["added"])
                 self.assertEqual([], repeated["new_video_ids"])
 
-                alias = media / "same-content.mp4"
-                alias.write_bytes(video.read_bytes())
-                with patch("bf_highlight.review.app.media_info", return_value={
-                    **fake_media_info(None, video), "path": str(alias.resolve()),
-                }) as probe:
-                    duplicate = scan_project_media(db, config, 1, [media])
-                self.assertEqual(1, probe.call_count)
-                self.assertEqual(2, duplicate["existing"])
-                self.assertEqual(0, duplicate["added"])
-                self.assertEqual([], duplicate["new_video_ids"])
+                copy = media / "same-content.mp4"
+                copy.write_bytes(video.read_bytes())
+                with patch("bf_highlight.review.app.media_info", side_effect=fake_media_info):
+                    result = scan_project_media(db, config, 1, [media])
+                self.assertEqual(2, result["existing"])
+                self.assertEqual(0, result["added"])
+                with patch("bf_highlight.review.app.media_info") as probe:
+                    cached = scan_project_media(db, config, 1, [media])
+                probe.assert_not_called()
+                self.assertEqual(2, cached["existing"])
+
+                copy.write_bytes(b"new replacement video")
+                with patch("bf_highlight.review.app.media_info", side_effect=fake_media_info):
+                    changed = scan_project_media(db, config, 1, [media])
+                self.assertEqual(1, changed["added"])
+            finally:
+                db.close()
+
+    def test_scan_publishes_each_import_after_its_queued_job_is_committed(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "media"
+            media.mkdir()
+            for name in ("first.mp4", "second.mp4"):
+                (media / name).write_bytes(b"fixture")
+            db_path = root / "test.sqlite"
+            db = connect(db_path)
+            config = {"paths": {"ffprobe": "ffprobe.exe"}}
+            notifications = []
+
+            def probe(_ffprobe, path):
+                if path.name == "second.mp4":
+                    self.assertEqual(1, len(notifications))
+                return {"path": str(path.resolve()), "sha256": path.name, "size_bytes": 7, "duration": 1.0,
+                        "fps": 60, "width": 2, "height": 2, "video_codec": "h264",
+                        "audio_codec": "aac", "audio_channels": 2}
+
+            def notify(video_id):
+                reader = connect(db_path)
+                try:
+                    row = reader.execute(
+                        "SELECT state FROM detection_jobs WHERE video_id = ?", (video_id,)
+                    ).fetchone()
+                    self.assertEqual("queued", row["state"])
+                    notifications.append(video_id)
+                finally:
+                    reader.close()
+
+            try:
+                with patch("bf_highlight.review.app.media_info", side_effect=probe):
+                    result = scan_project_media(db, config, 1, [media], on_queued=notify)
+                self.assertEqual(2, result["added"])
+                self.assertEqual(result["new_video_ids"], notifications)
             finally:
                 db.close()
 

@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS videos (
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_videos_hash_size ON videos(sha256, size_bytes);
+CREATE TABLE IF NOT EXISTS video_scan_aliases (
+  path_key TEXT PRIMARY KEY,
+  video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  sha256 TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  mtime_ns INTEGER NOT NULL,
+  ctime_ns INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY,
   video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
@@ -256,7 +264,7 @@ def recent_activity_logs(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT created_at, message FROM activity_logs ORDER BY id ASC LIMIT 100").fetchall()
 
 
-def upsert_video(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
+def upsert_video(conn: sqlite3.Connection, row: dict[str, Any], *, commit: bool = True) -> int:
     existing = conn.execute("SELECT id FROM videos WHERE sha256 = ? AND size_bytes = ?", (row["sha256"], row["size_bytes"])).fetchone()
     if existing:
         return int(existing["id"])
@@ -276,9 +284,10 @@ def upsert_video(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
           audio_codec=excluded.audio_codec,
           audio_channels=excluded.audio_channels
         """,
-        {**row, "project_id": row.get("project_id", default_project_id(conn)), "recording_time_utc": row.get("recording_time_utc", ""), "recording_time_source": row.get("recording_time_source", "unknown")},
+        {**row, "project_id": row["project_id"] if "project_id" in row else default_project_id(conn), "recording_time_utc": row.get("recording_time_utc", ""), "recording_time_source": row.get("recording_time_source", "unknown")},
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return int(conn.execute("SELECT id FROM videos WHERE path = ?", (row["path"],)).fetchone()["id"])
 
 
@@ -383,13 +392,14 @@ def apply_detection_proposal(conn: sqlite3.Connection, video_id: int, proposal_i
     return {"events_added": len(events_to_add), "clips_added": len(clips_to_add)}
 
 
-def set_detection_job(conn: sqlite3.Connection, video_id: int, state: str, mode: str = "detect", error: str = "") -> None:
+def set_detection_job(conn: sqlite3.Connection, video_id: int, state: str, mode: str = "detect", error: str = "", *, commit: bool = True) -> None:
     conn.execute(
         """INSERT INTO detection_jobs(video_id, mode, state, error, updated_at) VALUES(?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(video_id) DO UPDATE SET mode=excluded.mode, state=excluded.state, error=excluded.error, updated_at=CURRENT_TIMESTAMP""",
         (video_id, mode, state, error[:2000]),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def recover_detection_jobs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -672,6 +682,7 @@ def delete_highlight(conn: sqlite3.Connection, highlight_id: int) -> None:
 def delete_video_record(conn: sqlite3.Connection, video_id: int) -> None:
     conn.execute("DELETE FROM events WHERE video_id = ?", (video_id,))
     conn.execute("DELETE FROM highlights WHERE video_id = ?", (video_id,))
+    conn.execute("DELETE FROM video_scan_aliases WHERE video_id = ?", (video_id,))
     conn.execute("DELETE FROM videos WHERE id = ?", (video_id,))
     conn.commit()
 

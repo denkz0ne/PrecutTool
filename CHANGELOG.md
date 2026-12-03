@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Desktop folder scans inventory paths first, reuse verified duplicate paths while their file metadata matches, and queue event detection as each new video is registered. SHA-256 is streamed directly from new source files and retained for exact relinking.
+- Review shows the source playhead timecode in the top toolbar with frame numbering at the source rate.
+
 ## 0.12.4 — 2026-11-09 (local only)
 
 - Use the public vuis.dev BlockFront Stats player match page and exact UTC timestamps from its match details.

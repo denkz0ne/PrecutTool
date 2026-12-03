@@ -221,6 +221,27 @@ async function api(url) {
       );
       await page.waitForFunction(() => Number(appSettings.ui_scale) === 1);
     }
+    const timecode = page.locator("#sourceTimecode");
+    assert(await timecode.isVisible());
+    const timecodeLayout = await page.evaluate(() => ({
+      title: sourceTitle.getBoundingClientRect().toJSON(),
+      timecode: sourceTimecode.getBoundingClientRect().toJSON(),
+      actions: document.querySelector("#clipToolbar .toolbar-right").getBoundingClientRect().toJSON(),
+      timecodeSize: parseFloat(getComputedStyle(sourceTimecode).fontSize),
+      titleSize: parseFloat(getComputedStyle(sourceTitle).fontSize),
+    }));
+    assert(timecodeLayout.title.right <= timecodeLayout.timecode.left);
+    assert(timecodeLayout.timecode.right <= timecodeLayout.actions.left);
+    assert(timecodeLayout.timecodeSize > timecodeLayout.titleSize);
+    const startTimecode = await timecode.textContent();
+    await page.evaluate(() => {
+      player.pause();
+      player.currentTime += player.currentTime > 1 ? -1 : 1;
+    });
+    await page.waitForFunction(
+      (previous) => sourceTimecode.textContent !== previous,
+      startTimecode,
+    );
     await screenshot("review-desktop");
     // Real editing APIs, including boundary drag, tags and match correction.
     await page.locator("#category").fill("Storm · Edited highlight");

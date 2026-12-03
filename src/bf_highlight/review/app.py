@@ -205,12 +205,6 @@ def clean_folder_list(values: list[str] | None) -> list[str]:
     return folders
 
 
-def ignored_video(path: Path, config: dict) -> bool:
-    from ..export_assets import is_managed_export_asset
-    ignored = {name.lower() for name in config["paths"].get("ignore_dirs", [])}
-    return any(part.lower() in ignored for part in path.parts) or is_managed_export_asset(path)
-
-
 def split_file_filters(value: str | None) -> set[str]:
     filters = {part.strip().lower() for part in (value or "").split(",") if part.strip()}
     return {item if item.startswith(".") else f".{item}" for item in filters}
@@ -237,7 +231,10 @@ def video_source_roots(conn, config: dict, video_id: int) -> list[Path]:
     return project_scan_sources(conn, config, int(video["project_id"]))
 
 
-def scan_project_media(conn, config: dict, project_id: int, input_folders: list[str] | None = None) -> dict[str, Any]:
+def scan_project_media(
+    conn, config: dict, project_id: int, input_folders: list[str] | None = None,
+    *, on_queued: Callable[[int], None] | None = None,
+) -> dict[str, Any]:
     ffprobe = Path(config["paths"]["ffprobe"])
     project = conn.execute("SELECT file_filters FROM projects WHERE id = ?", (project_id,)).fetchone()
     allowed_extensions = split_file_filters(project["file_filters"] if project else "")
@@ -256,45 +253,88 @@ def scan_project_media(conn, config: dict, project_id: int, input_folders: list[
             path = resolved_anchors[path.anchor].joinpath(*path.parts[1:])
         return os.path.normcase(str(path))
 
-    known_paths = {path_key(Path(row["path"])) for row in conn.execute("SELECT path FROM videos")}
+    known_paths = set()
+    known_by_name_size: dict[tuple[str, int], list[Path]] = {}
+    for row in conn.execute("SELECT path, size_bytes FROM videos"):
+        path = Path(row["path"])
+        known_paths.add(path_key(path))
+        known_by_name_size.setdefault((os.path.normcase(path.name), row["size_bytes"]), []).append(path)
+
+    aliases = {
+        row["path_key"]: (row["size_bytes"], row["mtime_ns"], row["ctime_ns"])
+        for row in conn.execute(
+            "SELECT a.path_key, a.size_bytes, a.mtime_ns, a.ctime_ns "
+            "FROM video_scan_aliases a JOIN videos v ON v.id = a.video_id AND v.sha256 = a.sha256"
+        )
+    }
+    inventory: dict[str, Path] = {}
+    ignored_dirs = {name.lower() for name in config["paths"].get("ignore_dirs", [])}
     for source in project_scan_sources(conn, config, project_id, input_folders):
         if not source.exists():
             result["missing_sources"] += 1
             continue
-        for video in iter_videos(source):
-            if ignored_video(video, config):
-                continue
+        for video in iter_videos(source, ignore_dirs=ignored_dirs):
             if allowed_extensions and video.suffix.lower() not in allowed_extensions:
                 continue
-            result["seen"] += 1
-            key = path_key(video)
-            if key in known_paths:
+            inventory.setdefault(path_key(video), video)
+
+    result["seen"] = len(inventory)
+    for key, video in inventory.items():
+        if key in known_paths:
+            result["existing"] += 1
+            continue
+        try:
+            before = video.stat()
+            name_size = (os.path.normcase(video.name), before.st_size)
+            if before.st_ino and any(
+                same_file_at_path(before, path) for path in known_by_name_size.get(name_size, ())
+            ):
                 result["existing"] += 1
                 continue
-            try:
-                before = video.stat()
-                info = media_info(ffprobe, video)
-                after = video.stat()
-            except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError):
-                result["failed"] += 1
+            cached = aliases.get(key)
+            if cached and (before.st_size, before.st_mtime_ns, before.st_ctime_ns) == cached:
+                result["existing"] += 1
                 continue
-            if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-                result["deferred"] += 1
+            info = media_info(ffprobe, video)
+            after = video.stat()
+        except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError):
+            result["failed"] += 1
+            continue
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            result["deferred"] += 1
+            continue
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute(
+                "SELECT id, path FROM videos WHERE path = ? OR (sha256 = ? AND size_bytes = ?)",
+                (info["path"], info["sha256"], info["size_bytes"]),
+            ).fetchone()
+            if existing:
+                if existing["path"] != info["path"]:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO video_scan_aliases "
+                        "(path_key, video_id, sha256, size_bytes, mtime_ns, ctime_ns) VALUES (?, ?, ?, ?, ?, ?)",
+                        (key, existing["id"], info["sha256"], after.st_size, after.st_mtime_ns, after.st_ctime_ns),
+                    )
+                result["existing"] += 1
                 continue
-            known_paths.add(key)
-            with conn:
-                conn.execute("BEGIN IMMEDIATE")
-                existing = conn.execute(
-                    "SELECT id FROM videos WHERE path = ? OR (sha256 = ? AND size_bytes = ?)",
-                    (info["path"], info["sha256"], info["size_bytes"]),
-                ).fetchone()
-                if existing:
-                    result["existing"] += 1
-                    continue
-                video_id = upsert_video(conn, {**info, "project_id": project_id})
-            result["added"] += 1
-            result["new_video_ids"].append(video_id)
+            conn.execute("DELETE FROM video_scan_aliases WHERE path_key = ?", (key,))
+            video_id = upsert_video(conn, {**info, "project_id": project_id}, commit=False)
+            if on_queued is not None:
+                set_detection_job(conn, video_id, "queued", commit=False)
+        known_by_name_size.setdefault(name_size, []).append(Path(info["path"]))
+        result["added"] += 1
+        result["new_video_ids"].append(video_id)
+        if on_queued is not None:
+            on_queued(video_id)
     return result
+
+
+def same_file_at_path(original: os.stat_result, candidate: Path) -> bool:
+    try:
+        return os.path.samestat(original, candidate.stat())
+    except OSError:
+        return False
 
 
 def enqueue_detection_job(video_id: int, jobs: queue.Queue[int], states: dict[int, str], lock: threading.Lock, mode: str = "detect", modes: dict[int, str] | None = None, on_enqueue: Callable[[], None] | None = None) -> dict[str, int | bool]:
@@ -1059,23 +1099,27 @@ def create_app(config: dict) -> FastAPI:
     def scan_project(project_id: int, request: ProjectScanRequest):
         db = conn()
         try:
+            settings = get_app_settings(db)
+            queued = 0
+
+            def queue_imported_video(video_id: int) -> None:
+                nonlocal queued
+                job = enqueue_detection_job(
+                    video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes,
+                )
+                if job["queued"]:
+                    queued += 1
+
             try:
-                result = scan_project_media(db, config, project_id, request.input_folders)
+                result = scan_project_media(
+                    db, config, project_id, request.input_folders,
+                    on_queued=queue_imported_video if settings["auto_detect_on_scan"] else None,
+                )
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             except Exception as exc:
                 raise HTTPException(status_code=500, detail=str(exc)) from exc
-            new_video_ids = result.pop("new_video_ids")
-            settings = get_app_settings(db)
-            queued = 0
-            if settings["auto_detect_on_scan"]:
-                for video_id in new_video_ids:
-                    def persist_scan_job(video_id=video_id):
-                        set_detection_job(db, video_id, "queued", "detect")
-                        detection_errors.pop(video_id, None)
-                    queued_job = enqueue_detection_job(video_id, detection_jobs, detection_states, detection_state_lock, modes=detection_modes, on_enqueue=persist_scan_job)
-                    if queued_job["queued"]:
-                        queued += 1
+            result.pop("new_video_ids")
             if result["added"]:
                 export_master(db, project_path(config, config["paths"]["export_json"]))
             return JSONResponse({"ok": True, **result, "detection_queued": queued})

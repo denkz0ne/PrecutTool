@@ -1635,7 +1635,23 @@ svg.icon {
 #exportToolbar {
   display: none;
 }
-.app:not(.project-mode):not(.settings-mode):not(.export-mode) #clipToolbar,
+.app:not(.project-mode):not(.settings-mode):not(.export-mode) #clipToolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content minmax(max-content, 1fr);
+}
+#clipToolbar .toolbar-right {
+  justify-self: end;
+}
+.source-timecode {
+  order: 1;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.3rem;
+  background: #17191c;
+  color: #eef4fb;
+  font: 600 clamp(1.25rem, 2.2vw, 1.65rem)/1.15 "Cascadia Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .app.project-mode #projectToolbar,
 .app.settings-mode #settingsToolbar,
 .app.export-mode #exportToolbar {

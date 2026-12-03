@@ -12,15 +12,17 @@ FORMAT = 'precuttool-export-assets-v1'
 def is_managed_export_asset(path: Path) -> bool:
     path = Path(path)
     directories = (path, *path.parents) if path.is_dir() else path.parents
-    for directory in directories:
-        marker = directory / MARKER
-        try:
-            if marker.is_file() and marker.stat().st_size <= 4096:
-                data = json.loads(marker.read_text(encoding='utf-8'))
-                if isinstance(data, dict) and data.get('format') == FORMAT:
-                    return True
-        except (OSError, ValueError):
-            continue
+    return any(is_managed_export_directory(directory) for directory in directories)
+
+
+def is_managed_export_directory(directory: Path) -> bool:
+    marker = directory / MARKER
+    try:
+        if marker.stat().st_size <= 4096:
+            data = json.loads(marker.read_text(encoding='utf-8'))
+            return isinstance(data, dict) and data.get('format') == FORMAT
+    except (OSError, ValueError):
+        pass
     return False
 
 

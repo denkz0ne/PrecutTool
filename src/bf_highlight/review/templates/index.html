@@ -228,9 +228,9 @@
   <section class="workarea">
     <div class="toolbar">
       <div class="toolbar-mode" id="clipToolbar">
-        <div class="toolbar-left"><button id="markDoneTop" class="done">DONE</button></div>
         <div class="source-heading"><div class="source-title" id="sourceTitle">No video selected</div><div class="source-meta" id="sourceMeta">Select a video to view details</div></div>
-        <div class="toolbar-right"><button id="deleteVideoTop" class="danger">Delete video</button><button id="addTop">Add clip</button><button id="saveTop" class="primary">Save selected</button></div>
+        <span role="timer" id="sourceTimecode" class="source-timecode" aria-label="Source playhead timecode" title="Source timecode (hours, minutes, seconds, frames)">--:--:--:--</span>
+        <div class="toolbar-right"><button id="deleteVideoTop" class="danger">Delete video</button><button id="addTop">Add clip</button><button id="saveTop" class="primary">Save selected</button><button id="markDoneTop" class="done">DONE</button></div>
       </div>
       <div class="toolbar-mode" id="projectToolbar">
         <div class="source-title" id="projectToolbarTitle">Project</div>
@@ -831,7 +831,42 @@ async function downloadThirdPartyNotices(){
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   status.textContent = "Third-party notices downloaded";
 }
+const sourceTimecode = document.getElementById("sourceTimecode");
+
+function formatSourceTimecode(seconds, fps, presentedFrame = false){
+  if (!Number.isFinite(seconds) || !Number.isFinite(fps) || fps <= 0) return "--:--:--:--";
+  const nominal = Math.round(fps);
+  if (nominal < 1) return "--:--:--:--";
+  const ntscRate = nominal * 1000 / 1001;
+  const isNtsc = [24, 30, 60, 120].includes(nominal) && Math.abs(fps - ntscRate) < 0.006;
+  const rate = isNtsc ? ntscRate : Math.abs(fps - nominal) < 0.006 ? nominal : fps;
+  const position = Math.max(0, seconds) * rate;
+  let frames = presentedFrame ? Math.round(position) : Math.floor(position + 1e-6);
+  const dropFrame = isNtsc && (nominal === 30 || nominal === 60);
+  if (dropFrame) {
+    const dropped = nominal / 15;
+    const perMinute = nominal * 60 - dropped;
+    const perTenMinutes = nominal * 600 - dropped * 9;
+    const remainder = frames % perTenMinutes;
+    frames += dropped * (9 * Math.floor(frames / perTenMinutes) +
+      Math.max(0, Math.floor((remainder - dropped) / perMinute)));
+  }
+  const wholeSeconds = Math.floor(frames / nominal);
+  const parts = [Math.floor(wholeSeconds / 3600), Math.floor(wholeSeconds / 60) % 60, wholeSeconds % 60];
+  const clock = parts.map(part => String(part).padStart(2, "0")).join(":");
+  const frame = String(frames % nominal).padStart(Math.max(2, String(nominal - 1).length), "0");
+  return clock + (dropFrame ? ";" : ":") + frame;
+}
+
+function updateSourceTimecode(seconds = player.currentTime, presentedFrame = false){
+  const video = currentVideo();
+  const next = video && !video.missing
+    ? formatSourceTimecode(seconds, Number(video.fps), presentedFrame) : "--:--:--:--";
+  if (sourceTimecode.textContent !== next) sourceTimecode.textContent = next;
+}
+
 function renderTimeline(){
+  if (player.paused || player.seeking || !player.requestVideoFrameCallback) updateSourceTimecode();
   renderTimeRuler();
   trim.querySelectorAll(".trim-window").forEach(el => el.remove());
   for (const clip of sourceItems()) {
@@ -1313,6 +1348,13 @@ function handleClipAutostop(){
   if (clipEndStopArmed && player.currentTime >= stopAt && !player.paused) { player.pause(); clipEndStopArmed = false; }
 }
 player.addEventListener("timeupdate", handleClipAutostop);
+if (typeof player.requestVideoFrameCallback === "function") {
+  const updateDisplayedFrame = (_now, metadata) => {
+    if (!player.seeking) updateSourceTimecode(metadata.mediaTime, true);
+    player.requestVideoFrameCallback(updateDisplayedFrame);
+  };
+  player.requestVideoFrameCallback(updateDisplayedFrame);
+}
 player.addEventListener("loadedmetadata", () => { const clip = activeItem(); player.currentTime = clip ? Number(clip.start) : 0; renderTimeline(); });
 videoSearch.addEventListener("input", () => { videoList.scrollTop = 0; renderVideoList(); });
 mediaModeVideos.onclick = () => { mediaMode = "videos"; videoSearch.placeholder = "Search videos..."; renderVideoList(); };
