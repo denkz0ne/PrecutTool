@@ -1,0 +1,58 @@
+name: PrecutTool 0.13.2 preview installer
+
+on:
+  push:
+    branches: [build/precuttool-0.13.2-preview.1]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build:server
+      - run: npx --no-install electron-builder --win nsis --publish never
+      - name: Verify the packaged changes and installer
+        shell: pwsh
+        run: |
+          $server = 'dist/PrecutToolServer'
+          & "$server/PrecutToolServer.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged backend did not start.' }
+          $resources = "$server/_internal/src/bf_highlight"
+          foreach ($path in @('config.py', 'final_renders.py', 'review/app.py', 'review/templates/index.html')) {
+            if ((Get-FileHash "$resources/$path").Hash -ne (Get-FileHash "src/bf_highlight/$path").Hash) {
+              throw "Packaged source differs from checkout: $path"
+            }
+          }
+          if (Test-Path -LiteralPath "$resources/review/static/combat-tools.js") {
+            throw 'Retired combat UI is still present in the package.'
+          }
+          if (Get-ChildItem -LiteralPath "$resources/review" -Filter 'combat_*.py') {
+            throw 'Retired combat modules are still present in the package.'
+          }
+          $installer = Get-Item -LiteralPath 'dist/PrecutTool-0.13.2-preview.1-Setup-x64.exe'
+          $hash = Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256
+          "$($hash.Hash.ToLowerInvariant())  $($installer.Name)" |
+            Set-Content -LiteralPath 'dist/SHA256SUMS-0.13.2-preview.1.txt' -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrecutTool-0.13.2-preview.1-Windows-x64
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          path: |
+            dist/PrecutTool-0.13.2-preview.1-Setup-x64.exe
+            dist/SHA256SUMS-0.13.2-preview.1.txt
