@@ -283,6 +283,11 @@
       <label class="field"><span>VEGAS JSON</span><input id="projectVegasJson" type="text" value="data/vegas_approved_highlights.json"></label>
       <label class="field"><span>VEGAS project (.veg)</span><div class="folder-row"><input id="projectVegasProject" type="text" placeholder="Optional linked project file"><button type="button" class="browse-folder" data-folder-target="projectVegasProject">Browse</button></div></label>
       <label class="field"><span>Render folders</span><div class="folder-row"><textarea id="projectRenderDirs" placeholder="One folder per line"></textarea><button type="button" class="browse-folder" data-folder-target="projectRenderDirs" data-folder-append="true">Browse</button></div></label>
+      <details class="settings-section">
+        <summary>Saved absolute paths</summary>
+        <p class="panel-subtitle">Relative output paths use the project's work folder after saving.</p>
+        <pre id="projectEffectivePaths" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+      </details>
       <label class="field"><span>Render stability override (seconds; blank inherits global)</span><input id="projectRenderStability" type="number" min="1" max="60" step="1" placeholder="Global default"></label>
       <label class="field"><span>Render scan depth override (blank inherits global)</span><input id="projectRenderDepth" type="number" min="0" max="6" step="1" placeholder="Global default"></label>
       <label class="field"><span>VEGAS width override (blank inherits global)</span><input id="projectVegasWidth" type="number" min="320" max="7680" step="1" placeholder="Global default"></label>
@@ -682,6 +687,14 @@ function renderProjectInspector(){
   projectFileFilters.value = project.file_filters || ".mp4, .mkv";
   document.getElementById("projectVegasProject").value = project.vegas_project_path || "";
   document.getElementById("projectRenderDirs").value = project.render_dirs || "";
+  const paths = project.effective_paths || {};
+  document.getElementById("projectEffectivePaths").textContent = [
+    ["Work folder", paths.work_dir],
+    ["Export folder", paths.export_dir],
+    ["VEGAS JSON", paths.vegas_json],
+    ["Linked VEGAS project", paths.vegas_project_path],
+    ...(paths.render_dirs || []).map(path => ["Render folder", path]),
+  ].filter(([, path]) => path).map(([label, path]) => label + ": " + path).join("\n");
   document.getElementById("projectRenderStability").value = project.settings?.final_render_stability_seconds ?? "";
   document.getElementById("projectRenderStability").placeholder = `Global: ${appSettings.final_render_stability_seconds ?? 2}s`;
   document.getElementById("projectRenderDepth").value = project.settings?.final_render_max_depth ?? "";
@@ -699,7 +712,7 @@ function renderSettingsView(){
   settingsView.innerHTML = `<h2 class="panel-title">Settings</h2>
     <section class="settings-section"><h3>Scan & detection</h3><label class="settings-row"><input id="settingAutoDetect" type="checkbox" ${s.auto_detect_on_scan ? "checked" : ""}> Detect new videos after I start a folder scan</label><p class="panel-subtitle">Folder scans remain manual. This toggle only controls whether newly discovered videos enter the detector queue.</p></section>
     <section class="settings-section"><h3>BlockFront match analysis</h3><label class="settings-row"><input id="settingMatchEnabled" type="checkbox" ${s.blockfront_match_enabled ? "checked" : ""}> Enable match analysis</label><div id="matchSettingsFields" ${s.blockfront_match_enabled ? "" : "hidden"}><label class="field"><span>BlockFront Stats player matches URL</span><input id="settingMatchSource" type="url" maxlength="150" value="${escapeHtml(s.blockfront_match_source_url || "")}"></label><label class="field"><span>Recording padding before match (seconds)</span><input id="settingMatchPaddingBefore" type="number" min="0" max="86400" value="${Number(s.match_padding_before_seconds ?? 120)}"></label><label class="field"><span>Recording padding after match (seconds)</span><input id="settingMatchPaddingAfter" type="number" min="0" max="86400" value="${Number(s.match_padding_after_seconds ?? 120)}"></label><p class="panel-subtitle">Sync imports recent matches. Matches without a verified duration can be associated manually.</p><div class="actions"><button id="syncMatches">Sync matches</button><span id="matchSyncStatus" class="statusline"></span></div></div></section>
-    <section class="settings-section"><h3>Clip title pattern</h3><label class="field"><span>Pattern</span><input id="settingClipNamePattern" type="text" maxlength="500" value="${escapeHtml(s.clip_name_pattern || "{map} - {event_type} - {date} {time}")}"></label><p class="panel-subtitle">Fields: {map}, {game}, {event_type}, {event_tags}, {date}, {time}, {result}, {video}, {clip_number}, {victim} (confirmed victim; empty when unknown). Example: {map} - {event_tags} - {date} {time}</p><p class="panel-subtitle">Preview: <span id="clipNamePatternPreview"></span></p></section>
+    <section class="settings-section"><h3>Clip title pattern</h3><label class="field"><span>Pattern</span><input id="settingClipNamePattern" type="text" maxlength="500" value="${escapeHtml(s.clip_name_pattern || "{map} - {event_type} - {date} {time}")}"></label><p class="panel-subtitle">Fields: {map}, {game}, {event_type}, {event_tags}, {date}, {time}, {result}, {video}, {clip_number}. Example: {map} - {event_tags} - {date} {time}</p><p class="panel-subtitle">Preview: <span id="clipNamePatternPreview"></span></p></section>
     <section class="settings-section"><h3>Final renders</h3><label class="field"><span>File stability wait (seconds)</span><input id="settingRenderStability" type="number" min="1" max="60" step="1" value="${Number(s.final_render_stability_seconds ?? 2)}"></label><label class="field"><span>Maximum folder depth</span><input id="settingRenderDepth" type="number" min="0" max="6" step="1" value="${Number(s.final_render_max_depth ?? 2)}"></label></section>
     <section class="settings-section"><h3>VEGAS project defaults</h3><label class="field"><span>Canvas width</span><input id="settingVegasWidth" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_width ?? 1080)}"></label><label class="field"><span>Canvas height</span><input id="settingVegasHeight" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_height ?? 1920)}"></label><label class="field"><span>Frame rate</span><input id="settingVegasFps" type="number" min="1" max="240" step="0.001" value="${Number(s.vegas_fps ?? 60)}"></label><label class="settings-row"><input id="settingSlowMotionHfr" type="checkbox" ${s.slow_motion_high_fps !== false ? "checked" : ""}> Use all high-frame-rate footage for slow motion</label><p class="panel-subtitle">A 120 FPS source plays at 0.25× in a 30 FPS project or 0.5× in a 60 FPS project. Sound is muted on slowed clips.</p></section>
     <section class="settings-section"><h3>Playback & display</h3><label class="field"><span>Preview volume</span><input id="settingPreviewVolume" type="range" min="0" max="1" step="0.05" value="${Number(s.preview_volume ?? 1)}"></label><label class="field"><span>Interface scale</span><input id="settingUiScale" type="number" min="0.8" max="1.5" step="0.05" value="${Number(s.ui_scale ?? 1)}"></label></section>
@@ -741,7 +754,7 @@ async function saveGlobalSettings(refresh=true){
 function updateClipNamePatternPreview(){
   const field = document.getElementById("settingClipNamePattern"), output = document.getElementById("clipNamePatternPreview");
   if (!field || !output) return;
-  output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1").replaceAll("{victim}", "ExampleEnemy");
+  output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1").replaceAll("{victim}", "");
 }
 async function refreshMatchSyncStatus(){
   const output = document.getElementById("matchSyncStatus"); if (!output || !matchAnalysisEnabled()) return;
@@ -1190,8 +1203,8 @@ function projectPayload(){
     name: projectName.value.trim() || "Untitled project",
     input_dir: projectInputFolders.value.trim(),
     work_dir: projectWorkFolder.value.trim(),
-    export_dir: projectExportFolder.value.trim() || "data",
-    vegas_json: projectVegasJson.value.trim() || "data/vegas_approved_highlights.json",
+    export_dir: projectExportFolder.value.trim(),
+    vegas_json: projectVegasJson.value.trim(),
     file_filters: projectFileFilters.value.trim() || ".mp4, .mkv, .mov, .m4v",
     vegas_project_path: document.getElementById("projectVegasProject").value.trim(),
     render_dirs: document.getElementById("projectRenderDirs").value.trim(),
@@ -1437,6 +1450,5 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/preview-tools.js"></script>
 <script src="/static/navigation-tools.js"></script>
 <script src="/static/panel-layout.js"></script>
-<script src="/static/combat-tools.js"></script>
 </body>
 </html>

@@ -1854,11 +1854,6 @@ svg.icon {
 #reviewPanelDivider::after { content:''; position:absolute; width:3rem; height:2px; background:#6e7887; top:calc(50% - 1px); left:calc(50% - 1.5rem); }
 #reviewPanelDivider:hover,#reviewPanelDivider:focus,#reviewPanelDivider.resizing { background:#34546f; outline:1px solid #8fc5ff; outline-offset:-1px; }
 #reviewLowerPanel .trim-shell { height:calc(var(--timeline-thumbnail-height,3.3rem) + 2.66667rem + 2px); }
-#combatSeedLayer { position:absolute; inset:0 0 2.83333rem; z-index:20; cursor:crosshair; background:#286ca822; border:2px dashed #a9d4ff; touch-action:none; color:white; padding:1rem; }
-.combat-review { margin-top:.75rem; }
-.combat-review .field { margin-top:.5rem; }
-.combat-review .actions { flex-wrap:wrap; }
-#combatTrackOverlay { position:absolute; border:2px solid #79db97; pointer-events:none; z-index:10; color:#d2ffe0; font-size:.8rem; }
 
 .detection-manager {
   width: min(42rem, 90vw);
@@ -1881,9 +1876,6 @@ svg.icon {
   overflow-wrap: anywhere;
 }
 
-#combatProgressPanel { margin: .45rem 0; }
-#combatProgress { display: block; width: 100%; accent-color: #528dcc; }
-#combatProgressDetail { color: var(--muted); }
 
 .export-filters label[hidden], .match-compact[hidden], .shortcut-row[hidden] { display: none; }
 .match-disabled :is(.export-header, .export-row) {

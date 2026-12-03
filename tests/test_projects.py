@@ -1,17 +1,34 @@
+import json
 import unittest
 from pathlib import Path
 
 from bf_highlight.db import add_highlight, connect, default_project_id, set_review, set_video_review_status, upsert_video
 from bf_highlight.export import export_vegas
-from bf_highlight.review.app import project_export_defaults
+from bf_highlight.config import PROJECT_RELATIVE_OUTPUTS, project_effective_paths
 
 
 class ProjectTests(unittest.TestCase):
-    def test_new_project_export_paths_are_isolated(self):
-        self.assertEqual(
-            ("exports/project_12", "data/projects/project_12/vegas_selected.json"),
-            project_export_defaults(12),
-        )
+    def test_projects_with_the_same_relative_paths_are_isolated(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = {"_root": str(root)}
+            for project_id, work_dir in ((1, ""), (2, "other-work")):
+                project = {
+                    "id": project_id, "work_dir": work_dir, "export_dir": "exports",
+                    "vegas_json": "state/selection.json", "vegas_project_path": "edits/linked.veg",
+                    "render_dirs": f"renders\n{root / 'absolute-render'}",
+                    "settings_json": json.dumps({PROJECT_RELATIVE_OUTPUTS: True}),
+                }
+                base = root / (work_dir or "data/projects/project_1")
+                self.assertEqual({
+                    "work_dir": str(base),
+                    "export_dir": str(base / "exports"),
+                    "vegas_json": str(base / "state" / "selection.json"),
+                    "vegas_project_path": str(base / "edits" / "linked.veg"),
+                    "render_dirs": [str(base / "renders"), str(root / "absolute-render")],
+                }, project_effective_paths(config, project))
 
     def _video(self, root: Path, name: str = "source.mp4") -> dict:
         return {

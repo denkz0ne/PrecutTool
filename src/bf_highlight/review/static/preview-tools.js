@@ -13,7 +13,6 @@ function fitPreviewPicture() {
   const aspect = player.videoWidth && player.videoHeight ? player.videoWidth / player.videoHeight : width / height;
   previewPicture.style.width = Math.min(1, height * aspect / width) * 100 + '%';
   previewPicture.style.height = Math.min(1, width / aspect / height) * 100 + '%';
-  player.dispatchEvent(new Event('previewgeometrychange'));
 }
 
 function clampPreviewCenter(scale, x, y) {
@@ -35,7 +34,6 @@ function setPreviewZoom(scale, x, y) {
     player.style.transform = 'translate(' + offsetX + '%, ' + offsetY + '%) scale(' + scale + ')';
   }
   previewPicture.classList.toggle('is-zoomed', scale > 1);
-  player.dispatchEvent(new Event('previewgeometrychange'));
 }
 
 function stopPreviewGesture() {

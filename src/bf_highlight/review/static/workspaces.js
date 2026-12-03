@@ -1866,7 +1866,7 @@ renderExportWorkspace = function () {
     document.getElementById("exportSummary").before(target);
   }
   const project = activeProject();
-  target.innerHTML = `<strong>VEGAS output</strong><br>${escapeHtml(project.export_dir || "data")}<br><span class="panel-subtitle">A unique project filename is created for each export.</span><br><button id="changeExportProjectSettings">Change project defaults</button>`;
+  target.innerHTML = `<strong>VEGAS output</strong><br>${escapeHtml(project.effective_paths?.export_dir || project.export_dir || "exports")}<br><span class="panel-subtitle">A unique project filename is created for each export.</span><br><button id="changeExportProjectSettings">Change project defaults</button>`;
   target.querySelector("button").onclick = () => {
     setWorkspace("projects");
     app.classList.add("project-details-open");

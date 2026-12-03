@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Resolve relative export, VEGAS JSON, linked project and render paths from the project work folder, with saved absolute destinations visible in Project settings. Preserve unchanged legacy destinations.
+- Remove advanced combat analysis, its optional model setup and job UI. Basic event detection remains available.
+
 - Desktop folder scans inventory paths first, reuse verified duplicate paths while their file metadata matches, and queue event detection as each new video is registered. SHA-256 is streamed directly from new source files and retained for exact relinking.
 - Review shows the source playhead timecode in the top toolbar with frame numbering at the source rate.
 - Drag a rectangle in the video preview for up to 8× zoom, drag again to pan, or right-click to restore the full view. Clip ranges and exports use the original source.

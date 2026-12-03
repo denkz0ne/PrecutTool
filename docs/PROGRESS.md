@@ -135,7 +135,7 @@ CI compatibility correction: the first exact-head GitHub run installed FastAPI0.
 
 ## Issue 28 automatic analysis follow-up (in progress)
 
-Added explicit isolated SAM2 setup, runtime protocol/cancellation, automatic candidate tracking, reverse/forward evidence, calibrated HUD analysis, native-frame refinement, optional pixel-font evidence, batch/after-basic scheduling and proposal review integration. Details and current release gates: [COMBAT_ANALYSIS.md](COMBAT_ANALYSIS.md).
+Added explicit isolated SAM2 setup, runtime protocol/cancellation, automatic candidate tracking, reverse/forward evidence, calibrated HUD analysis, native-frame refinement, optional pixel-font evidence, batch/after-basic scheduling and proposal review integration. This was subsequently retired by the owner.
 
 Actual standalone installation passed GPU image inference after supplying matching standard-library sources required by TorchScript. A real end-to-end encounter completed, conservatively leaving identity and response intervals unknown. Native 120 FPS refinement initially dropped jittered timestamps; it now retains every original frame and carries a verified object mask into each detail pass. Regression coverage protects against attaching reacquired masks or earlier disconnected visibility to a later target. The exact-shot diagnostic is positive; full real identity/interval and packaged release gates remain pending. No new release or issue closure is claimed.
 
@@ -182,3 +182,9 @@ The desktop inventories supported paths before opening new media. Known paths ar
 The Review toolbar shows source-relative frame timecode driven by the playhead and displayed frames. Integer rates above 100 FPS use three frame digits, and 29.97/59.94 FPS use drop-frame numbering.
 
 Preview zoom uses a clipped display transform. The drawn rectangle follows the pointer; the applied crop fits that rectangle at the source aspect ratio up to 8×, and pan stays inside the frame. Right-click and source changes restore the full view. Mouse stepping in the picture is replaced by these gestures; keyboard and transport frame controls remain available.
+
+### Project paths and basic detection
+
+- #28 and #29 were cancelled. Removed advanced combat analysis from Review, Settings, backend routes, model setup and packaging. Older profiles retain their saved media, events, clips, and export history.
+- #36 uses the project work folder for relative outputs and shows saved absolute paths. Untouched legacy destinations are retained when project settings are saved.
+- #37 remains open for owner verification on mapped and UNC SMB paths.
