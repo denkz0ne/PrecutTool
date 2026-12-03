@@ -1,0 +1,53 @@
+name: Publish PrecutTool 0.13.1
+
+on:
+  push:
+    branches: [release/publish-0.13.1]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.13.1
+      TARGET: 90868c8d527ceea74b3ccfee18fd9993f5618a78
+    steps:
+      - name: Verify the merged source and download the tested artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/commits/$TARGET" --jq .tree.sha)" = cb36fc7600b3c74fa06f2ddd1a181173a57e0743
+          gh run download 47190936297 --name PrecutTool-0.13.1-Windows-x64 --dir assets
+          cd assets
+          test -s PrecutTool-0.13.1-Setup-x64.exe
+          test -s PrecutTool-0.13.1-Portable-x64.exe
+          tr -d '\r' < SHA256SUMS-0.13.1.txt | sha256sum --check --strict
+      - name: Publish the verified installer and portable
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'END_NOTES'
+          ### Changes
+          - Compare library paths before opening recordings, skip known paths, cache verified duplicate paths, and queue event detection as new videos are registered. SHA-256 remains available for exact relinking.
+          - Show a source-relative frame timecode in the Review toolbar.
+          - Add a preview-only rectangle zoom up to 8×, drag-to-pan, and right-click reset. Cuts and exports retain the original picture.
+          
+          ### Windows x64
+          Download the Setup installer or the Portable EXE. SHA256SUMS-0.13.1.txt covers both files.
+          
+          ### Verification
+          Windows packaging, packaged preview verification, Chromium navigation settings, and 40 targeted Python tests passed. The full PR workflow stopped before the test suite because the pinned FFmpeg download returned 404. First and repeat scans over mapped SMB and UNC still need acceptance testing on a live share (#37).
+          
+          Source: #38.
+          END_NOTES
+          gh release create "$TAG" assets/PrecutTool-0.13.1-Setup-x64.exe assets/PrecutTool-0.13.1-Portable-x64.exe assets/SHA256SUMS-0.13.1.txt \
+            --target "$TARGET" --title "PrecutTool 0.13.1" --notes-file release-notes.md --draft
+          test "$(gh release view "$TAG" --json assets --jq '.assets | map(select(.state == "uploaded" and .size > 0)) | length')" -eq 3
+          gh release edit "$TAG" --draft=false
+          gh release view "$TAG" --json url,isDraft,tagName,assets
