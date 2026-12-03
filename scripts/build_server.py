@@ -42,8 +42,6 @@ command = [
     "scripts/BuildBlockFrontProject.cs;scripts",
     "--add-data",
     "scripts/ValidateVegasMarkers.cs;scripts",
-    "--add-data",
-    "--add-data",
     "scripts/desktop_backend.py",
 ]
 raise SystemExit(subprocess.run(command, env=os.environ.copy()).returncode)
