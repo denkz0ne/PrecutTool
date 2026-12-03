@@ -1,10 +1,5 @@
-/* Source-frame gestures and a geometry-only timeline viewport. */
-let previewGesture=null, frameKeyHold=null;
-function stopPreviewGesture(){
-  if(!previewGesture)return;
-  const gesture=previewGesture;previewGesture=null;clearTimeout(gesture.timer);clearInterval(gesture.interval);
-  if(player.hasPointerCapture(gesture.id))player.releasePointerCapture(gesture.id);
-}
+/* Source-frame shortcuts and a geometry-only timeline viewport. */
+let frameKeyHold=null;
 function stopFrameKeyHold(){if(frameKeyHold){clearInterval(frameKeyHold.interval);frameKeyHold=null;}}
 function stopNavigationHolds(){stopPreviewGesture();stopFrameKeyHold();}
 function stepSourceFrame(direction){
@@ -14,32 +9,6 @@ function stepSourceFrame(direction){
   player.currentTime=clampTime((frame+direction)*step);renderTimeline();
 }
 player.tabIndex=0;
-player.addEventListener('pointerdown',event=>{
-  if(![0,2].includes(event.button) || !currentVideo() || currentVideo().missing)return;
-  const prefs=navigationValues();
-  if(event.button===2 && prefs.preview_right_click_action==='context_menu')return;
-  if(event.button===0 && !prefs.preview_click_play_pause && !prefs.preview_mouse_frame_hold_enabled)return;
-  event.preventDefault();stopNavigationHolds();
-  player.focus({preventScroll:true});
-  const gesture={id:event.pointerId,button:event.button,source:currentSource,wasPlaying:!player.paused,held:false,timer:null,interval:null};previewGesture=gesture;
-  player.setPointerCapture(event.pointerId);
-  if(gesture.wasPlaying && (prefs.preview_click_play_pause || event.button===2))player.pause();
-  if(event.button===2)stepSourceFrame(-1);
-  if(!prefs.preview_mouse_frame_hold_enabled)return;
-  gesture.timer=setTimeout(()=>{
-    if(previewGesture!==gesture || currentSource!==gesture.source){stopPreviewGesture();return;}
-    gesture.held=true;stepSourceFrame(gesture.button===0?1:-1);
-    gesture.interval=setInterval(()=>stepSourceFrame(gesture.button===0?1:-1),prefs.preview_mouse_frame_interval_ms);
-  },prefs.preview_mouse_hold_delay_ms);
-});
-player.addEventListener('pointerup',event=>{
-  if(!previewGesture || previewGesture.id!==event.pointerId)return;
-  const toggle=navigationValues().preview_click_play_pause&&previewGesture.button===0&&!previewGesture.held&&!previewGesture.wasPlaying;
-  event.preventDefault();stopPreviewGesture();if(toggle)manualTogglePlay();
-});
-player.addEventListener('pointercancel',stopPreviewGesture);
-player.addEventListener('lostpointercapture',stopPreviewGesture);
-player.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();});
 document.addEventListener('keydown',event=>{
   if(event.key==='Escape'){stopNavigationHolds();return;}
   if(desktopWorkspace!=='review' || contextMenuState || isTextEntry(event.target) || event.target.closest('dialog,[role="dialog"],[role="menu"],[data-capturing]'))return;
@@ -111,7 +80,7 @@ renderTimeRuler=function(){
 const timelineBeforeNavigation=renderTimeline;
 renderTimeline=function(){
   if(zoomSource!==currentSource || zoomWorkspace!==desktopWorkspace){
-    stopNavigationHolds();if(zoomSource!==currentSource){timelineZoom=1;timelineViewport.scrollLeft=0;lastTimelineTime=NaN;}
+    stopNavigationHolds();if(zoomSource!==currentSource){resetPreviewZoom();timelineZoom=1;timelineViewport.scrollLeft=0;lastTimelineTime=NaN;}
     zoomSource=currentSource;zoomWorkspace=desktopWorkspace;
   }
   syncTimelineWidth();timelineBeforeNavigation();

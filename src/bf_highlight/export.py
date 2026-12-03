@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 
 VEGAS_CROSSFADE_SECONDS = 1.0
+_master_export_lock = Lock()
 
 
 def include_vegas_event_marker(marker: dict[str, Any]) -> bool:
@@ -16,39 +18,40 @@ def include_vegas_event_marker(marker: dict[str, Any]) -> bool:
 
 
 def export_master(conn: sqlite3.Connection, output_path: Path) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    videos = conn.execute("SELECT * FROM videos ORDER BY path").fetchall()
-    payload: dict[str, Any] = {"sources": []}
-    for video in videos:
-        highlights = conn.execute(
-            "SELECT * FROM highlights WHERE video_id = ? ORDER BY start",
-            (video["id"],),
-        ).fetchall()
-        payload["sources"].append({
-            "id": video["id"],
-            "source": video["path"],
-            "duration": video["duration"],
-            "fps": video["fps"],
-            "resolution": [video["width"], video["height"]],
-            "video_codec": video["video_codec"],
-            "audio_codec": video["audio_codec"],
-            "highlights": [
-                {
-                    "id": h["id"],
-                    "start": h["start"],
-                    "end": h["end"],
-                    "category": h["category"],
-                    "status": h["status"],
-                    "tags": h["tags"],
-                    "notes": h["notes"],
-                    "confidence": h["confidence"],
-                    "approved": None if h["approved"] is None else bool(h["approved"]),
-                    "kills": json.loads(h["kills_json"]),
-                }
-                for h in highlights
-            ],
-        })
-    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    with _master_export_lock:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        videos = conn.execute("SELECT * FROM videos ORDER BY path").fetchall()
+        payload: dict[str, Any] = {"sources": []}
+        for video in videos:
+            highlights = conn.execute(
+                "SELECT * FROM highlights WHERE video_id = ? ORDER BY start",
+                (video["id"],),
+            ).fetchall()
+            payload["sources"].append({
+                "id": video["id"],
+                "source": video["path"],
+                "duration": video["duration"],
+                "fps": video["fps"],
+                "resolution": [video["width"], video["height"]],
+                "video_codec": video["video_codec"],
+                "audio_codec": video["audio_codec"],
+                "highlights": [
+                    {
+                        "id": h["id"],
+                        "start": h["start"],
+                        "end": h["end"],
+                        "category": h["category"],
+                        "status": h["status"],
+                        "tags": h["tags"],
+                        "notes": h["notes"],
+                        "confidence": h["confidence"],
+                        "approved": None if h["approved"] is None else bool(h["approved"]),
+                        "kills": json.loads(h["kills_json"]),
+                    }
+                    for h in highlights
+                ],
+            })
+        output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def export_vegas(

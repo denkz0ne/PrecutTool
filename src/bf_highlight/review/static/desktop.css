@@ -357,14 +357,41 @@ svg.icon {
   border: 0;
   border-radius: 0;
 }
-.viewer video {
+.preview-viewport {
+  position: relative;
   flex: 1;
-  width: 100%;
+  min-width: 0;
   min-height: 0;
-  height: 0;
-  object-fit: contain;
+  overflow: hidden;
   background: #0f1011;
+}
+.preview-picture {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%);
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+.preview-picture.is-zoomed { cursor: grab; }
+.preview-picture.is-panning { cursor: grabbing; }
+.preview-picture #player {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
   border-radius: 0;
+  transform-origin: top left;
+}
+.preview-selection {
+  position: absolute;
+  border: 1px solid #e3efff;
+  background: #8bb5ff25;
+  pointer-events: none;
+  z-index: 12;
 }
 .transport {
   height: 2.83333rem;
@@ -1635,7 +1662,23 @@ svg.icon {
 #exportToolbar {
   display: none;
 }
-.app:not(.project-mode):not(.settings-mode):not(.export-mode) #clipToolbar,
+.app:not(.project-mode):not(.settings-mode):not(.export-mode) #clipToolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content minmax(max-content, 1fr);
+}
+#clipToolbar .toolbar-right {
+  justify-self: end;
+}
+.source-timecode {
+  order: 1;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.3rem;
+  background: #17191c;
+  color: #eef4fb;
+  font: 600 clamp(1.25rem, 2.2vw, 1.65rem)/1.15 "Cascadia Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .app.project-mode #projectToolbar,
 .app.settings-mode #settingsToolbar,
 .app.export-mode #exportToolbar {
