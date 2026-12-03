@@ -240,7 +240,14 @@
     </div>
     <div class="project-view" id="projectView"></div>
     <div class="settings-view" id="settingsView"></div>
-    <div class="viewer"><video id="player" controls></video></div>
+    <div class="viewer">
+      <div id="previewViewport" class="preview-viewport">
+        <div id="previewPicture" class="preview-picture">
+          <video id="player" controls draggable="false" aria-description="Drag to zoom or pan the preview. Right-click to reset zoom."></video>
+          <div id="previewSelection" class="preview-selection" hidden></div>
+        </div>
+      </div>
+    </div>
     <div class="timeline">
       <div class="timeline-head"><span>Timeline</span><span><span id="timecode" class="timecode">00:00:00.000</span> · <span id="clipCount">0 clips</span></span></div>
       <div class="trim-shell">
@@ -1427,6 +1434,7 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/flag-tools.js"></script>
 <script src="/static/context-tools.js"></script>
 <script src="/static/navigation-settings.js"></script>
+<script src="/static/preview-tools.js"></script>
 <script src="/static/navigation-tools.js"></script>
 <script src="/static/panel-layout.js"></script>
 <script src="/static/combat-tools.js"></script>

@@ -1,7 +1,7 @@
 /* One normalized preference object shared by preview and timeline interactions. */
-const navigationDefaults={preview_click_play_pause:true,preview_mouse_frame_hold_enabled:true,preview_mouse_hold_delay_ms:500,preview_mouse_frame_interval_ms:500,preview_right_click_action:'frame_back',preview_keyboard_frame_repeat_enabled:true,preview_keyboard_frame_interval_ms:100,timeline_wheel_zoom_enabled:true,timeline_wheel_zoom_sensitivity:.002,timeline_wheel_zoom_inverted:false,timeline_button_zoom_factor:1.5,timeline_ruler_min_tick_spacing:80,timeline_follow_paused_playhead:true};
-const navigationRanges={preview_mouse_hold_delay_ms:[100,3000],preview_mouse_frame_interval_ms:[20,2000],preview_keyboard_frame_interval_ms:[20,2000],timeline_wheel_zoom_sensitivity:[.0002,.01],timeline_button_zoom_factor:[1.05,4],timeline_ruler_min_tick_spacing:[30,240]};
-const navigationLabels={preview_click_play_pause:'Left click plays / pauses',preview_mouse_frame_hold_enabled:'Hold mouse to step source frames',preview_mouse_hold_delay_ms:'Mouse hold delay (ms)',preview_mouse_frame_interval_ms:'Mouse frame interval (ms)',preview_right_click_action:'Right click action',preview_keyboard_frame_repeat_enabled:'Hold frame shortcut to repeat',preview_keyboard_frame_interval_ms:'Keyboard frame interval (ms)',timeline_wheel_zoom_enabled:'Mouse wheel zoom',timeline_wheel_zoom_sensitivity:'Wheel zoom sensitivity (× default)',timeline_wheel_zoom_inverted:'Invert wheel zoom',timeline_button_zoom_factor:'Zoom button factor',timeline_ruler_min_tick_spacing:'Minimum ruler tick spacing (pixels)',timeline_follow_paused_playhead:'Follow off-screen playhead while paused'};
+const navigationDefaults={preview_click_play_pause:true,preview_keyboard_frame_repeat_enabled:true,preview_keyboard_frame_interval_ms:100,timeline_wheel_zoom_enabled:true,timeline_wheel_zoom_sensitivity:.002,timeline_wheel_zoom_inverted:false,timeline_button_zoom_factor:1.5,timeline_ruler_min_tick_spacing:80,timeline_follow_paused_playhead:true};
+const navigationRanges={preview_keyboard_frame_interval_ms:[20,2000],timeline_wheel_zoom_sensitivity:[.0002,.01],timeline_button_zoom_factor:[1.05,4],timeline_ruler_min_tick_spacing:[30,240]};
+const navigationLabels={preview_click_play_pause:'Left click plays / pauses',preview_keyboard_frame_repeat_enabled:'Hold frame shortcut to repeat',preview_keyboard_frame_interval_ms:'Keyboard frame interval (ms)',timeline_wheel_zoom_enabled:'Mouse wheel zoom',timeline_wheel_zoom_sensitivity:'Wheel zoom sensitivity (× default)',timeline_wheel_zoom_inverted:'Invert wheel zoom',timeline_button_zoom_factor:'Zoom button factor',timeline_ruler_min_tick_spacing:'Minimum ruler tick spacing (pixels)',timeline_follow_paused_playhead:'Follow off-screen playhead while paused'};
 let navigationPreferences={...navigationDefaults};
 if(typeof settingsCategories!=='undefined' && !settingsCategories.some(([key])=>key==='navigation'))settingsCategories.push(['navigation','Preview & timeline']);
 if(typeof filterSettingsCategories==='function'){
@@ -31,7 +31,6 @@ function applyNavigationPreferences(values){
     const value=values?.[key],range=navigationRanges[key];
     if(typeof defaultValue==='boolean' && typeof value==='boolean')normalized[key]=value;
     else if(range && typeof value==='number' && Number.isFinite(value) && value>=range[0] && value<=range[1] && (!Number.isInteger(defaultValue) || Number.isInteger(value)))normalized[key]=value;
-    else if(key==='preview_right_click_action' && ['frame_back','context_menu'].includes(value))normalized[key]=value;
   }
   navigationPreferences=normalized;
   if(typeof appSettings!=='undefined')appSettings.navigation_preferences={...normalized};
@@ -41,12 +40,11 @@ function renderNavigationSettings(){
   if(!settingsView)return;
   if(document.getElementById('navigationSettings')){syncNavigationSettingsCategory();return;}
   const section=document.createElement('section');section.id='navigationSettings';section.className='settings-section';section.dataset.category='navigation';
-  section.innerHTML='<h3>Preview & timeline</h3><p class="panel-subtitle">Frame steps always use source FPS. Frame and zoom shortcuts are configured in Keyboard shortcuts.</p>';
+  section.innerHTML='<h3>Preview & timeline</h3><p class="panel-subtitle">Drag the picture to zoom up to 8×. Drag a zoomed picture to pan, and right-click to reset. Frame shortcuts use source FPS.</p>';
   for(const [key,label] of Object.entries(navigationLabels)){
     const row=document.createElement('label');row.className='settings-row';const text=document.createElement('span');text.textContent=label;const value=navigationPreferences[key];
-    const input=document.createElement(key==='preview_right_click_action'?'select':'input');input.id=`navigation_${key}`;input.dataset.navigationKey=key;
-    if(key==='preview_right_click_action'){input.innerHTML='<option value="frame_back">Previous source frame</option><option value="context_menu">Video context menu</option>';input.value=value;}
-    else if(typeof value==='boolean'){input.type='checkbox';input.checked=value;}
+    const input=document.createElement('input');input.id=`navigation_${key}`;input.dataset.navigationKey=key;
+    if(typeof value==='boolean'){input.type='checkbox';input.checked=value;}
     else{input.type='number';const multiplier=key==='timeline_wheel_zoom_sensitivity'?.002:1;const [min,max]=navigationRanges[key].map(bound=>bound/multiplier);input.min=min;input.max=max;input.step=key==='timeline_wheel_zoom_sensitivity'?'.1':key==='timeline_button_zoom_factor'?'.05':'1';input.value=value/multiplier;input.title=`Supported range: ${min}–${max}`;}
     row.append(text,input);section.append(row);
   }
@@ -60,7 +58,7 @@ async function saveNavigationSettings(reset){
   const values={};
   if(!reset)for(const input of section.querySelectorAll('[data-navigation-key]')){
     if(!input.checkValidity()){input.reportValidity();status.textContent='Enter a value within the supported range.';return;}
-    values[input.dataset.navigationKey]=input.type==='checkbox'?input.checked:input.tagName==='SELECT'?input.value:Number(input.value)*(input.dataset.navigationKey==='timeline_wheel_zoom_sensitivity'?.002:1);
+    values[input.dataset.navigationKey]=input.type==='checkbox'?input.checked:Number(input.value)*(input.dataset.navigationKey==='timeline_wheel_zoom_sensitivity'?.002:1);
   }
   const buttons=section.querySelectorAll('button');buttons.forEach(button=>button.disabled=true);
   try{

@@ -200,18 +200,24 @@ setInterval(()=>{if (desktopWorkspace === 'review' && combatReview.open && [comb
 }},1500);
 renderCombatResult(true);
 
-const combatTrackOverlay=document.createElement('div');combatTrackOverlay.id='combatTrackOverlay';combatTrackOverlay.hidden=true;document.querySelector('.viewer').append(combatTrackOverlay);
+const combatTrackOverlay=document.createElement('div');combatTrackOverlay.id='combatTrackOverlay';combatTrackOverlay.hidden=true;previewPicture.append(combatTrackOverlay);
 function renderCombatTrack(){
  const job=combatCurrentJob,video=currentVideo(),track=job?.result?.track;
  if(desktopWorkspace!=='review'||job?.stale||job?.review?.state==='rejected'||job?.video_id!==video?.id||!track?.length){combatTrackOverlay.hidden=true;return;}
  const point=track.reduce((best,p)=>Math.abs(p.time_seconds-player.currentTime)<Math.abs(best.time_seconds-player.currentTime)?p:best,track[0]);
  const index=track.indexOf(point),before=index>0?point.time_seconds-track[index-1].time_seconds:0,after=index+1<track.length?track[index+1].time_seconds-point.time_seconds:0,interval=before&&after?Math.min(before,after):0;
  const offset=Math.abs(point.time_seconds-player.currentTime);if(offset>Math.max(frameStep()*1.5,.02,interval/2)){combatTrackOverlay.hidden=true;return;}
- const r=player.getBoundingClientRect(),viewer=document.querySelector('.viewer').getBoundingClientRect(),scale=Math.min(r.width/video.width,r.height/video.height),[x,y,w,h]=point.box;
- Object.assign(combatTrackOverlay.style,{left:`${r.left-viewer.left+(r.width-video.width*scale)/2+x*scale}px`,top:`${r.top-viewer.top+(r.height-video.height*scale)/2+y*scale}px`,width:`${w*scale}px`,height:`${h*scale}px`});
+ const r=player.getBoundingClientRect(),picture=previewPicture.getBoundingClientRect(),[x,y,w,h]=point.box;
+ if(!picture.width||!picture.height){combatTrackOverlay.hidden=true;return;}
+ Object.assign(combatTrackOverlay.style,{
+   left:100*(r.left-picture.left+x*r.width/video.width)/picture.width+'%',
+   top:100*(r.top-picture.top+y*r.height/video.height)/picture.height+'%',
+   width:100*w*r.width/video.width/picture.width+'%',
+   height:100*h*r.height/video.height/picture.height+'%'
+ });
  const label=job.review?.state==='accepted'?combatEffectiveValue(job,'victim_name')||'Confirmed target':'Target candidate';combatTrackOverlay.textContent=label+(interval>frameStep()*1.5?` · sampled ±${(interval*500).toFixed(0)} ms`:'');combatTrackOverlay.hidden=false;
 }
-player.addEventListener('timeupdate',renderCombatTrack);window.addEventListener('resize',renderCombatTrack);
+player.addEventListener('timeupdate',renderCombatTrack);player.addEventListener('previewgeometrychange',renderCombatTrack);window.addEventListener('resize',renderCombatTrack);
 
 function renderCombatAnchors(){
  const trim=document.getElementById('trim');if(!trim)return;

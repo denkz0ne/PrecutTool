@@ -180,3 +180,5 @@ The desktop scans the restored project once per launch. Known paths bypass probi
 The desktop inventories supported paths before opening new media. Known paths are skipped. Duplicate content can be recognized by filesystem identity or by SHA-256, with verified duplicate paths cached until their file metadata changes. New videos retain SHA-256 for exact relinking. Each import commits its queued detection job before the worker is notified.
 
 The Review toolbar shows source-relative frame timecode driven by the playhead and displayed frames. Integer rates above 100 FPS use three frame digits, and 29.97/59.94 FPS use drop-frame numbering.
+
+Preview zoom uses a clipped display transform. The drawn rectangle follows the pointer; the applied crop fits that rectangle at the source aspect ratio up to 8×, and pan stays inside the frame. Right-click and source changes restore the full view. Mouse stepping in the picture is replaced by these gestures; keyboard and transport frame controls remain available.
