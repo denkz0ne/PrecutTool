@@ -6,13 +6,15 @@ from typing import Annotated, Any
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from .export_assembly import AssemblyTrim
+from .export_assembly import AssemblyDraft, AssemblyTrim
+from .layout_presets import LayoutPreset, PresetEdit
 
 from .. import __version__
 
 MCP_MOUNT = "/agent"
 MCP_PATH = f"{MCP_MOUNT}/mcp"
 
+PresetID = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 PositiveID = Annotated[int, Field(gt=0)]
 Cursor = Annotated[int, Field(ge=0)]
 PageSize = Annotated[int, Field(ge=1, le=100)]
@@ -34,13 +36,13 @@ class QueueStatus(BaseModel):
     active: int
 
 
-def build_local_agent(projects, highlights, queue_status, videos, source_events, *, editor=None, thumbnail=None):
+def build_local_agent(projects, highlights, queue_status, videos, source_events, layouts, assemblies, *, editor=None, thumbnail=None):
     from mcp.server import MCPServer
 
     server = MCPServer("PrecutTool")
-    permissions = ["projects:read", "sources:read", "clips:read", "events:read", "detection:read"]
+    permissions = ["projects:read", "sources:read", "clips:read", "events:read", "detection:read", "layouts:read", "assemblies:read"]
     if editor:
-        permissions.extend(("clips:trim", "detection:queue"))
+        permissions.extend(("clips:trim", "detection:queue", "layouts:edit", "assemblies:edit"))
     if thumbnail:
         permissions.append("sources:preview")
 
@@ -82,7 +84,42 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
         events = _invoke(source_events, video_id)
         return _page(events, after_id, limit, ("id", "timestamp", "event_type", "confidence"))
 
+    @server.tool()
+    def list_layout_presets(after_id: PresetID | None = None, limit: PageSize = 25) -> dict[str, Any]:
+        """List active preset names, dimensions and revisions in ID order."""
+        rows = sorted(_invoke(layouts["list"]), key=lambda item: item["id"])
+        rows = [item for item in rows if after_id is None or item["id"] > after_id]
+        items = [{"id": item["id"], "revision": item["revision"],
+                  **{field: item["preset"][field] for field in ("name", "width", "height")}}
+                 for item in rows[:limit]]
+        return {"items": items, "next_after_id": items[-1]["id"] if len(rows) > limit else None}
+
+    @server.tool()
+    def read_layout_revision(preset_id: PresetID, revision: PositiveID) -> dict[str, Any]:
+        """Read a specific stored layout revision, even if it is now archived."""
+        return _invoke(layouts["read"], preset_id, revision)
+
+    @server.tool()
+    def read_assembly(project_id: PositiveID) -> AssemblyDraft:
+        """Read a project’s saved ordered assembly draft without exporting."""
+        return _invoke(assemblies["read"], project_id)
+
     if editor:
+        @server.tool()
+        def save_assembly(project_id: PositiveID, draft: AssemblyDraft) -> AssemblyDraft:
+            """Save an ordered assembly draft if its revision is current. Does not export."""
+            return _invoke(assemblies["save"], project_id, draft)
+
+        @server.tool()
+        def create_layout_preset(preset: LayoutPreset) -> dict[str, Any]:
+            """Create a validated new layout without altering existing presets."""
+            return _invoke(layouts["create"], preset)
+
+        @server.tool()
+        def update_layout_preset(preset_id: PresetID, edit: PresetEdit) -> dict[str, Any]:
+            """Save a new preset revision if the supplied revision is current."""
+            return _invoke(layouts["update"], preset_id, edit)
+
         @server.tool()
         def trim_clip(project_id: PositiveID, clip_id: PositiveID, bounds: AssemblyTrim) -> dict[str, Any]:
             """Update the original clip range in source seconds if its expected bounds still match."""
