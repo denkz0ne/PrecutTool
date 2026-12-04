@@ -9,9 +9,12 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from threading import Lock
 
 from . import __version__
-from .processing_policy import DecodeOptions
+from .processing_policy import DecodeOptions, Measurement
+
+_override_lock = Lock()
 
 
 def _workload_key(config, codec, width, height):
@@ -62,29 +65,123 @@ def persist_cpu_calibration(config, report, *, include_gpu=False):
     gpu = DecodeOptions(**accelerated) if accelerated else None
     hardware = gpu_fingerprint() if include_gpu else None
     path = _profile_file(config, report["codec"], report["width"], report["height"])
+    _write_json(path, {"schema": 1, "cpu_threads": options.threads, "benchmark": report,
+                       "accelerated": accelerated if hardware and gpu and gpu.adapter is not None else None,
+                       "gpu_checked": bool(include_gpu), "gpu_fingerprint": hardware})
+    return True
+
+
+def _write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
         with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as handle:
             temporary = Path(handle.name)
-            json.dump({"schema": 1, "cpu_threads": options.threads, "benchmark": report,
-                       "accelerated": accelerated if hardware and gpu and gpu.adapter is not None else None,
-                       "gpu_checked": bool(include_gpu),
-                       "gpu_fingerprint": hardware}, handle, allow_nan=False)
+            json.dump(data, handle, allow_nan=False)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return True
 
 
-def calibrated_cpu_options(config, codec, width, height):
+def load_processing_profile(config, codec, width, height):
     try:
         data = json.loads(_profile_file(config, codec, width, height).read_text(encoding="utf-8"))
         if data["schema"] == 1:
-            return DecodeOptions(threads=data["cpu_threads"])
+            DecodeOptions(threads=data["cpu_threads"])
+            return data
     except (OSError, KeyError, TypeError, ValueError):
         pass
-    return DecodeOptions()
+    return None
+
+
+def _override_file(config, codec, width, height):
+    return _profile_file(config, codec, width, height).with_suffix(".override.json")
+
+
+def _read_override(config, codec, width, height):
+    try:
+        row = json.loads(_override_file(config, codec, width, height).read_text(encoding="utf-8"))
+        if type(row["revision"]) is int and row["revision"] >= 0:
+            return row
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    return {"revision": 0, "options": None}
+
+
+def _verified_options(profile):
+    if not profile:
+        return []
+    verified = []
+    for row in profile.get("benchmark", {}).get("measurements", []):
+        try:
+            options = DecodeOptions(**row["options"])
+            sample = Measurement(options, tuple(row["seconds"]), row["matches_events"], row["verified_decode"])
+            if sample.stable() and (options.adapter is None or
+                (profile.get("gpu_fingerprint") and profile["gpu_fingerprint"] == gpu_fingerprint())):
+                verified.append(options)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return verified
+
+
+def _effective_override(config, codec, width, height, profile):
+    row = _read_override(config, codec, width, height)
+    if row.get("options"):
+        try:
+            options = DecodeOptions(**row["options"])
+            return options if options in _verified_options(profile) else None
+        except (ValueError, TypeError):
+            return None
+    return None
+
+
+def calibrated_cpu_options(config, codec, width, height):
+    profile = load_processing_profile(config, codec, width, height)
+    override = _effective_override(config, codec, width, height, profile)
+    if override is not None and override.adapter is None:
+        return override
+    return DecodeOptions(threads=profile["cpu_threads"]) if profile else DecodeOptions()
+
+
+def calibrated_gpu_options(config, codec, width, height):
+    profile = load_processing_profile(config, codec, width, height)
+    override = _effective_override(config, codec, width, height, profile)
+    if override is not None:
+        return override if override.adapter is not None else None
+    if not profile or not profile.get("accelerated") or not profile.get("gpu_fingerprint"):
+        return None
+    if profile["gpu_fingerprint"] != gpu_fingerprint():
+        return None
+    try:
+        options = DecodeOptions(**profile["accelerated"])
+        return options if options.adapter is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def processing_profile_summary(config, codec, width, height):
+    profile = load_processing_profile(config, codec, width, height)
+    row = _read_override(config, codec, width, height)
+    encode = lambda option: {"threads": option.threads, "adapter": option.adapter} if option else None
+    return {"workload": {"codec": codec, "width": width, "height": height},
+            "revision": row["revision"],
+            "override": encode(_effective_override(config, codec, width, height, profile)),
+            "verified_options": [encode(item) for item in _verified_options(profile)],
+            "cpu": encode(calibrated_cpu_options(config, codec, width, height)),
+            "gpu": encode(calibrated_gpu_options(config, codec, width, height))}
+
+
+def set_processing_override(config, codec, width, height, expected_revision, options):
+    with _override_lock:
+        current = _read_override(config, codec, width, height)
+        if current["revision"] != expected_revision:
+            raise ValueError("Processing profile revision changed. Read it again.")
+        if options is not None and options not in _verified_options(load_processing_profile(config, codec, width, height)):
+            raise ValueError("Choose a candidate verified on this workload and device.")
+        row = {"revision": expected_revision + 1,
+               "options": {"threads": options.threads, "adapter": options.adapter} if options else None}
+        _write_json(_override_file(config, codec, width, height), row)
+        return processing_profile_summary(config, codec, width, height)
