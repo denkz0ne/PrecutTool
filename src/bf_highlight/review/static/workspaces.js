@@ -198,6 +198,8 @@ function applyDesktopScale() {
   );
   document.documentElement.style.removeProperty("zoom");
   document.documentElement.style.setProperty("--ui-scale", String(scale));
+  const scaleLabel = document.getElementById("statusScaleValue");
+  if (scaleLabel) scaleLabel.textContent = `${Math.round(scale * 100)}%`;
   app.classList.toggle("compact-layout", innerWidth / scale <= 1278);
   app.classList.toggle("short-layout", innerHeight / scale <= 760);
   app.classList.toggle("narrow-layout", innerWidth / scale <= 1050);
@@ -542,6 +544,14 @@ function buildDesktopWorkspaces() {
     '<i id="globalStatusDot" class="status-indicator"></i><span id="appMessage" role="status" aria-live="polite">Loading project…</span><span class="status-project" id="statusProject"></span><span id="statusQueue"></span><button id="statusPause">Pause</button>';
   document.body.append(status);
   document.getElementById("statusPause").onclick = toggleDetectionQueue;
+  const scaleShortcut = document.createElement("div");
+  scaleShortcut.className = "status-scale";
+  scaleShortcut.setAttribute("aria-label", "Interface scale");
+  scaleShortcut.innerHTML = '<button id="statusScaleDown" type="button" title="Decrease text size" aria-label="Decrease text size">−</button><span id="statusScaleValue">100%</span><button id="statusScaleUp" type="button" title="Increase text size" aria-label="Increase text size">+</button><button id="statusScaleReset" type="button" title="Reset text size" aria-label="Reset text size">0</button>';
+  status.insertBefore(scaleShortcut, document.getElementById("statusPause"));
+  document.getElementById("statusScaleDown").onclick = () => window.adjustInterfaceScale(-0.05);
+  document.getElementById("statusScaleUp").onclick = () => window.adjustInterfaceScale(0.05);
+  document.getElementById("statusScaleReset").onclick = () => window.adjustInterfaceScale(0);
   for (const node of [statusLine, projectStatusLine])
     new MutationObserver(() => {
       if (node.textContent) {
@@ -1733,6 +1743,8 @@ window.adjustInterfaceScale = async function (step) {
   if (response.ok) {
     appSettings = await response.json();
     desktopPreviewScale = null;
+    const scaleLabel = document.getElementById("statusScaleValue");
+    if (scaleLabel) scaleLabel.textContent = `${Math.round(value * 100)}%`;
     const input = document.getElementById("settingUiScale");
     if (input) input.value = value;
     render();
