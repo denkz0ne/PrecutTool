@@ -1890,3 +1890,27 @@ svg.icon {
   grid-template-columns: 2.16667rem 5rem minmax(11.66667rem, 1.2fr) minmax(8.33333rem, 1fr)
     7.5rem 10.5rem 5rem 5.83333rem 2.5rem;
 }
+#layoutEditor {
+  width: min(94vw, 1220px);
+  max-height: 92vh;
+  overflow: auto;
+  padding: 18px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#layoutEditor::backdrop { background: rgb(0 0 0 / 65%); }
+.layout-bar { display: flex; align-items: end; gap: 8px; margin-block: 8px; }
+.layout-bar h2 { margin: 0 auto 0 0; }
+.layout-bar button { white-space: nowrap; }
+.layout-work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, .75fr) minmax(220px, .55fr); gap: 16px; }
+.layout-work h3 { margin: 8px 0; }
+.layout-work canvas { display: block; max-width: 100%; max-height: 60vh; height: auto; background: #070b13; touch-action: none; }
+.layout-fields, #layoutBounds { display: grid; gap: 8px; }
+#layoutBounds fieldset { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; border: 1px solid var(--line); }
+#layoutBounds input { padding: 4px; }
+@media (max-width: 780px) {
+  .layout-work { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .layout-fields { grid-column: 1 / -1; }
+}
