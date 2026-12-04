@@ -33,19 +33,37 @@ class NormalizedRect(BaseModel):
         return self
 
 
+class OutputRect(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    x: Annotated[float, Field(ge=-2048, lt=1, allow_inf_nan=False)]
+    y: Annotated[float, Field(ge=-2048, lt=1, allow_inf_nan=False)]
+    width: Annotated[float, Field(gt=0, le=2048, allow_inf_nan=False)]
+    height: Annotated[float, Field(gt=0, le=2048, allow_inf_nan=False)]
+
+    def rect(self) -> Rect:
+        return Rect(self.x, self.y, self.width, self.height)
+
+    @model_validator(mode="after")
+    def check_visibility(self):
+        if self.x + self.width <= 0 or self.y + self.height <= 0:
+            raise ValueError("Output layer must intersect the canvas")
+        return self
+
+
 class LayoutLayer(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     id: Title
     name: Title
     role: Literal["main", "overlay"]
     source: NormalizedRect
-    destination: NormalizedRect
+    destination: OutputRect
     fit: Literal["contain", "cover", "stretch"] = "contain"
     anchor: tuple[Unit, Unit] = (0.5, 0.5)
     opacity: Unit = 1
     enabled: bool = True
     source_aspect: Literal["free", "1:1", "4:3", "16:9", "2:3"] = Field(default="free", alias="sourceAspect")
-    destination_scale: Annotated[float, Field(ge=1, le=400, allow_inf_nan=False)] = Field(default=100, alias="destinationScale")
+    scale_basis: Literal["source_pixels"] | None = Field(default=None, alias="scaleBasis")
+    destination_scale: Annotated[float, Field(ge=0.01, le=400, allow_inf_nan=False)] = Field(default=100, alias="destinationScale")
 
 
 class LayoutPreset(BaseModel):
@@ -128,7 +146,7 @@ def install_layout_routes(app, connect_db):
         canvas = Frame(preset.width, preset.height)
         layers = [
             {"id": layer.id, "opacity": layer.opacity,
-             **asdict(resolve_layer(source, canvas, layer.source.rect(), layer.destination.rect(), layer.fit, layer.anchor))}
+             **asdict(resolve_layer(source, canvas, layer.source.rect(), layer.destination.rect(), layer.fit, layer.anchor, clip_to_canvas=True))}
             for layer in preset.layers if layer.enabled
         ]
         background = None
