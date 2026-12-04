@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from fractions import Fraction
+import hashlib
 import json
 from pathlib import Path
 from typing import Annotated
@@ -141,6 +142,10 @@ def resolve_assembly(db, project_id, draft, *, include_manifest=False):
         if include_manifest:
             if result[-1]["missing"]:
                 raise HTTPException(422, f"Source file missing for clip {row['id']}")
+            try:
+                source_stat = Path(row["path"]).stat()
+            except OSError as error:
+                raise HTTPException(422, f"Source unavailable for clip {row['id']}") from error
             manifest_layers = list(layers)
             if background:
                 manifest_layers.insert(0, {"name": "Layout background", "opacity": 1.0,
@@ -158,6 +163,7 @@ def resolve_assembly(db, project_id, draft, *, include_manifest=False):
                 "playback_rate": float(clip.playback_rate),
                 "mute_slow_motion_audio": clip.playback_rate != 1,
                 "layout": "assembly", "layers": manifest_layers, "event_markers": event_markers,
+                "source_size": source_stat.st_size, "source_mtime_ns": source_stat.st_mtime_ns,
             })
     if include_manifest:
         return {
@@ -167,6 +173,11 @@ def resolve_assembly(db, project_id, draft, *, include_manifest=False):
         }
     return {"fps": str(timing.fps), "width": canvas.width, "height": canvas.height,
             "end_frame": timing.clips[-1].end_frame, "items": result}
+
+
+def manifest_signature(manifest):
+    encoded = json.dumps(manifest, sort_keys=True, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def install_assembly_routes(app, connect_db):
@@ -207,7 +218,11 @@ def install_assembly_routes(app, connect_db):
         try:
             with db:
                 db.execute("BEGIN")
-                return resolve_assembly(db, project_id, draft)
+                preview = resolve_assembly(db, project_id, draft)
+                if not any(item["missing"] or not (item["layers"] or item["background"]) for item in preview["items"]):
+                    manifest = resolve_assembly(db, project_id, draft, include_manifest=True)
+                    preview["plan_id"] = manifest_signature(manifest)
+                return preview
         finally:
             db.close()
 
