@@ -45,7 +45,8 @@ def benchmark_processing(config: dict, source: Path, *, start: float = 0, second
     ffmpeg = config["paths"]["ffmpeg"]
     ffprobe = Path(config["paths"]["ffprobe"])
     baseline = DecodeOptions()
-    options = [baseline, DecodeOptions(min(4, os.cpu_count() or 2)), DecodeOptions(0)]
+    available = os.cpu_count() or 2
+    options = [baseline, DecodeOptions(min(4, available)), DecodeOptions(min(8, available)), DecodeOptions(0)]
     with TemporaryDirectory(prefix="precut-calibration-") as directory:
         excerpt = Path(directory) / "excerpt.mkv"
         subprocess.run(
