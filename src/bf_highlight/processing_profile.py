@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 from threading import Lock
 
@@ -40,18 +39,27 @@ def _profile_file(config, codec, width, height):
 def gpu_fingerprint():
     if os.name != "nt":
         return None
+    import winreg
+
+    adapters = []
     try:
-        output = subprocess.check_output(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-             "Get-CimInstance Win32_VideoController | Sort-Object PNPDeviceID | "
-             "Select-Object PNPDeviceID, DriverVersion | ConvertTo-Json -Compress"],
-            timeout=5, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
-        ).strip()
-        if output and b"PNPDeviceID" in output and b"DriverVersion" in output:
-            return hashlib.sha256(output).hexdigest()
-    except (OSError, subprocess.SubprocessError):
+        display_class = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, display_class) as root:
+            for index in range(winreg.QueryInfoKey(root)[0]):
+                key = winreg.EnumKey(root, index)
+                if not (len(key) == 4 and key.isdecimal()):
+                    continue
+                try:
+                    with winreg.OpenKey(root, key) as adapter:
+                        device = winreg.QueryValueEx(adapter, "MatchingDeviceId")[0]
+                        driver = winreg.QueryValueEx(adapter, "DriverVersion")[0]
+                        if isinstance(device, str) and isinstance(driver, str) and device and driver:
+                            adapters.append((key, device.casefold(), driver))
+                except OSError:
+                    continue
+    except OSError:
         return None
-    return None
+    return hashlib.sha256(json.dumps(sorted(adapters)).encode()).hexdigest() if adapters else None
 
 
 def persist_cpu_calibration(config, report, *, include_gpu=False):
