@@ -2057,7 +2057,7 @@ def create_app(config: dict) -> FastAPI:
                 image = thumbnail(video_id, seconds)
                 with Path(image.path).open("rb") as handle:
                     data = handle.read(1_048_577)
-                if len(data) > 1_048_576 or not data.startswith(b"\\xff\\xd8"):
+                if len(data) > 1_048_576 or not data.startswith(bytes((255, 216))):
                     raise HTTPException(422, "Unexpected source preview size or type.")
                 return data
             except OSError as error:
