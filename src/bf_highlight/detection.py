@@ -10,6 +10,8 @@ import cv2
 import numpy as np
 from rapidfuzz.distance import Levenshtein
 
+from .processing_policy import DecodeOptions
+
 
 _score_reader: Any = None
 DETECTOR_VERSION = "blockfront-score-hud-4"
@@ -257,9 +259,9 @@ def iter_score_hud_frames(
     x, y, crop_width, crop_height = score_hud_geometry(width, height, config["roi"]["score_hud"])
     ffmpeg = Path(config["paths"]["ffmpeg"])
     command = [str(ffmpeg), "-hide_banner", "-loglevel", "error"]
+    options = config.get("_decode_options", DecodeOptions())
     command.extend([
-        "-threads", "2",
-        "-filter_threads", "1",
+        *options.input_flags(),
         "-i",
         str(video_path),
         "-vf",
@@ -274,25 +276,38 @@ def iter_score_hud_frames(
     ])
     frame_size = crop_width * crop_height * 3
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    if process_started:
-        process_started(process)
-    assert process.stdout is not None
+    completed = False
     try:
+        if process_started:
+            process_started(process)
+        assert process.stdout is not None
         index = 0
         while True:
             if cancelled and cancelled():
-                process.terminate()
                 raise DetectionCancelled()
             raw = process.stdout.read(frame_size)
-            if len(raw) < frame_size:
+            if not raw:
                 break
+            if len(raw) != frame_size:
+                if cancelled and cancelled():
+                    raise DetectionCancelled()
+                raise RuntimeError(f"FFmpeg returned an incomplete score-HUD frame for {video_path}")
             frame = np.frombuffer(raw, dtype=np.uint8).reshape((crop_height, crop_width, 3))
             yield index / sample_fps, frame
             index += 1
+        if cancelled and cancelled():
+            raise DetectionCancelled()
+        code = process.wait(timeout=10)
+        completed = True
+        if code != 0:
+            raise RuntimeError(f"FFmpeg score-HUD decode failed for {video_path} (exit {code})")
     finally:
-        code = process.wait()
-        if code != 0 and not (cancelled and cancelled()):
-            raise RuntimeError(f"FFmpeg score-HUD decode failed for {video_path}")
+        if not completed:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+        if process.stdout is not None:
+            process.stdout.close()
 
 
 def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration: float, width: int, height: int, codec: str, cancelled: Callable[[], bool] | None = None, process_started: Callable[[subprocess.Popen], None] | None = None, diagnostic: Callable[[str], None] | None = None) -> list[dict[str, Any]]:
