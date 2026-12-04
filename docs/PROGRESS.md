@@ -188,3 +188,7 @@ Preview zoom uses a clipped display transform. The drawn rectangle follows the p
 The [verification record](EPICS_40_42_BASELINE.md) covers the initial VEGAS API audit, normalized layout geometry and tests, an isolated MCP SDK transport probe, and synthetic CPU/D3D11VA decode measurements. Native VEGAS roundtrip, MCP application integration, and end-to-end OCR benchmark parity are still open.
 
 The optional development MCP endpoint now mounts on the existing review backend at `/agent/mcp`. Its initial tools list projects and clips and report detection queue status using the same readers as the desktop API. A separate token enables it on loopback. Windows CI checks routing, authentication and live data against an isolated SQLite fixture.
+
+The Layouts dialog can edit and preview source and output rectangles from a Review frame. SQLite stores immutable preset revisions and the active revision, with stale-write protection and archive support. Assembly-to-VEGAS export remains separate from preset editing.
+
+The diagnostic `benchmark SOURCE` CLI runs the existing OCR and highlight assembly over an isolated excerpt. It validates D3D11VA decode, checks event and highlight parity, and compares repeatable results against the tuned CPU path. It emits a recommendation without changing production settings or writing project data.
