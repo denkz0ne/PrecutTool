@@ -414,8 +414,14 @@
     });
     canvas.addEventListener("pointerdown", event => {
       if (event.button !== 0 || busy) return;
-      const bounds = canvas.getBoundingClientRect();
+      const box = canvas.getBoundingClientRect();
+      const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
+      if (scale <= 0) return;
+      const width = canvas.width * scale, height = canvas.height * scale;
+      const bounds = { width, height, left: box.left + (box.width - width) / 2,
+        top: box.top + (box.height - height) / 2 };
       const start = point(event, bounds);
+      if (start.x < 0 || start.x > 1 || start.y < 0 || start.y > 1) return;
       const layer = draft.layers[layerIndex];
       const rect = { ...layer[key] };
       const right = rect.x + rect.width, bottom = rect.y + rect.height;
