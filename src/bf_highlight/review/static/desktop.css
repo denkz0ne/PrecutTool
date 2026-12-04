@@ -1910,7 +1910,12 @@ svg.icon {
 .layout-frame-control { display: flex; align-items: center; gap: 8px; padding-top: 8px; }
 .layout-frame-control input { flex: 1; min-width: 0; }
 #layoutStatus { margin: 0; min-height: 1.2em; }
-#exportAssembly { width: min(94vw, 1220px); max-height: 92vh; overflow: auto; padding: 18px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+#exportAssembly[hidden] { display: none; }
+#exportAssembly:not([hidden]) { position: fixed; inset: 0 0 2.25rem 6.33333rem; z-index: 44; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; padding: 14px 18px; color: var(--text); background: var(--bg); }
+.assembly-body { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 24%); }
+#assemblyItems { overflow: auto; align-content: start; }
+#assemblyItems li > div { grid-template-columns: minmax(6rem, 1fr) minmax(6rem, 1fr) repeat(4, auto); }
+@media (max-width: 780px) { #exportAssembly:not([hidden]) { inset-inline-start: 5.66667rem; } #assemblyItems li > div { display: flex; flex-wrap: wrap; } }
 #exportAssembly::backdrop { background: rgb(0 0 0 / 65%); }
 .assembly-check { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .assembly-check input { width: auto; }
