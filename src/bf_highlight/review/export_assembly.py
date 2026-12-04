@@ -1,0 +1,182 @@
+"""Persist ordered assembly drafts and resolve their current source clips."""
+from __future__ import annotations
+
+from dataclasses import asdict
+from fractions import Fraction
+import json
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from ..assembly_timing import AssemblyClip, plan_timing
+from ..layout_geometry import Frame, Rect, resolve_layer
+from .layout_presets import LayoutPreset, REVISION_PREFIX
+
+PositiveID = Annotated[int, Field(gt=0)]
+KEY = "export-assembly:"
+
+
+class AssemblyItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    clip_id: PositiveID
+    preset_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    preset_revision: PositiveID
+    preserve_frames: bool = False
+
+
+class AssemblyDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(default=0, ge=0)
+    items: list[AssemblyItem] = Field(default_factory=list, max_length=400)
+    fps: str | None = Field(default=None, pattern=r"^\d{1,6}(?:/\d{1,6})?$")
+    markers: bool = False
+
+    @model_validator(mode="after")
+    def validate_order(self):
+        if len({item.clip_id for item in self.items}) != len(self.items):
+            raise ValueError("A clip may only appear once in an assembly")
+        if self.fps is not None:
+            try:
+                valid_fps = 1 <= Fraction(self.fps) <= 240
+            except ZeroDivisionError:
+                valid_fps = False
+            if not valid_fps:
+                raise ValueError("Output FPS must be between 1 and 240")
+        return self
+
+
+def _project(db, project_id):
+    row = db.execute("SELECT id FROM projects WHERE id = ? AND archived = 0", (project_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Active project not found")
+
+
+def _draft(db, project_id):
+    _project(db, project_id)
+    row = db.execute("SELECT value_json FROM app_settings WHERE key = ?", (KEY + str(project_id),)).fetchone()
+    return AssemblyDraft.model_validate_json(row["value_json"]) if row else AssemblyDraft()
+
+
+def _sources_and_layouts(db, project_id, draft):
+    sources = []
+    layouts = {}
+    for item in draft.items:
+        row = db.execute(
+            """SELECT h.id, h.start, h.end, h.category, h.kills_json, v.path, v.fps, v.duration,
+                      v.width, v.height, v.audio_channels
+               FROM highlights h JOIN videos v ON v.id = h.video_id
+               WHERE h.id = ? AND v.project_id = ?""", (item.clip_id, project_id),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(409, f"Clip {item.clip_id} is no longer in this project")
+        sources.append(row)
+        key = f"{REVISION_PREFIX}{item.preset_id}:{item.preset_revision}"
+        if key not in layouts:
+            record = db.execute("SELECT value_json FROM app_settings WHERE key = ?", (key,)).fetchone()
+            if record is None:
+                raise HTTPException(409, f"Layout revision for clip {item.clip_id} is unavailable")
+            layouts[key] = LayoutPreset.model_validate(json.loads(record["value_json"])["preset"])
+    return sources, [layouts[f"{REVISION_PREFIX}{item.preset_id}:{item.preset_revision}"] for item in draft.items]
+
+
+def resolve_assembly(db, project_id, draft):
+    _project(db, project_id)
+    if not draft.items:
+        raise HTTPException(422, "Add at least one clip to the assembly")
+    rows, layouts = _sources_and_layouts(db, project_id, draft)
+    try:
+        timing = plan_timing(
+            [AssemblyClip(row["id"], Fraction(str(row["start"])), Fraction(str(row["end"])),
+                          Fraction(str(row["fps"])).limit_denominator(1001) if row["fps"] else None,
+                          item.preserve_frames) for row, item in zip(rows, draft.items)],
+            Fraction(draft.fps) if draft.fps is not None else None,
+        )
+    except (ValueError, ZeroDivisionError) as error:
+        raise HTTPException(422, str(error)) from error
+    if len({(preset.width, preset.height) for preset in layouts}) != 1:
+        raise HTTPException(422, "All presets in an assembly must use the same output dimensions")
+    canvas = Frame(layouts[0].width, layouts[0].height)
+    result = []
+    for row, layout, clip in zip(rows, layouts, timing.clips):
+        if row["end"] > row["duration"] + 0.001:
+            raise HTTPException(422, f"Clip {row['id']} ends outside of its source")
+        try:
+            source = Frame(row["width"], row["height"])
+        except ValueError as error:
+            raise HTTPException(422, f"Source dimensions unavailable for clip {row['id']}") from error
+        layers = [
+            {"id": layer.id, "name": layer.name, "opacity": layer.opacity,
+             **asdict(resolve_layer(source, canvas, layer.source.rect(), layer.destination.rect(), layer.fit, layer.anchor))}
+            for layer in layout.layers if layer.enabled
+        ]
+        main = next(layer for layer in layout.layers if layer.role == "main")
+        background = None if layout.background == "black" else asdict(
+            resolve_layer(source, canvas, main.source.rect(), Rect(0, 0, 1, 1), "cover")
+        )
+        markers = []
+        if draft.markers:
+            for event in json.loads(row["kills_json"]):
+                raw_position = event.get("time", event.get("timestamp"))
+                if raw_position is None:
+                    continue
+                position = Fraction(str(raw_position))
+                if clip.clip.source_in <= position < clip.clip.source_out:
+                    frame = min(clip.end_frame - 1, clip.first_frame + int(
+                        (position - clip.clip.source_in) * timing.fps / clip.playback_rate + Fraction(1, 2)
+                    ))
+                    markers.append({"frame": frame, "type": event["type"]})
+        result.append({
+            "id": row["id"], "name": row["category"], "missing": not Path(row["path"]).is_file(),
+            "first_frame": clip.first_frame, "end_frame": clip.end_frame, "playback_rate": str(clip.playback_rate),
+            "source_in": str(clip.clip.source_in), "source_out": str(clip.clip.source_out),
+            "layers": layers, "background": background, "background_mode": layout.background, "markers": markers,
+        })
+    return {"fps": str(timing.fps), "width": canvas.width, "height": canvas.height,
+            "end_frame": timing.clips[-1].end_frame, "items": result}
+
+
+def install_assembly_routes(app, connect_db):
+    router = APIRouter(prefix="/api/projects/{project_id}/assembly")
+
+    @router.get("")
+    def assembly(project_id: int):
+        db = connect_db()
+        try:
+            return _draft(db, project_id)
+        finally:
+            db.close()
+
+    @router.put("")
+    def save(project_id: int, draft: AssemblyDraft):
+        db = connect_db()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                prior = _draft(db, project_id)
+                if prior.revision != draft.revision:
+                    raise HTTPException(409, "Assembly was changed. Reload before saving.")
+                _sources_and_layouts(db, project_id, draft)
+                saved = draft.model_copy(update={"revision": prior.revision + 1})
+                db.execute(
+                    """INSERT INTO app_settings(key, value_json) VALUES (?, ?)
+                       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,
+                           updated_at=CURRENT_TIMESTAMP""",
+                    (KEY + str(project_id), saved.model_dump_json()),
+                )
+            return saved
+        finally:
+            db.close()
+
+    @router.post("/preflight")
+    def preflight(project_id: int, draft: AssemblyDraft):
+        db = connect_db()
+        try:
+            with db:
+                db.execute("BEGIN")
+                return resolve_assembly(db, project_id, draft)
+        finally:
+            db.close()
+
+    app.include_router(router)
