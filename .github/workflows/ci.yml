@@ -40,8 +40,18 @@ jobs:
       - run: npm ci
       - name: Install Python test dependencies
         run: py -3.12 -m pip install -e ".[dev,ocr]"
-      - name: Prepare bundled media tools
-        run: npm run prepare:ffmpeg
+      - name: Prepare FFmpeg for the synthetic test suite
+        shell: pwsh
+        run: |
+          choco install ffmpeg --version=9.0.2 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'CI FFmpeg installation failed' }
+          $tools = Join-Path $env:ChocolateyInstall 'lib/ffmpeg/tools'
+          $ffmpeg = Get-ChildItem -LiteralPath $tools -Recurse -File -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $ffmpeg) { throw 'CI FFmpeg executable was not found' }
+          $ffprobe = Join-Path $ffmpeg.DirectoryName 'ffprobe.exe'
+          if (-not (Test-Path -LiteralPath $ffprobe -PathType Leaf)) { throw 'CI FFprobe executable was not found' }
+          $destination = New-Item -ItemType Directory -Force -Path dist/ffmpeg
+          Copy-Item -LiteralPath $ffmpeg.FullName, $ffprobe -Destination $destination.FullName
       - name: Run Python suite
         run: py -3.12 -m pytest -q
       - name: Run desktop checks
@@ -53,7 +63,7 @@ jobs:
         shell: pwsh
         run: |
           $uiProfile = Join-Path $env:RUNNER_TEMP 'precut-ui-acceptance'
-          py -3.12 scripts/create_ui_fixture.py --root $uiProfile --ffmpeg dist/ffmpeg/ffmpeg.exe
+          py -3.12 scripts/create_ui_fixture.py --root $uiProfile --ffmpeg dist/ffmpeg/ffmpeg.exe --encoder libx264
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic fixture creation failed' }
           $env:PYTHONPATH = Join-Path $PWD 'src'
           $env:PRECUTTOOL_TEST_BROWSER = 'chromium'
