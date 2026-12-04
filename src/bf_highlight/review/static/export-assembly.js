@@ -5,6 +5,8 @@
   const presetBox = element("assemblyPreset");
   const itemsBox = element("assemblyItems");
   const fpsBox = element("assemblyFPS");
+  const widthBox = element("assemblyWidth");
+  const heightBox = element("assemblyHeight");
   const markersBox = element("assemblyMarkers");
   let projectId, draft, presets, marked, clips;
   let selectedClipId = null;
@@ -161,6 +163,8 @@
     element("assemblyPreflight").disabled = busy || !draft.items.length;
     markersBox.disabled = busy;
     fpsBox.disabled = busy;
+    widthBox.disabled = busy;
+    heightBox.disabled = busy;
     draft.items.forEach((clip, index) => {
       const row = document.createElement("li");
       const controls = document.createElement("div");
@@ -259,6 +263,8 @@
       [draft, presets] = await Promise.all([request(endpoint()), request("/api/layouts")]);
       presetBox.replaceChildren(...presets.map(preset => new Option(preset.preset.name, preset.id)));
       fpsBox.value = draft.fps || "";
+      widthBox.value = draft.output_width ?? "";
+      heightBox.value = draft.output_height ?? "";
       markersBox.checked = draft.markers;
       dirty = false;
       status.textContent = presets.length ? "" : "Create a layout preset before adding clips.";
@@ -283,10 +289,12 @@
     dirty ||= newItems.length > 0;
     render();
   });
-  for (const control of [fpsBox, markersBox]) control.addEventListener("input", () => { dirty = true; syncExportButton(); });
+  for (const control of [fpsBox, markersBox, widthBox, heightBox]) control.addEventListener("input", () => { dirty = true; syncExportButton(); });
 
   function payload() {
-    return { ...draft, fps: fpsBox.value.trim() || null, markers: markersBox.checked };
+    return { ...draft, fps: fpsBox.value.trim() || null, markers: markersBox.checked,
+      output_width: widthBox.value ? Number(widthBox.value) : null,
+      output_height: heightBox.value ? Number(heightBox.value) : null };
   }
   element("assemblySave").addEventListener("click", async () => {
     if (busy) return;
