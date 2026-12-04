@@ -3,8 +3,10 @@ import os
 import unittest
 import time
 from pathlib import Path
+from queue import Queue
 from threading import Event
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -212,6 +214,15 @@ class DetectionQueueControlTests(unittest.TestCase):
             logger = logging.getLogger(f"bf-highlight-detection-{config['paths']['database']}")
             second_call = Event()
             calls = []
+            initial_queue, retry_queue = Queue(), Queue()
+
+            def tracked_app(jobs):
+                with patch("bf_highlight.review.app.queue", SimpleNamespace(Queue=lambda: jobs)):
+                    return create_app(config)
+
+            def wait_for_cleanup(jobs):
+                with jobs.all_tasks_done:
+                    self.assertTrue(jobs.all_tasks_done.wait_for(lambda: jobs.unfinished_tasks == 0, timeout=5))
 
             def fail_once(*args, **kwargs):
                 calls.append(True)
@@ -223,7 +234,7 @@ class DetectionQueueControlTests(unittest.TestCase):
             try:
                 with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
                     with patch("bf_highlight.review.app.detect_video_events", side_effect=fail_once):
-                        with TestClient(create_app(config)) as client:
+                        with TestClient(tracked_app(initial_queue)) as client:
                             headers = {"Authorization": "Bearer test-only-token"}
                             db = connect(Path(config["paths"]["database"]))
                             video_id = upsert_video(db, {"path": str(root / "failure.mp4"), "sha256": "fail-once", "size_bytes": 1, "duration": 30, "fps": 30, "width": 320, "height": 180, "video_codec": "h264", "audio_codec": "aac", "audio_channels": 2})
@@ -248,7 +259,8 @@ class DetectionQueueControlTests(unittest.TestCase):
                                         break
                                     time.sleep(.025)
                                 self.assertIn("synthetic detector failure", error)
-                                with TestClient(create_app(config)) as restarted_client:
+                                wait_for_cleanup(initial_queue)
+                                with TestClient(tracked_app(retry_queue)) as restarted_client:
                                     state = restarted_client.get("/api/detections", headers=headers).json().get(str(video_id), {})
                                     self.assertEqual("failed", state["state"])
                                     self.assertEqual("synthetic detector failure", state["error"])
@@ -260,7 +272,7 @@ class DetectionQueueControlTests(unittest.TestCase):
                                         if state.get("state") == "complete":
                                             break
                                         time.sleep(.025)
-                                    time.sleep(.1)
+                                    wait_for_cleanup(retry_queue)
                                     self.assertEqual("complete", state["state"])
                                     self.assertEqual("", state["error"])
                                     self.assertEqual(2, len(calls))
