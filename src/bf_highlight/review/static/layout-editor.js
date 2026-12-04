@@ -180,16 +180,79 @@
     context.drawImage(frame, sx, sy, sw, sh, dx, dy, dw, dh);
   }
 
-  function outline(context, rect, w, h, resizeHandle = true) {
-    const x = rect.x * w, y = rect.y * h;
-    const width = rect.width * w, height = rect.height * h;
+  const resizeHandles = [
+    [-1, -1, "nwse"], [0, -1, "ns"], [1, -1, "nesw"],
+    [-1, 0, "ew"],                   [1, 0, "ew"],
+    [-1, 1, "nesw"], [0, 1, "ns"],   [1, 1, "nwse"],
+  ];
+
+  function handlePoint(rect, horizontal, vertical) {
+    return { x: rect.x + rect.width * (horizontal + 1) / 2,
+      y: rect.y + rect.height * (vertical + 1) / 2 };
+  }
+
+  function outline(context, rect, w, h) {
     context.strokeStyle = "#5bc8ff";
     context.lineWidth = 2;
-    context.strokeRect(x, y, width, height);
-    if (resizeHandle) {
-      context.fillStyle = "#5bc8ff";
-      context.fillRect(x + width - 8, y + height - 8, 8, 8);
+    context.strokeRect(rect.x * w, rect.y * h, rect.width * w, rect.height * h);
+    context.fillStyle = "#5bc8ff";
+    for (const [horizontal, vertical] of resizeHandles) {
+      const point = handlePoint(rect, horizontal, vertical);
+      context.fillRect(point.x * w - 4, point.y * h - 4, 8, 8);
     }
+  }
+
+  function resizeHandleAt(rect, point, bounds) {
+    let best = null, nearest = 10;
+    for (const handle of resizeHandles) {
+      const target = handlePoint(rect, handle[0], handle[1]);
+      if (target.x < 0 || target.x > 1 || target.y < 0 || target.y > 1) continue;
+      const distance = Math.hypot((point.x - target.x) * bounds.width, (point.y - target.y) * bounds.height);
+      if (distance < nearest) {
+        best = handle;
+        nearest = distance;
+      }
+    }
+    return best;
+  }
+
+  function resizeFromHandle(rect, handle, dx, dy, bounds, key, layer) {
+    const [horizontal, vertical] = handle;
+    const pinX = rect.x + rect.width * (1 - horizontal) / 2;
+    const pinY = rect.y + rect.height * (1 - vertical) / 2;
+    const limitX = horizontal < 0 ? pinX : horizontal > 0 ? 1 - pinX : 2 * Math.min(pinX, 1 - pinX);
+    const limitY = vertical < 0 ? pinY : vertical > 0 ? 1 - pinY : 2 * Math.min(pinY, 1 - pinY);
+    const requestedWidth = rect.width + horizontal * dx;
+    const requestedHeight = rect.height + vertical * dy;
+    const locked = key === "destination" || (layer.sourceAspect && layer.sourceAspect !== "free");
+    let width, height;
+    if (locked) {
+      let factor;
+      if (horizontal && vertical) {
+        const w = rect.width * bounds.width, h = rect.height * bounds.height;
+        factor = (requestedWidth * bounds.width * w + requestedHeight * bounds.height * h) / (w * w + h * h);
+      } else {
+        factor = horizontal ? requestedWidth / rect.width : requestedHeight / rect.height;
+      }
+      const baseline = sizeBasis(layer);
+      const maximum = key === "source" ? Math.min(limitX / rect.width, limitY / rect.height)
+        : Math.min(4 * baseline.width / (rect.width * draft.width),
+                   2048 / rect.width, 2048 / rect.height);
+      const minimum = key === "source" ? Math.min(maximum, Math.max(0.001 / rect.width, 0.001 / rect.height))
+        : Math.min(maximum, 0.0001 * baseline.width / (rect.width * draft.width));
+      factor = Math.max(minimum, Math.min(maximum, factor));
+      width = rect.width * factor;
+      height = rect.height * factor;
+    } else {
+      width = horizontal ? Math.max(Math.min(0.001, limitX), Math.min(limitX, requestedWidth)) : rect.width;
+      height = vertical ? Math.max(Math.min(0.001, limitY), Math.min(limitY, requestedHeight)) : rect.height;
+    }
+    const x = pinX - width * (1 - horizontal) / 2;
+    const y = pinY - height * (1 - vertical) / 2;
+    // Keep the resize pivot even if the growing part crosses the frame.
+    if (key === "destination" && (x >= 1 || y >= 1 || x + width <= 0 || y + height <= 0)) return null;
+    return { x: key === "source" ? Math.max(0, x) : x,
+      y: key === "source" ? Math.max(0, y) : y, width, height };
   }
 
   function drawSource() {
@@ -242,7 +305,7 @@
       drawVideo(context, layer.source, layer.destination, outputCanvas.width, outputCanvas.height, layer.fit, layer.anchor);
       context.restore();
     }
-    outline(context, draft.layers[layerIndex].destination, outputCanvas.width, outputCanvas.height, false);
+    outline(context, draft.layers[layerIndex].destination, outputCanvas.width, outputCanvas.height);
   }
 
   function schedulePreview() {
@@ -505,28 +568,40 @@
       x: (event.clientX - bounds.left) / bounds.width,
       y: (event.clientY - bounds.top) / bounds.height,
     });
-    canvas.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || busy) return;
+    function imageBounds() {
       const box = canvas.getBoundingClientRect();
       const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
-      if (scale <= 0) return;
+      if (scale <= 0) return null;
       const width = canvas.width * scale, height = canvas.height * scale;
-      const bounds = { width, height, left: box.left + (box.width - width) / 2,
+      return { width, height, left: box.left + (box.width - width) / 2,
         top: box.top + (box.height - height) / 2 };
+    }
+
+    canvas.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || busy) return;
+      const bounds = imageBounds();
+      if (!bounds) return;
       const start = point(event, bounds);
       if (start.x < 0 || start.x > 1 || start.y < 0 || start.y > 1) return;
       const layer = draft.layers[layerIndex];
       const rect = { ...layer[key] };
       const right = rect.x + rect.width, bottom = rect.y + rect.height;
       const inside = start.x >= rect.x && start.x <= right && start.y >= rect.y && start.y <= bottom;
-      const resize = key === "source" && inside && Math.abs(start.x - right) <= 14 / bounds.width && Math.abs(start.y - bottom) <= 14 / bounds.height;
-      const draw = key === "source" && !inside;
+      const resize = resizeHandleAt(rect, start, bounds);
+      const draw = key === "source" && !inside && !resize;
       if (!resize && !inside && !draw) return;
       drag = { start, bounds, layer, rect, resize, draw, id: event.pointerId };
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", event => {
-      if (!drag || drag.id !== event.pointerId) return;
+      if (!drag) {
+        const bounds = imageBounds();
+        const rect = draft.layers[layerIndex][key];
+        const cursor = bounds && resizeHandleAt(rect, point(event, bounds), bounds);
+        canvas.style.cursor = cursor ? cursor[2] + "-resize" : key === "source" ? "crosshair" : "move";
+        return;
+      }
+      if (drag.id !== event.pointerId) return;
       const { start, bounds, layer, rect, resize, draw } = drag;
       const now = point(event, bounds);
       if (!drag.checkpoint) { checkpoint(); drag.checkpoint = true; }
@@ -553,14 +628,13 @@
           width, height,
         };
       } else if (resize) {
-        let width = clamp(rect.width + (now.x - start.x), 0.01, 1 - rect.x);
-        let height = clamp(rect.height + (now.y - start.y), 0.01, 1 - rect.y);
-        if (enforce) {
-          const size = sourceSize();
-          height = width * size.width / (aspect * size.height);
-          if (height > 1 - rect.y) { height = 1 - rect.y; width = height * aspect * size.height / size.width; }
+        const next = resizeFromHandle(rect, resize, now.x - start.x, now.y - start.y, bounds, key, layer);
+        if (!next) return;
+        layer[key] = next;
+        if (key === "destination") {
+          layer.destinationScale = Math.max(0.01, Math.min(400, getScale(layer)));
+          layer.scaleBasis = "source_pixels";
         }
-        layer[key] = { ...rect, width, height };
       } else {
         const moved = {
           ...rect,
