@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from rapidfuzz.distance import Levenshtein
 
-from .processing_policy import DecodeOptions
+from .processing_profile import calibrated_cpu_options
 
 
 _score_reader: Any = None
@@ -259,7 +259,9 @@ def iter_score_hud_frames(
     x, y, crop_width, crop_height = score_hud_geometry(width, height, config["roi"]["score_hud"])
     ffmpeg = Path(config["paths"]["ffmpeg"])
     command = [str(ffmpeg), "-hide_banner", "-loglevel", "error"]
-    options = config.get("_decode_options", DecodeOptions())
+    options = config.get("_decode_options")
+    if options is None:
+        options = calibrated_cpu_options(config, codec, width, height)
     command.extend([
         *options.input_flags(),
         "-i",
