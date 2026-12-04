@@ -46,6 +46,9 @@ def command_scan(args: argparse.Namespace) -> int:
 
 
 def detect_rows(conn, config: dict, rows, diagnostic=None) -> None:
+    from .db import get_app_settings
+
+    config = {**config, "_gpu_requested": get_app_settings(conn)["processing_gpu"]}
     for index, row in enumerate(rows, 1):
         path = Path(row["path"])
         print(f"[{index}/{len(rows)}] detecting: {path.name}")
@@ -86,8 +89,8 @@ def command_benchmark(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     try:
         report = benchmark_processing(config, Path(args.source), start=args.start, seconds=args.seconds)
-        if args.save_cpu_profile:
-            report["cpu_profile_saved"] = persist_cpu_calibration(config, report)
+        if args.save_cpu_profile or args.save_processing_profile:
+            report["profile_saved"] = persist_cpu_calibration(config, report, include_gpu=args.save_processing_profile)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"Calibration failed: {exc}", file=sys.stderr)
         return 1
@@ -267,6 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("source")
     benchmark.add_argument("--start", type=float, default=0)
     benchmark.add_argument("--seconds", type=float, default=12)
+    benchmark.add_argument("--save-processing-profile", action="store_true", help="Save verified CPU and GPU recommendations.")
     benchmark.add_argument("--save-cpu-profile", action="store_true", help="Save a verified CPU recommendation for this workload.")
     benchmark.set_defaults(func=command_benchmark)
     review = sub.add_parser("review", help="Start local highlight review UI.")
