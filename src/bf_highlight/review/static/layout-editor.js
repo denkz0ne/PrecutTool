@@ -1,3 +1,4 @@
+Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 (() => {
   const element = id => document.getElementById(id);
   const dialog = element("layoutEditor");
@@ -145,15 +146,23 @@
     element("layoutOrientation").textContent = portrait ? "Portrait" : "Landscape";
   }
 
-  function drawVideo(context, source, destination, xScale, yScale) {
+  function drawVideo(context, source, destination, xScale, yScale, fit = "stretch") {
     if (!frame) return;
-    context.drawImage(
-      frame,
-      source.x * frame.width, source.y * frame.height,
-      source.width * frame.width, source.height * frame.height,
-      destination.x * xScale, destination.y * yScale,
-      destination.width * xScale, destination.height * yScale,
-    );
+    let sx = source.x * frame.width, sy = source.y * frame.height;
+    let sw = source.width * frame.width, sh = source.height * frame.height;
+    const dx = destination.x * xScale, dy = destination.y * yScale;
+    const dw = destination.width * xScale, dh = destination.height * yScale;
+    if (fit === "contain") {
+      const scale = Math.min(dw / sw, dh / sh), w = sw * scale, h = sh * scale;
+      context.drawImage(frame, sx, sy, sw, sh, dx + (dw - w) / 2, dy + (dh - h) / 2, w, h);
+      return;
+    }
+    if (fit === "cover") {
+      const targetAspect = dw / dh, sourceAspect = sw / sh;
+      if (sourceAspect > targetAspect) { const nw = sh * targetAspect; sx += (sw - nw) / 2; sw = nw; }
+      else { const nh = sw / targetAspect; sy += (sh - nh) / 2; sh = nh; }
+    }
+    context.drawImage(frame, sx, sy, sw, sh, dx, dy, dw, dh);
   }
 
   function outline(context, rect, w, h) {
@@ -185,14 +194,14 @@
     if (frame && main && draft.background !== "black") {
       context.save();
       if (draft.background === "main_blur") context.filter = "blur(12px)";
-      drawVideo(context, main.source, fullCanvas, outputCanvas.width, outputCanvas.height);
+      drawVideo(context, main.source, fullCanvas, outputCanvas.width, outputCanvas.height, "cover");
       context.restore();
     }
     for (const layer of draft.layers) {
       if (layer.role === "background" || layer.enabled === false) continue;
       context.save();
       context.globalAlpha = layer.opacity;
-      drawVideo(context, layer.source, layer.destination, outputCanvas.width, outputCanvas.height);
+      drawVideo(context, layer.source, layer.destination, outputCanvas.width, outputCanvas.height, layer.fit);
       context.restore();
     }
     outline(context, draft.layers[layerIndex].destination, outputCanvas.width, outputCanvas.height);
@@ -254,7 +263,9 @@
       changed();
     });
   }
-  element("layoutSnap").addEventListener("change", () => {});
+  element("layoutSnap").addEventListener("change", () => {
+    status.textContent = element("layoutSnap").checked ? "Snapping enabled." : "Snapping disabled.";
+  });
 
   function updateFrameFromPlayer() {
     if (!player.videoWidth || !player.videoHeight) return;
@@ -264,6 +275,8 @@
     canvas.getContext("2d").drawImage(player, 0, 0);
     frame = canvas;
     sourceCanvas.height = Math.round(sourceCanvas.width * frame.height / frame.width);
+    const time = element("layoutFrameTime");
+    if (time) time.value = `${Math.floor(player.currentTime / 60).toString().padStart(2, "0")}:${Math.floor(player.currentTime % 60).toString().padStart(2, "0")}`;
     draft.layers.forEach(layer => updateDestinationFromSource(layer));
     schedulePreview();
   }
@@ -282,20 +295,20 @@
     seek.value = String(Number(player.currentTime || 0));
     seek.oninput = () => { player.currentTime = Number(seek.value); };
     player.addEventListener("seeked", updateFrameFromPlayer);
-    dialog.showModal();
+    dialog.hidden = false;
+    document.getElementById("app").classList.add("layout-mode");
     try { await loadPresets(selected?.id); } catch (error) { status.textContent = error.message; }
   });
   element("layoutClose").addEventListener("click", () => {
-    if (!busy && discardEdits()) dialog.close();
+    if (!busy && discardEdits()) closeEditor();
   });
-  dialog.addEventListener("cancel", event => {
-    if (busy || !discardEdits()) event.preventDefault();
-  });
-  dialog.addEventListener("close", () => {
+  function closeEditor() {
+    dialog.hidden = true;
+    document.getElementById("app").classList.remove("layout-mode");
     player.removeEventListener("seeked", updateFrameFromPlayer);
     frame = null;
     if (previewFrame) cancelAnimationFrame(previewFrame);
-  });
+  }
   presetList.addEventListener("change", () => {
     if (busy || !discardEdits()) {
       presetList.value = selected?.id || "";
@@ -470,3 +483,4 @@
   bindCanvas(outputCanvas, "destination");
   loadPresets().catch(error => { status.textContent = error.message; });
 })();
+
