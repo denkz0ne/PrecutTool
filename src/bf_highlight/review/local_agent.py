@@ -1,7 +1,7 @@
 """Local agent tools over the same application services as the desktop API."""
 from contextlib import asynccontextmanager
 import json
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -36,13 +36,15 @@ class QueueStatus(BaseModel):
     active: int
 
 
-def build_local_agent(projects, highlights, queue_status, videos, source_events, layouts, assemblies, *, editor=None, thumbnail=None):
+def build_local_agent(projects, highlights, queue_status, videos, source_events, layouts, assemblies, *, editor=None, thumbnail=None, doctor=None):
     from mcp.server import MCPServer
 
     server = MCPServer("PrecutTool")
     permissions = ["projects:read", "sources:read", "clips:read", "events:read", "detection:read", "layouts:read", "assemblies:read"]
     if editor:
         permissions.extend(("clips:trim", "detection:queue", "layouts:edit", "assemblies:edit"))
+    if doctor:
+        permissions.append("diagnostics:read")
     if thumbnail:
         permissions.append("sources:preview")
 
@@ -134,6 +136,17 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
         def cancel_detection(video_id: PositiveID) -> dict[str, Any]:
             """Cancel the queued or running detection job for this source."""
             return json.loads(_invoke(editor["cancel"], video_id).body)
+
+        @server.tool()
+        def set_clip_review_flag(clip_id: PositiveID, status: Literal["draft", "candidate", "selected", "rejected"]) -> dict[str, Any]:
+            """Set an explicit Review flag on a clip without changing its bounds, tags or notes."""
+            return _invoke(editor["flag"], clip_id, {"status": status})
+
+    if doctor:
+        @server.tool()
+        def get_processing_diagnostics() -> dict[str, Any]:
+            """Report local detector and runtime health without paths, secrets or media."""
+            return _invoke(doctor)
 
     if thumbnail:
         from mcp.server.mcpserver import Image
