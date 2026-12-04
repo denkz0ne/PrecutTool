@@ -6,7 +6,8 @@
   const itemsBox = element("assemblyItems");
   const fpsBox = element("assemblyFPS");
   const markersBox = element("assemblyMarkers");
-  let projectId, draft, presets, marked, labels;
+  let projectId, draft, presets, marked, clips;
+  let selectedClipId = null;
   let busy = false;
   let dirty = false;
   let checkedPlan = null;
@@ -38,9 +39,26 @@
     return control;
   }
 
+  function selectedClip() {
+    return draft?.items.some(item => item.clip_id === selectedClipId) ? clips.get(selectedClipId) : null;
+  }
+
+  function renderTrim() {
+    const clip = selectedClip();
+    const inspector = element("assemblyTrim");
+    inspector.hidden = !clip;
+    inspector.disabled = busy;
+    if (clip) {
+      element("assemblyClipTitle").textContent = clip.category;
+      element("assemblyClipIn").value = clip.start;
+      element("assemblyClipOut").value = clip.end;
+    }
+  }
+
   function render() {
     itemsBox.replaceChildren();
     syncExportButton();
+    renderTrim();
     if (!draft) return;
     element("assemblyAdd").disabled = busy || !marked.length || !presetBox.value;
     element("assemblySave").disabled = busy;
@@ -50,8 +68,10 @@
     draft.items.forEach((clip, index) => {
       const row = document.createElement("li");
       const controls = document.createElement("div");
-      const title = document.createElement("strong");
-      title.textContent = labels.get(clip.clip_id) || `Clip ${clip.clip_id}`;
+      const title = button(clips.get(clip.clip_id)?.category || `Clip ${clip.clip_id}`, false, () => {
+        selectedClipId = clip.clip_id;
+        renderTrim();
+      });
       const layout = document.createElement("select");
       const selection = `${clip.preset_id}:${clip.preset_revision}`;
       layout.setAttribute("aria-label", `Layout for ${title.textContent}`);
@@ -104,7 +124,8 @@
     checkedPlan = null;
     syncExportButton();
     marked = [...exportSelection];
-    labels = new Map(projectItems().map(clip => [clip.id, clip.category]));
+    clips = new Map(projectItems().map(clip => [clip.id, clip]));
+    selectedClipId = null;
     status.textContent = "Loading assembly…";
     [element("assemblyAdd"), element("assemblySave"), element("assemblyPreflight")].forEach(control => { control.disabled = true; });
     busy = true;
@@ -167,6 +188,30 @@
     } catch (error) { status.textContent = error.message; }
     finally { busy = false; render(); }
   });
+  element("assemblySaveTrim").addEventListener("click", async () => {
+    const clip = selectedClip();
+    const start = element("assemblyClipIn").valueAsNumber;
+    const end = element("assemblyClipOut").valueAsNumber;
+    if (!clip || busy) return;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+      status.textContent = "Enter a valid source time range.";
+      return;
+    }
+    busy = true;
+    checkedPlan = null;
+    render();
+    try {
+      const updated = await request(endpoint() + "/clips/" + clip.id + "/trim", "PATCH", {
+        start, end, expected_start: clip.start, expected_end: clip.end,
+      });
+      clips.set(clip.id, { ...clip, ...updated });
+      await loadData();
+      status.textContent = "Clip range saved in Review.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally { busy = false; render(); }
+  });
+
   exportButton.addEventListener("click", async () => {
     syncExportButton();
     if (exportButton.disabled) return;
