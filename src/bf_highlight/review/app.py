@@ -369,6 +369,7 @@ def detect_video_events(conn, config: dict, video_id: int, cancelled=None, proce
     if not video:
         raise ValueError("Video not found")
     config = detection_config(conn, config, int(video["project_id"]))
+    config = {**config, "_gpu_requested": get_app_settings(conn)["processing_gpu"]}
     events = scan_video(
         Path(video["path"]),
         int(video["id"]),
