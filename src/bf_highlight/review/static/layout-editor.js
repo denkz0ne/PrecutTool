@@ -3,6 +3,7 @@
   const dialog = element("layoutEditor");
   const sourceCanvas = element("layoutSource");
   const outputCanvas = element("layoutOutput");
+  const blurCanvas = document.createElement("canvas");
   const presetList = element("layoutPresetList");
   const layerList = element("layoutLayerList");
   const status = element("layoutStatus");
@@ -100,6 +101,7 @@
     for (const layer of draft.layers) {
       layer.sourceAspect ||= "free";
       if (!record) updateDestinationFromSource(layer);
+      else if (!layer.scaleBasis) layer.destinationScale = Math.max(0.01, Math.min(400, getScale(layer)));
     }
     dirty = false;
     renderFields();
@@ -149,7 +151,7 @@
     element("layoutOrientation").textContent = portrait ? "Portrait" : "Landscape";
   }
 
-  function drawVideo(context, source, destination, xScale, yScale, fit = "stretch") {
+  function drawVideo(context, source, destination, xScale, yScale, fit = "stretch", anchor = [0.5, 0.5]) {
     if (!frame) return;
     let sx = source.x * frame.width, sy = source.y * frame.height;
     let sw = source.width * frame.width, sh = source.height * frame.height;
@@ -157,13 +159,13 @@
     const dw = destination.width * xScale, dh = destination.height * yScale;
     if (fit === "contain") {
       const scale = Math.min(dw / sw, dh / sh), w = sw * scale, h = sh * scale;
-      context.drawImage(frame, sx, sy, sw, sh, dx + (dw - w) / 2, dy + (dh - h) / 2, w, h);
+      context.drawImage(frame, sx, sy, sw, sh, dx + (dw - w) * anchor[0], dy + (dh - h) * anchor[1], w, h);
       return;
     }
     if (fit === "cover") {
       const targetAspect = dw / dh, sourceAspect = sw / sh;
-      if (sourceAspect > targetAspect) { const nw = sh * targetAspect; sx += (sw - nw) / 2; sw = nw; }
-      else { const nh = sw / targetAspect; sy += (sh - nh) / 2; sh = nh; }
+      if (sourceAspect > targetAspect) { const nw = sh * targetAspect; sx += (sw - nw) * anchor[0]; sw = nw; }
+      else { const nh = sw / targetAspect; sy += (sh - nh) * anchor[1]; sh = nh; }
     }
     context.drawImage(frame, sx, sy, sw, sh, dx, dy, dw, dh);
   }
@@ -187,6 +189,30 @@
     outline(context, draft.layers[layerIndex].source, sourceCanvas.width, sourceCanvas.height);
   }
 
+  function drawBackground(context, source, width, height, blur) {
+    if (!blur) {
+      drawVideo(context, source, full(), width, height, "cover");
+      return;
+    }
+    const pad = 36;
+    if (blurCanvas.width !== width + 2 * pad) blurCanvas.width = width + 2 * pad;
+    if (blurCanvas.height !== height + 2 * pad) blurCanvas.height = height + 2 * pad;
+    const padded = blurCanvas.getContext("2d");
+    padded.save();
+    padded.translate(pad, pad);
+    drawVideo(padded, source, full(), width, height, "cover");
+    padded.restore();
+    // Extend the edge pixels before blurring so the filter never samples transparent margins.
+    padded.drawImage(blurCanvas, pad, pad, 1, height, 0, pad, pad, height);
+    padded.drawImage(blurCanvas, pad + width - 1, pad, 1, height, pad + width, pad, pad, height);
+    padded.drawImage(blurCanvas, 0, pad, blurCanvas.width, 1, 0, 0, blurCanvas.width, pad);
+    padded.drawImage(blurCanvas, 0, pad + height - 1, blurCanvas.width, 1, 0, pad + height, blurCanvas.width, pad);
+    context.save();
+    context.filter = "blur(12px)";
+    context.drawImage(blurCanvas, -pad, -pad);
+    context.restore();
+  }
+
   function drawOutput() {
     const ratio = Math.min(1, 900 / Math.max(draft.width, draft.height));
     const width = Math.max(1, Math.round(draft.width * ratio));
@@ -197,18 +223,13 @@
     context.fillStyle = "#080b10";
     context.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
     const main = draft.layers.find(layer => layer.role === "main");
-    const fullCanvas = { x: 0, y: 0, width: 1, height: 1 };
-    if (frame && main && draft.background !== "black") {
-      context.save();
-      if (draft.background === "main_blur") context.filter = "blur(12px)";
-      drawVideo(context, main.source, fullCanvas, outputCanvas.width, outputCanvas.height, "cover");
-      context.restore();
-    }
+    if (frame && main && draft.background !== "black")
+      drawBackground(context, main.source, outputCanvas.width, outputCanvas.height, draft.background === "main_blur");
     for (const layer of draft.layers) {
       if (layer.role === "background" || layer.enabled === false) continue;
       context.save();
       context.globalAlpha = layer.opacity;
-      drawVideo(context, layer.source, layer.destination, outputCanvas.width, outputCanvas.height, layer.fit);
+      drawVideo(context, layer.source, layer.destination, outputCanvas.width, outputCanvas.height, layer.fit, layer.anchor);
       context.restore();
     }
     outline(context, draft.layers[layerIndex].destination, outputCanvas.width, outputCanvas.height, false);
