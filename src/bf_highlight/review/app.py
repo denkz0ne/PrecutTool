@@ -1892,7 +1892,7 @@ def create_app(config: dict) -> FastAPI:
 
     @app.post('/api/highlights/{highlight_id}/apply-name')
     def apply_clip_name(highlight_id: int):
-        """Explicit naming action; accepted victim evidence never renames on its own."""
+        """Apply the configured naming pattern using basic event and clip data."""
         db = conn()
         try:
             clip = db.execute('SELECT * FROM highlights WHERE id=?', (highlight_id,)).fetchone()
@@ -1910,7 +1910,7 @@ def create_app(config: dict) -> FastAPI:
                 'map': match.get('map', ''), 'game': match.get('game', ''), 'result': match.get('result', ''),
                 'event_type': ' + '.join(types) or 'highlight', 'event_tags': clip['tags'],
                 'date': local.strftime('%Y-%m-%d') if local else '', 'time': local.strftime('%H-%M-%S') if local else '',
-                'video': Path(video['path']).stem, 'clip_number': number, 'victim': '',
+                'video': Path(video['path']).stem, 'clip_number': number,
             })
             db.execute('UPDATE highlights SET category=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', (name, highlight_id))
             db.commit()
