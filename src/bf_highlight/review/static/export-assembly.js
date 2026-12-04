@@ -8,6 +8,7 @@
   const markersBox = element("assemblyMarkers");
   let projectId, draft, presets, marked, clips;
   let selectedClipId = null;
+  let draggedClipId = null;
   let busy = false;
   let dirty = false;
   let checkedPlan = null;
@@ -142,6 +143,14 @@
     }
   }
 
+  function moveClip(from, to) {
+    if (busy || from < 0 || to < 0 || to >= draft.items.length || from === to) return;
+    const [item] = draft.items.splice(from, 1);
+    draft.items.splice(to, 0, item);
+    dirty = true;
+    render();
+  }
+
   function render() {
     itemsBox.replaceChildren();
     syncExportButton();
@@ -155,6 +164,35 @@
     draft.items.forEach((clip, index) => {
       const row = document.createElement("li");
       const controls = document.createElement("div");
+      const handle = document.createElement("span");
+      handle.className = "assembly-drag-handle";
+      handle.title = "Drag to reorder";
+      handle.setAttribute("aria-hidden", "true");
+      handle.textContent = "⠿";
+      handle.draggable = !busy;
+      handle.addEventListener("dragstart", event => {
+        draggedClipId = clip.clip_id;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", String(clip.clip_id));
+      });
+      handle.addEventListener("dragend", () => { draggedClipId = null; });
+      row.addEventListener("dragover", event => {
+        if (draggedClipId === null || draggedClipId === clip.clip_id || busy) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        row.classList.add("assembly-drop-target");
+      });
+      row.addEventListener("dragleave", event => {
+        if (!row.contains(event.relatedTarget)) row.classList.remove("assembly-drop-target");
+      });
+      row.addEventListener("drop", event => {
+        if (draggedClipId === null || busy) return;
+        event.preventDefault();
+        const from = draft.items.findIndex(item => item.clip_id === draggedClipId);
+        draggedClipId = null;
+        row.classList.remove("assembly-drop-target");
+        moveClip(from, index);
+      });
       const title = button(clips.get(clip.clip_id)?.category || `Clip ${clip.clip_id}`, false, () => {
         selectedClipId = clip.clip_id;
         renderTrim();
@@ -187,12 +225,9 @@
       retime.addEventListener("change", () => { clip.preserve_frames = retime.checked; dirty = true; syncExportButton(); });
       retimeLabel.append(retime, "Preserve frames");
       function move(offset) {
-        const [entry] = draft.items.splice(index, 1);
-        draft.items.splice(index + offset, 0, entry);
-        dirty = true;
-        render();
+        moveClip(index, index + offset);
       }
-      controls.append(title, layout, retimeLabel,
+      controls.append(handle, title, layout, retimeLabel,
         button("Up", index === 0, () => move(-1)),
         button("Down", index === draft.items.length - 1, () => move(1)),
         button("Remove", false, () => {
