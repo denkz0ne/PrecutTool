@@ -22,9 +22,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install transport probe dependencies
-        run: python -m pip install mcp==2.3.0 uvicorn
+        run: python -m pip install -e ".[dev,mcp]"
       - name: Verify the SDK handshake and image payload
         run: python scripts/probe_mcp_transport.py
+      - name: Verify the authenticated application endpoint
+        run: python -m pytest -q tests/test_local_agent.py
 
   tests:
     runs-on: windows-2025
