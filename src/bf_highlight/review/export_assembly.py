@@ -64,7 +64,8 @@ def _sources_and_layouts(db, project_id, draft):
     layouts = {}
     for item in draft.items:
         row = db.execute(
-            """SELECT h.id, h.start, h.end, h.category, h.kills_json, v.path, v.fps, v.duration,
+            """SELECT h.id, h.start, h.end, h.category, h.kills_json, h.status, h.tags, h.notes,
+                      v.path, v.fps, v.duration,
                       v.width, v.height, v.audio_channels
                FROM highlights h JOIN videos v ON v.id = h.video_id
                WHERE h.id = ? AND v.project_id = ?""", (item.clip_id, project_id),
@@ -81,7 +82,7 @@ def _sources_and_layouts(db, project_id, draft):
     return sources, [layouts[f"{REVISION_PREFIX}{item.preset_id}:{item.preset_revision}"] for item in draft.items]
 
 
-def resolve_assembly(db, project_id, draft):
+def resolve_assembly(db, project_id, draft, *, include_manifest=False):
     _project(db, project_id)
     if not draft.items:
         raise HTTPException(422, "Add at least one clip to the assembly")
@@ -99,6 +100,7 @@ def resolve_assembly(db, project_id, draft):
         raise HTTPException(422, "All presets in an assembly must use the same output dimensions")
     canvas = Frame(layouts[0].width, layouts[0].height)
     result = []
+    manifest_clips = []
     for row, layout, clip in zip(rows, layouts, timing.clips):
         if row["end"] > row["duration"] + 0.001:
             raise HTTPException(422, f"Clip {row['id']} ends outside of its source")
@@ -116,6 +118,7 @@ def resolve_assembly(db, project_id, draft):
             resolve_layer(source, canvas, main.source.rect(), Rect(0, 0, 1, 1), "cover")
         )
         markers = []
+        event_markers = []
         if draft.markers:
             for event in json.loads(row["kills_json"]):
                 raw_position = event.get("time", event.get("timestamp"))
@@ -127,12 +130,41 @@ def resolve_assembly(db, project_id, draft):
                         (position - clip.clip.source_in) * timing.fps / clip.playback_rate + Fraction(1, 2)
                     ))
                     markers.append({"frame": frame, "type": event["type"]})
+                    event_markers.append({"timeline_time": float(frame / timing.fps),
+                                          "source_time": float(position), "type": event["type"]})
         result.append({
             "id": row["id"], "name": row["category"], "missing": not Path(row["path"]).is_file(),
             "first_frame": clip.first_frame, "end_frame": clip.end_frame, "playback_rate": str(clip.playback_rate),
             "source_in": str(clip.clip.source_in), "source_out": str(clip.clip.source_out),
             "layers": layers, "background": background, "background_mode": layout.background, "markers": markers,
         })
+        if include_manifest:
+            if result[-1]["missing"]:
+                raise HTTPException(422, f"Source file missing for clip {row['id']}")
+            manifest_layers = list(layers)
+            if background:
+                manifest_layers.insert(0, {"name": "Layout background", "opacity": 1.0,
+                                           "blur": layout.background == "main_blur", **background})
+            if not manifest_layers:
+                raise HTTPException(422, f"Clip {row['id']} has no visible video layer")
+            manifest_clips.append({
+                "id": row["id"], "source": row["path"], "category": row["category"],
+                "status": row["status"], "tags": row["tags"], "notes": row["notes"],
+                "source_width": source.width, "source_height": source.height,
+                "source_fps": row["fps"], "audio_channels": row["audio_channels"],
+                "source_in": float(clip.clip.source_in), "source_out": float(clip.clip.source_out),
+                "timeline_start": float(clip.first_frame / timing.fps),
+                "timeline_end": float(clip.end_frame / timing.fps),
+                "playback_rate": float(clip.playback_rate),
+                "mute_slow_motion_audio": clip.playback_rate != 1,
+                "layout": "assembly", "layers": manifest_layers, "event_markers": event_markers,
+            })
+    if include_manifest:
+        return {
+            "project": {"layout": "assembly", "width": canvas.width, "height": canvas.height,
+                        "fps": float(timing.fps), "fps_rational": str(timing.fps)},
+            "clips": manifest_clips,
+        }
     return {"fps": str(timing.fps), "width": canvas.width, "height": canvas.height,
             "end_frame": timing.clips[-1].end_frame, "items": result}
 
