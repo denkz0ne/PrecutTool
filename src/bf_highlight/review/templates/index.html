@@ -1455,9 +1455,18 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
       <div class="layout-bar"><button id="layoutAdd" type="button">Add overlay</button><button id="layoutRemove" type="button">Remove</button></div>
       <label>Layer name <input id="layoutLayerName" maxlength="80"></label>
       <fieldset><legend>Source aspect</legend><div class="layout-aspect-buttons"><button type="button" data-layout-aspect="1:1" aria-pressed="false">1:1</button><button type="button" data-layout-aspect="4:3" aria-pressed="false">4:3</button><button type="button" data-layout-aspect="16:9" aria-pressed="false">16:9</button><button type="button" data-layout-aspect="2:3" aria-pressed="false">2:3</button></div></fieldset>
-      <label>Fit <select id="layoutFit"><option value="contain">Contain</option><option value="cover">Cover</option><option value="stretch">Stretch</option></select></label>
+      <label>Fit <select id="layoutFit"><option value="contain">Contain</option><option value="cover">Cover</option><option value="stretch">Stretch to canvas</option></select></label>
       <label>Opacity <input id="layoutOpacity" type="range" min="0" max="1" step="0.01"></label>
-      <label>Output size <span class="layout-scale-row"><input id="layoutScale" type="number" min="1" max="400" step="1">%</span></label>
+      <fieldset>
+        <legend>Layer output size</legend>
+        <label>Scale <span class="layout-scale-row"><input id="layoutScale" type="number" min="0.01" max="400" step="any">%</span></label>
+        <div class="layout-bar">
+          <label>Width (px) <input id="layoutLayerWidth" type="number" min="0.01" step="any"></label>
+          <label>Height (px) <input id="layoutLayerHeight" type="number" min="0.01" step="any"></label>
+          <button id="layoutFitWidth" type="button">Fit output width</button>
+        </div>
+        <p id="layoutSizeBasis" class="panel-subtitle"></p>
+      </fieldset>
       <label class="layout-snap"><input id="layoutSnap" type="checkbox"> Snap to nearest layer</label>
       <div class="layout-bar"><span>Align selected layer</span><button id="layoutAlignLeft" type="button">Left</button><button id="layoutAlignCenter" type="button">Center</button><button id="layoutAlignRight" type="button">Right</button></div>
       <div class="layout-bar"><button id="layoutBack" type="button">Send back</button><button id="layoutFront" type="button">Bring forward</button></div>
@@ -1480,8 +1489,13 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
     <aside class="layout-fields" aria-label="Assembly settings">
       <label>Layout for marked clips <select id="assemblyPreset"></select></label>
       <button id="assemblyAdd" type="button">Add marked clips</button>
-      <label>Output width <input id="assemblyWidth" type="number" min="16" max="8192" placeholder="Auto"></label>
-      <label>Output height <input id="assemblyHeight" type="number" min="16" max="8192" placeholder="Auto"></label>
+      <fieldset>
+        <legend>VEGAS project size</legend>
+        <label>Scale (%) <input id="assemblyScale" type="number" min="0.01" step="any"></label>
+        <label>Width (px) <input id="assemblyWidth" type="number" min="16" max="8192" placeholder="Preset width"></label>
+        <label>Height (px) <input id="assemblyHeight" type="number" min="16" max="8192" placeholder="Preset height"></label>
+        <button id="assemblyResetSize" type="button">Use preset size</button>
+      </fieldset>
       <label>Output FPS <input id="assemblyFPS" placeholder="Auto · lowest source FPS" inputmode="text"></label>
       <label class="assembly-check"><input id="assemblyMarkers" type="checkbox"> Event markers</label>
       <button id="assemblyPreflight" type="button">Check timing</button>
