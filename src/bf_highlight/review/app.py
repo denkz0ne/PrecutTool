@@ -633,7 +633,8 @@ def create_app(config: dict) -> FastAPI:
                 set_detection_job(db, video_id, detection_states[video_id], mode)
                 suffix = " proposal" if result.get("proposal_only") else " draft clips"
                 log_detection(f"Detection complete: {name} | {result['events']} events, {result['clips']}{suffix}")
-                detection_logger.info("scan complete video_id=%s events=%s clips=%s", video_id, result["events"], result["clips"])\n            except DetectionCancelled:
+                detection_logger.info("scan complete video_id=%s events=%s clips=%s", video_id, result["events"], result["clips"])
+            except DetectionCancelled:
                 with detection_state_lock:
                     detection_cancellations.discard(video_id)
                     detection_states.pop(video_id, None)
