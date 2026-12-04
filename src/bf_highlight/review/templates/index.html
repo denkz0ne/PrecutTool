@@ -1465,5 +1465,21 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
   <p id="layoutStatus" role="status"></p>
 </section>
 <script src="/static/layout-editor.js"></script>
+<section id="exportAssembly" aria-labelledby="assemblyTitle" hidden>
+  <header class="layout-toolbar"><h2 id="assemblyTitle">Export assembly</h2><button id="assemblyClose" type="button">Back</button></header>
+  <div class="assembly-body">
+    <ol id="assemblyItems" aria-label="Ordered clips"></ol>
+    <aside class="layout-fields" aria-label="Assembly settings">
+      <label>Layout for marked clips <select id="assemblyPreset"></select></label>
+      <button id="assemblyAdd" type="button">Add marked clips</button>
+      <label>Output FPS <input id="assemblyFPS" placeholder="Auto" inputmode="text"></label>
+      <label class="assembly-check"><input id="assemblyMarkers" type="checkbox"> Event markers</label>
+      <button id="assemblyPreflight" type="button">Check timing</button>
+      <button id="assemblySave" class="primary" type="button">Save draft</button>
+    </aside>
+  </div>
+  <p id="assemblyStatus" role="status"></p>
+</section>
+<script src="/static/export-assembly.js"></script>
 </body>
 </html>
