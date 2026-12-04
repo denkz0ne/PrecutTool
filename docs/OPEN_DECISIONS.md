@@ -74,3 +74,7 @@ The match provider is Blocklytics `GET /v1/players/{uuid}/matches`; use its pagi
 ## Vuis BlockFront Stats source
 
 The public player and match-detail pages expose a UTC end time but no verified duration in the inspected responses. These matches support manual association. Automatic matching still requires a verified match interval from the local archive. The official BlockFront API documents duration and requires a separate API key.
+
+## Layout, MCP and performance (#40–#42)
+
+The [baseline record](EPICS_40_42_BASELINE.md) tracks the native capability and performance decisions still gated on evidence. Validate VEGAS placement and FX on save/reopen, MCP lifetime and permission checks with a real client, and automatic CPU/GPU selection on representative detection workloads.
