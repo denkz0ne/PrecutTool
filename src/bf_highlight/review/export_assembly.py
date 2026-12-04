@@ -16,6 +16,7 @@ from ..layout_geometry import Frame, Rect, resolve_layer
 from .layout_presets import LayoutPreset, REVISION_PREFIX
 
 PositiveID = Annotated[int, Field(gt=0)]
+SourceTime = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 KEY = "export-assembly:"
 
 
@@ -175,12 +176,38 @@ def resolve_assembly(db, project_id, draft, *, include_manifest=False):
             "end_frame": timing.clips[-1].end_frame, "items": result}
 
 
+class AssemblyTrim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: SourceTime
+    end: SourceTime
+    expected_start: SourceTime
+    expected_end: SourceTime
+
+
+def trim_assembly_clip(db, project_id, clip_id, trim):
+    """Update the original clip while preserving all unrelated review data."""
+    row = db.execute(
+        """SELECT h.start, h.end, v.duration FROM highlights h
+           JOIN videos v ON v.id=h.video_id JOIN projects p ON p.id=v.project_id
+           WHERE h.id=? AND p.id=? AND p.archived=0""", (clip_id, project_id)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Clip not found in this project")
+    if row["start"] != trim.expected_start or row["end"] != trim.expected_end:
+        raise HTTPException(409, "Clip bounds changed in Review. Reload the assembly before trimming.")
+    if not trim.start < trim.end <= row["duration"]:
+        raise HTTPException(422, "Clip bounds must be inside the source and end after start.")
+    db.execute("UPDATE highlights SET start=?,end=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+               (trim.start, trim.end, clip_id))
+    return {"id": clip_id, "start": trim.start, "end": trim.end}
+
+
 def manifest_signature(manifest):
     encoded = json.dumps(manifest, sort_keys=True, allow_nan=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
 
-def install_assembly_routes(app, connect_db):
+def install_assembly_routes(app, connect_db, on_clip_change=None):
     router = APIRouter(prefix="/api/projects/{project_id}/assembly")
 
     @router.get("")
@@ -209,6 +236,19 @@ def install_assembly_routes(app, connect_db):
                     (KEY + str(project_id), saved.model_dump_json()),
                 )
             return saved
+        finally:
+            db.close()
+
+    @router.patch("/clips/{clip_id}/trim")
+    def trim(project_id: PositiveID, clip_id: PositiveID, bounds: AssemblyTrim):
+        db = connect_db()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                result = trim_assembly_clip(db, project_id, clip_id, bounds)
+            if on_clip_change:
+                on_clip_change(db)
+            return result
         finally:
             db.close()
 
