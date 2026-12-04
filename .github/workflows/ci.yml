@@ -28,6 +28,8 @@ jobs:
 
   tests:
     runs-on: windows-2025
+    env:
+      PRECUT_TEST_H264_ENCODER: libx264
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -63,7 +65,7 @@ jobs:
         shell: pwsh
         run: |
           $uiProfile = Join-Path $env:RUNNER_TEMP 'precut-ui-acceptance'
-          py -3.12 scripts/create_ui_fixture.py --root $uiProfile --ffmpeg dist/ffmpeg/ffmpeg.exe --encoder libx264
+          py -3.12 scripts/create_ui_fixture.py --root $uiProfile --ffmpeg dist/ffmpeg/ffmpeg.exe --encoder $env:PRECUT_TEST_H264_ENCODER
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic fixture creation failed' }
           $env:PYTHONPATH = Join-Path $PWD 'src'
           $env:PRECUTTOOL_TEST_BROWSER = 'chromium'
