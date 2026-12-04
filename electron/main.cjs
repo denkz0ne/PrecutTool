@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, Menu, nativeTheme } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, nativeTheme, safeStorage, clipboard } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -191,9 +191,86 @@ function migrateLegacyDatabase(sourcePath, destinationPath, ffprobePath) {
   }
 }
 
+let activeMcp = null;
+const mcpPreferencesFile = () => path.join(app.getPath("userData"), "mcp-preferences.json");
+
+function readMcpPreferences() {
+  const file = mcpPreferencesFile();
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+    return { enabled: saved.enabled === true, editor: saved.editor === true,
+      preview: saved.preview === true, token: typeof saved.token === "string" ? saved.token : "" };
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return { enabled: false, editor: false, preview: false, token: "" };
+  }
+}
+
+function configuredMcp() {
+  if (process.env.PRECUTTOOL_MCP_TOKEN) return {
+    token: process.env.PRECUTTOOL_MCP_TOKEN,
+    permissions: process.env.PRECUTTOOL_MCP_PERMISSIONS || "",
+    external: true,
+  };
+  const saved = readMcpPreferences();
+  if (!saved.enabled) return null;
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows credential encryption is not available.");
+  const token = safeStorage.decryptString(Buffer.from(saved.token, "base64"));
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("The stored MCP credential is invalid.");
+  return { token, permissions: [saved.editor && "editor", saved.preview && "preview"].filter(Boolean).join(",") };
+}
+
+function mcpState() {
+  const saved = readMcpPreferences();
+  const externallyConfigured = Boolean(process.env.PRECUTTOOL_MCP_TOKEN);
+  const desired = configuredMcp();
+  const pending = activeMcp?.token !== desired?.token || activeMcp?.permissions !== desired?.permissions;
+  const running = Boolean(activeMcp && backend && backend.exitCode === null);
+  return { enabled: saved.enabled, editor: saved.editor, preview: saved.preview,
+    running, pending, externallyConfigured, endpoint: running ? baseUrl + "/agent/mcp" : null };
+}
+
+function checkMcpSender(event) {
+  if (!appWindow || event.sender !== appWindow.webContents || event.senderFrame !== appWindow.webContents.mainFrame)
+    throw new Error("MCP preferences are available only in the PrecutTool window.");
+}
+
+ipcMain.handle("precuttool:mcp-state", event => { checkMcpSender(event); return mcpState(); });
+ipcMain.handle("precuttool:mcp-save", (event, settings) => {
+  checkMcpSender(event);
+  if (process.env.PRECUTTOOL_MCP_TOKEN) throw new Error("MCP is configured by the launch environment.");
+  if (!settings || ["enabled", "editor", "preview", "rotate"].some(key => typeof settings[key] !== "boolean"))
+    throw new Error("Invalid MCP preference values.");
+  const prior = readMcpPreferences();
+  let token = settings.enabled ? prior.token : "";
+  if (settings.enabled && (!token || settings.rotate)) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows credential encryption is not available.");
+    token = safeStorage.encryptString(crypto.randomBytes(32).toString("hex")).toString("base64");
+  }
+  const file = mcpPreferencesFile();
+  const tmp = file + "." + crypto.randomBytes(8).toString("hex") + ".tmp";
+  try {
+    fs.writeFileSync(tmp, JSON.stringify({ enabled: settings.enabled, editor: settings.editor,
+      preview: settings.preview, token }), { flag: "wx" });
+    fs.renameSync(tmp, file);
+  } finally { fs.rmSync(tmp, { force: true }); }
+  return mcpState();
+});
+ipcMain.handle("precuttool:mcp-copy", event => {
+  checkMcpSender(event);
+  const state = mcpState();
+  if (!state.running || state.pending) throw new Error("Start or restart PrecutTool before copying the connection.");
+  clipboard.writeText(JSON.stringify({ url: state.endpoint, headers: { Authorization: "Bearer " + activeMcp.token } }, null, 2));
+});
+
 function startBackend(runtimeConfig, port) {
   authToken = crypto.randomBytes(32).toString('hex');
   const env = { ...process.env, PRECUTTOOL_AUTH_TOKEN: authToken, PRECUTTOOL_PORT: String(port), PRECUTTOOL_VERSION: APP_VERSION, PRECUTTOOL_LICENSE_ROOT: app.isPackaged ? process.resourcesPath : app.getAppPath(), PRECUTTOOL_EXECUTABLE_ROOT: app.isPackaged ? path.dirname(process.execPath) : app.getAppPath() };
+  activeMcp = configuredMcp();
+  if (activeMcp) {
+    env.PRECUTTOOL_MCP_TOKEN = activeMcp.token;
+    env.PRECUTTOOL_MCP_PERMISSIONS = activeMcp.permissions;
+  }
   if (app.isPackaged) {
     const executable = path.join(process.resourcesPath, 'server', 'PrecutToolServer.exe');
     backend = spawn(executable, ['--config', runtimeConfig, 'review'], { env, windowsHide: true, stdio: 'ignore' });
