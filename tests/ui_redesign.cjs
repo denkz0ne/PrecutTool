@@ -40,6 +40,16 @@ async function launch() {
       headless: true,
     });
     page = await browser.newPage({ viewport: { width: 1600, height: 950 } });
+    await page.addInitScript(() => {
+      window.__uncaughtDetails = [];
+      window.addEventListener("error", event => window.__uncaughtDetails.push({
+        message: event.message, filename: event.filename, line: event.lineno,
+        column: event.colno, stack: event.error?.stack || "",
+      }));
+    });
+    page.on("console", message => {
+      if (message.type() === "error") failures.push(`console: ${message.text()}`);
+    });
     page.on("pageerror", (error) => failures.push(error.stack || error.message));
     const url = option("--url") || "http://127.0.0.1:58720/";
     for (let attempt = 0; ; attempt++) {
@@ -558,7 +568,7 @@ async function api(url) {
       ).match_id,
       "demo-2",
     );
-    if (failures.length) console.error("Browser page errors:", JSON.stringify(failures, null, 2));
+    if (failures.length) console.error("Browser page errors:", JSON.stringify({ failures, details: await page.evaluate(() => window.__uncaughtDetails) }, null, 2));
     assert.deepEqual(failures, []);
     console.log(
       "UI acceptance passed: desktop composition, editing/dragging, 3-video context, categorized settings, real preflight cancel, scale/ratios, compact panes, 5000-row virtualization, empty/error states and restart persistence.",
