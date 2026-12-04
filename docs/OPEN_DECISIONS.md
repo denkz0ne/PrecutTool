@@ -80,3 +80,5 @@ The public player and match-detail pages expose a UTC end time but no verified d
 The [baseline record](EPICS_40_42_BASELINE.md) tracks the native capability and performance decisions still gated on evidence. Validate VEGAS placement and FX on save/reopen, MCP lifetime and permission checks with a real client, and automatic CPU/GPU selection on representative detection workloads.
 
 The first MCP integration uses authenticated Streamable HTTP on the existing loopback review port. It is an opt-in development endpoint. Desktop settings, stable discovery, SDK packaging, action permissions and write operations still need implementation.
+
+Layout presets use revision snapshots in the existing SQLite settings store. Layout geometry is resolved server-side for the editor. Native VEGAS assembly export and a verified mapping for blur remain pending. The diagnostic benchmark compares hardware against the tuned CPU baseline. Automatic machine-local profile storage and execution still require integration.
