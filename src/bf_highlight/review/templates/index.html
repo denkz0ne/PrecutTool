@@ -1477,6 +1477,14 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
       <button id="assemblyPreflight" type="button">Check timing</button>
       <button id="assemblySave" type="button">Save draft</button>
       <button id="assemblyExport" class="primary" type="button" disabled>Create VEGAS project</button>
+      <fieldset id="assemblyTrim" hidden>
+        <legend>Clip range (seconds)</legend>
+        <p id="assemblyClipTitle"></p>
+        <label>In <input id="assemblyClipIn" type="number" step="any" min="0"></label>
+        <label>Out <input id="assemblyClipOut" type="number" step="any" min="0"></label>
+        <p>Saving updates the same clip in Review.</p>
+        <button id="assemblySaveTrim" type="button">Save clip range</button>
+      </fieldset>
     </aside>
   </div>
   <p id="assemblyStatus" role="status"></p>
