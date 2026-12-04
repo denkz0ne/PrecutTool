@@ -74,6 +74,7 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
 
         assert {tool["name"] for tool in rpc("tools/list")["tools"]} == {
             "get_capabilities", "list_projects", "list_sources", "list_clips", "get_detection_queue_status",
+            "list_source_events",
         }
         result = rpc("tools/call", {"name": "list_projects", "arguments": {}})
         assert "structuredContent" in result, result
