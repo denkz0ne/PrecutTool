@@ -574,7 +574,8 @@ def create_app(config: dict) -> FastAPI:
 
     @app.get("/api/processing/status")
     def processing_status():
-        return dict(processing_state)
+        from ..processing_profile import display_adapter_inventory
+        return {**processing_state, "display_adapters": display_adapter_inventory()}
 
     def calibrate_after_detection(db, video_id: int) -> None:
         if os.name != "nt" or not detection_jobs.empty() or not detection_queue_running.is_set():
