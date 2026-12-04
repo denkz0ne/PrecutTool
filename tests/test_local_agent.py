@@ -116,5 +116,13 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
                 "video_id": video_id, "time_seconds": 2,
             }})
             assert image["content"][0]["mimeType"] == "image/jpeg"
+            query = {"video_id": video_id}
+            profile = rpc("tools/call", {"name": "get_processing_profile", "arguments": query})
+            assert not profile.get("isError"), profile
+            assert profile["structuredContent"]["verified_options"] == []
+            result = rpc("tools/call", {"name": "update_processing_profile", "arguments": {
+                **query, "expected_revision": 0, "options": {"threads": 10},
+            }})
+            assert result["isError"]
         else:
             assert result["isError"]
