@@ -73,13 +73,16 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
             return result.json()["result"]
 
         assert {tool["name"] for tool in rpc("tools/list")["tools"]} == {
-            "get_capabilities", "list_projects", "list_clips", "get_detection_queue_status",
+            "get_capabilities", "list_projects", "list_sources", "list_clips", "get_detection_queue_status",
         }
         result = rpc("tools/call", {"name": "list_projects", "arguments": {}})
         assert "structuredContent" in result, result
         project = result["structuredContent"]["items"][0]
         assert project["id"] == 1 and project["clip_count"] == 2
         assert "input_dir" not in project and "settings" not in project
+        sources = rpc("tools/call", {"name": "list_sources", "arguments": {"project_id": 1}})["structuredContent"]["items"]
+        assert len(sources) == 1 and sources[0]["id"] == video_id
+        assert sources[0]["clip_count"] == 2 and "source" not in sources[0]
         args = {"project_id": 1, "limit": 1}
         page = rpc("tools/call", {"name": "list_clips", "arguments": args})["structuredContent"]
         assert page["items"][0]["id"] == first and page["next_after_id"] == first
