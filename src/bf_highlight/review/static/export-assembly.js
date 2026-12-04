@@ -12,6 +12,93 @@
   let dirty = false;
   let checkedPlan = null;
   const exportButton = element("assemblyExport");
+  const sampleVideo = document.createElement("video");
+  sampleVideo.preload = "metadata";
+  sampleVideo.muted = true;
+  const previewPanel = element("assemblyPreview");
+  const previewCanvas = element("assemblyPreviewCanvas");
+  const previewTime = element("assemblyPreviewTime");
+  const previewStatus = element("assemblyPreviewStatus");
+  let previewRequest = 0, previewPlan = null;
+  let sampleUrl = "";
+
+  function clearPreview() {
+    previewRequest++;
+    previewPlan = null;
+    previewPanel.hidden = true;
+    sampleVideo.pause();
+    sampleVideo.removeAttribute("src");
+    sampleVideo.load();
+    sampleUrl = "";
+  }
+
+  function drawPreview() {
+    if (!previewPlan || sampleVideo.readyState < 2) return;
+    const { plan, scale } = previewPlan;
+    const ctx = previewCanvas.getContext("2d");
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
+    function draw(mapping, opacity = 1, blur = false) {
+      const s = mapping.source, d = mapping.destination;
+      ctx.save();
+      ctx.globalAlpha = opacity;
+      if (blur) ctx.filter = "blur(10px)";
+      ctx.drawImage(sampleVideo, s.x, s.y, s.width, s.height,
+        d.x * scale, d.y * scale, d.width * scale, d.height * scale);
+      ctx.restore();
+    }
+    const item = plan.items[0];
+    if (item.background) draw(item.background, 1, item.background_mode === "main_blur");
+    for (const layer of item.layers) draw(layer, layer.opacity);
+    previewStatus.textContent = "";
+  }
+
+  async function loadPreview() {
+    const clip = selectedClip();
+    const item = draft?.items.find(entry => entry.clip_id === selectedClipId);
+    if (!clip || !item || !clip.video_id) { clearPreview(); return; }
+    const ticket = ++previewRequest;
+    previewPlan = null;
+    previewPanel.hidden = false;
+    previewTime.disabled = true;
+    previewStatus.textContent = "Loading composed preview…";
+    try {
+      const settings = { ...payload(), items: [item], markers: false };
+      const plan = await request(endpoint() + "/preflight", "POST", settings);
+      if (ticket !== previewRequest) return;
+      if (plan.items[0].missing) throw new Error("Source media is missing.");
+      const scale = Math.min(1, 960 / Math.max(plan.width, plan.height));
+      previewPlan = { plan, scale };
+      previewCanvas.width = Math.max(1, Math.round(plan.width * scale));
+      previewCanvas.height = Math.max(1, Math.round(plan.height * scale));
+      previewTime.min = String(clip.start);
+      previewTime.max = String(clip.end);
+      previewTime.value = String(clip.start);
+      const url = "/media/video/" + clip.video_id;
+      if (url !== sampleUrl) {
+        sampleUrl = url;
+        sampleVideo.src = url;
+      } else if (sampleVideo.readyState >= 1) {
+        seekSample();
+      }
+    } catch (error) {
+      if (ticket === previewRequest) previewStatus.textContent = error.message;
+    }
+  }
+
+  function seekSample() {
+    if (!previewPlan || sampleVideo.readyState < 1) return;
+    previewTime.disabled = false;
+    sampleVideo.currentTime = Number(previewTime.value);
+    drawPreview();
+  }
+  sampleVideo.addEventListener("loadedmetadata", seekSample);
+  sampleVideo.addEventListener("loadeddata", drawPreview);
+  sampleVideo.addEventListener("seeked", drawPreview);
+  sampleVideo.addEventListener("error", () => {
+    if (!previewPanel.hidden && previewPlan) previewStatus.textContent = "Could not decode the sample frame.";
+  });
+  previewTime.addEventListener("input", seekSample);
   function syncExportButton() {
     exportButton.disabled = busy || !draft || !checkedPlan || checkedPlan.payload !== JSON.stringify(payload());
   }
@@ -71,6 +158,7 @@
       const title = button(clips.get(clip.clip_id)?.category || `Clip ${clip.clip_id}`, false, () => {
         selectedClipId = clip.clip_id;
         renderTrim();
+        loadPreview();
       });
       const layout = document.createElement("select");
       const selection = `${clip.preset_id}:${clip.preset_revision}`;
@@ -88,6 +176,7 @@
         clip.preset_revision = Number(revision);
         dirty = true;
         syncExportButton();
+        if (clip.clip_id === selectedClipId) loadPreview();
       });
       const retimeLabel = document.createElement("label");
       retimeLabel.className = "assembly-check";
@@ -108,6 +197,7 @@
         button("Down", index === draft.items.length - 1, () => move(1)),
         button("Remove", false, () => {
           draft.items.splice(index, 1);
+          if (selectedClipId === clip.clip_id) { selectedClipId = null; clearPreview(); }
           dirty = true;
           render();
         }));
@@ -142,9 +232,10 @@
     } finally { busy = false; render(); }
   });
   const mayClose = () => !busy && (!dirty || window.confirm("Discard changes to this assembly?"));
-  element("assemblyClose").addEventListener("click", () => { if (mayClose()) dialog.hidden = true; });
+  function closeAssembly() { if (mayClose()) { clearPreview(); dialog.hidden = true; } }
+  element("assemblyClose").addEventListener("click", closeAssembly);
   dialog.addEventListener("keydown", event => {
-    if (event.key === "Escape" && mayClose()) dialog.hidden = true;
+    if (event.key === "Escape") closeAssembly();
   });
   element("assemblyAdd").addEventListener("click", () => {
     const preset = presets.find(item => item.id === presetBox.value);
@@ -207,6 +298,7 @@
       clips.set(clip.id, { ...clip, ...updated });
       await loadData();
       status.textContent = "Clip range saved in Review.";
+      loadPreview();
     } catch (error) {
       status.textContent = error.message;
     } finally { busy = false; render(); }
