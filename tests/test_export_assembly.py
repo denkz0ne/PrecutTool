@@ -81,7 +81,7 @@ def test_assembly_manifest_uses_verified_order_and_exact_geometry(tmp_path):
         ]}
         with TestClient(app) as client:
             response = client.post("/api/layouts", json=preset)
-            assert response.status_code == 200, response.text
+            assert response.status_code == 201, response.text
             layout = response.json()
             body = {"items": [{"clip_id": clip_id, "preset_id": layout["id"], "preset_revision": 1}],
                     "markers": True}
