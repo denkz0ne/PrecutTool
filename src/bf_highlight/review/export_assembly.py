@@ -116,7 +116,7 @@ def resolve_assembly(db, project_id, draft, *, include_manifest=False):
             raise HTTPException(422, f"Source dimensions unavailable for clip {row['id']}") from error
         layers = [
             {"id": layer.id, "name": layer.name, "opacity": layer.opacity,
-             **asdict(resolve_layer(source, canvas, layer.source.rect(), layer.destination.rect(), layer.fit, layer.anchor))}
+             **asdict(resolve_layer(source, canvas, layer.source.rect(), layer.destination.rect(), layer.fit, layer.anchor, clip_to_canvas=True))}
             for layer in layout.layers if layer.enabled
         ]
         main = next(layer for layer in layout.layers if layer.role == "main")
