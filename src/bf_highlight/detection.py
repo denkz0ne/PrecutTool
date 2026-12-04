@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from rapidfuzz.distance import Levenshtein
 
-from .processing_profile import calibrated_cpu_options
+from .processing_profile import calibrated_cpu_options, calibrated_gpu_options
 
 
 _score_reader: Any = None
@@ -313,6 +313,19 @@ def iter_score_hud_frames(
 
 
 def scan_video(video_path: Path, video_id: int, config: dict[str, Any], duration: float, width: int, height: int, codec: str, cancelled: Callable[[], bool] | None = None, process_started: Callable[[subprocess.Popen], None] | None = None, diagnostic: Callable[[str], None] | None = None) -> list[dict[str, Any]]:
+    if config.get("_gpu_requested") and "_decode_options" not in config:
+        gpu = calibrated_gpu_options(config, codec, width, height)
+        if gpu is not None:
+            try:
+                if diagnostic:
+                    diagnostic(f"Decoder: calibrated D3D11VA adapter {gpu.adapter}")
+                return scan_video(video_path, video_id, {**config, "_decode_options": gpu},
+                                  duration, width, height, codec, cancelled, process_started, diagnostic)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                if cancelled and cancelled():
+                    raise DetectionCancelled()
+                if diagnostic:
+                    diagnostic("D3D11VA failed; retrying the complete scan with software decoding")
     sample_fps = float(config["scan"].get("score_sample_fps", config["scan"]["sample_fps"]))
     thresholds = config["detection"]
     previous_score: np.ndarray | None = None
