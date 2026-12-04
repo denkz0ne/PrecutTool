@@ -24,10 +24,10 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..config import ROOT, project_path
-from .export_assembly import install_assembly_routes
+from .export_assembly import AssemblyDraft, install_assembly_routes, manifest_signature, resolve_assembly
 from .local_agent import MCP_MOUNT, MCP_PATH, build_local_agent
 from .layout_presets import install_layout_routes
 from .. import __version__
@@ -46,6 +46,11 @@ from ..ingest import backfill_recording_times, file_hash, media_info
 from ..media_delete import assert_video_delete_allowed, send_to_recycle_bin
 from ..vegas_prepare import prepare_vegas_media
 from ..vegas_bridge import default_veg_output_path, launch_vegas_bridge
+
+
+class AssemblyExportRequest(BaseModel):
+    draft: AssemblyDraft
+    plan_id: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class ReviewUpdate(BaseModel):
@@ -1320,6 +1325,52 @@ def create_app(config: dict) -> FastAPI:
                 raise HTTPException(status_code=404, detail="Export preflight was not found or has expired.")
         discard_staged_export(preflight_token)
         return JSONResponse({"ok": True, "cancelled": True})
+
+    assembly_export_lock = threading.Lock()
+
+    @app.post("/api/projects/{project_id}/assembly/export")
+    def export_assembly_to_vegas(project_id: int, request: AssemblyExportRequest):
+        if not assembly_export_lock.acquire(blocking=False):
+            raise HTTPException(409, "An assembly export is already running.")
+        try:
+            from ..workflow_preferences import effective_export, export_base_name
+
+            db = conn()
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    manifest = resolve_assembly(db, project_id, request.draft, include_manifest=True)
+                    if manifest_signature(manifest) != request.plan_id:
+                        raise HTTPException(409, "The assembly or its sources changed. Run Check timing again.")
+                    project = db.execute("SELECT name, export_dir FROM projects WHERE id=?", (project_id,)).fetchone()
+                    settings = effective_export(db, project_id)
+                    base = default_veg_output_path(
+                        Path(config["_root"]), export_base_name(settings, project["name"] or "Vegas_Project"),
+                        project["export_dir"] or "exports",
+                    )
+                    target = base.with_name(f"{base.stem}_assembly_{secrets.token_hex(8)}.veg")
+                    job_id = create_vegas_export_job(
+                        db, project_id, [clip["id"] for clip in manifest["clips"]], manifest, str(target),
+                    )
+                try:
+                    with tempfile.TemporaryDirectory(prefix="precut-assembly-") as directory:
+                        manifest_path = Path(directory) / "assembly.json"
+                        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+                        launch_vegas_bridge(
+                            manifest_path, target, ROOT / "scripts" / "BuildBlockFrontProject.cs", wait=True,
+                            executable=settings["vegas_executable"] or None,
+                        )
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                    finish_vegas_export(db, job_id, success=False, error=str(error))
+                    raise HTTPException(502, str(error)) from error
+                count = finish_vegas_export(db, job_id, success=True)
+                export_master(db, project_path(config, config["paths"]["export_json"]))
+                add_activity_log(db, f"Exported assembly to VEGAS for project {project['name']}.")
+                return {"ok": True, "job_id": job_id, "veg_path": str(target), "marked_used": count}
+            finally:
+                db.close()
+        finally:
+            assembly_export_lock.release()
 
     @app.post("/api/projects/{project_id}/export/vegas")
     def export_project_for_vegas(project_id: int, request: VegasExportRequest):
