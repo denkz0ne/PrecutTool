@@ -28,6 +28,7 @@ from pydantic import BaseModel
 
 from ..config import ROOT, project_path
 from .local_agent import MCP_MOUNT, MCP_PATH, build_local_agent
+from .layout_presets import install_layout_routes
 from .. import __version__
 from ..blockfront_matches import fetch_vuis_matches, find_match_candidates, unique_trusted_match_candidate
 from ..clip_naming import format_clip_name
@@ -452,6 +453,8 @@ def create_app(config: dict) -> FastAPI:
 
     def conn():
         return connect(db_path)
+
+    install_layout_routes(app, conn)
 
     match_sync_lock = threading.Lock()
 
