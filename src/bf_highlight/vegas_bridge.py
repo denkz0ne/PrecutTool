@@ -77,8 +77,20 @@ def write_vegas_manifest(json_path: Path) -> Path:
             str(float(clip.get("playback_rate") or 1.0)),
             "1" if clip.get("mute_slow_motion_audio") else "0",
         ]))
+        assembly = project.get("layout") == "assembly"
+        if assembly:
+            for layer in clip["layers"]:
+                coordinates = [
+                    str(float(layer[rectangle][field]))
+                    for rectangle in ("source", "destination")
+                    for field in ("x", "y", "width", "height")
+                ]
+                rows.append("\t".join([
+                    "LAYER", str(clip_index), _b64(layer["name"]), str(float(layer["opacity"])),
+                    "1" if layer.get("blur") else "0", *coordinates,
+                ]))
         for marker in clip.get("event_markers") or []:
-            if not include_vegas_event_marker(marker):
+            if not assembly and not include_vegas_event_marker(marker):
                 continue
             fields = [
                 "MARKER",
