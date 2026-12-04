@@ -183,8 +183,10 @@
 
   function drawOutput() {
     const ratio = Math.min(1, 900 / Math.max(draft.width, draft.height));
-    outputCanvas.width = Math.max(1, Math.round(draft.width * ratio));
-    outputCanvas.height = Math.max(1, Math.round(draft.height * ratio));
+    const width = Math.max(1, Math.round(draft.width * ratio));
+    const height = Math.max(1, Math.round(draft.height * ratio));
+    if (outputCanvas.width !== width) outputCanvas.width = width;
+    if (outputCanvas.height !== height) outputCanvas.height = height;
     const context = outputCanvas.getContext("2d");
     context.fillStyle = "#080b10";
     context.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
@@ -207,10 +209,10 @@
   }
 
   function schedulePreview() {
-    drawSource();
-    if (previewFrame) cancelAnimationFrame(previewFrame);
+    if (previewFrame) return;
     previewFrame = requestAnimationFrame(() => {
       previewFrame = 0;
+      drawSource();
       drawOutput();
     });
   }
@@ -250,7 +252,9 @@
   });
   for (const button of document.querySelectorAll("[data-layout-aspect]")) {
     button.addEventListener("click", () => {
-      setSourceAspect(draft.layers[layerIndex], button.dataset.layoutAspect);
+      const layer = draft.layers[layerIndex];
+      const aspect = button.dataset.layoutAspect;
+      setSourceAspect(layer, layer.sourceAspect === aspect ? "free" : aspect);
       renderFields();
       changed();
     });
@@ -307,6 +311,7 @@
     player.removeEventListener("seeked", updateFrameFromPlayer);
     frame = null;
     if (previewFrame) cancelAnimationFrame(previewFrame);
+    previewFrame = 0;
   }
   presetList.addEventListener("change", () => {
     if (busy || !discardEdits()) {
