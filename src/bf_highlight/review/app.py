@@ -27,6 +27,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from ..config import ROOT, project_path
+from .export_assembly import install_assembly_routes
 from .local_agent import MCP_MOUNT, MCP_PATH, build_local_agent
 from .layout_presets import install_layout_routes
 from .. import __version__
@@ -455,6 +456,7 @@ def create_app(config: dict) -> FastAPI:
         return connect(db_path)
 
     install_layout_routes(app, conn)
+    install_assembly_routes(app, conn)
 
     match_sync_lock = threading.Lock()
 
