@@ -78,3 +78,5 @@ The public player and match-detail pages expose a UTC end time but no verified d
 ## Layout, MCP and performance (#40–#42)
 
 The [baseline record](EPICS_40_42_BASELINE.md) tracks the native capability and performance decisions still gated on evidence. Validate VEGAS placement and FX on save/reopen, MCP lifetime and permission checks with a real client, and automatic CPU/GPU selection on representative detection workloads.
+
+The first MCP integration uses authenticated Streamable HTTP on the existing loopback review port. It is an opt-in development endpoint. Desktop settings, stable discovery, SDK packaging, action permissions and write operations still need implementation.
