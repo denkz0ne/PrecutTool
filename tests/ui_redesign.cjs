@@ -558,6 +558,7 @@ async function api(url) {
       ).match_id,
       "demo-2",
     );
+    if (failures.length) console.error("Browser page errors:", JSON.stringify(failures, null, 2));
     assert.deepEqual(failures, []);
     console.log(
       "UI acceptance passed: desktop composition, editing/dragging, 3-video context, categorized settings, real preflight cancel, scale/ratios, compact panes, 5000-row virtualization, empty/error states and restart persistence.",
