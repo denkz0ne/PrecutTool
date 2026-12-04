@@ -56,8 +56,18 @@
     return layer.destination.width * draft.width / basis.width * 100;
   }
 
-  function clampPosition(value, size) {
-    return Math.max(Math.min(0, 1 - size), Math.min(Math.max(0, 1 - size), value));
+  function keepPartVisible(value, size) {
+    const visible = Math.min(size, 0.001);
+    return Math.max(visible - size, Math.min(1 - visible, value));
+  }
+
+  function scaledPosition(position, previousSize, size, keepCenter) {
+    if (!keepCenter) return keepPartVisible(position, size);
+    const atStart = Math.abs(position) < 1e-8;
+    const atEnd = Math.abs(position + previousSize - 1) < 1e-8;
+    if (atStart && !atEnd) return 0;
+    if (atEnd && !atStart) return 1 - size;
+    return keepPartVisible(position + (previousSize - size) / 2, size);
   }
 
   function updateDestinationFromSource(layer, percentage = layer.destinationScale, keepCenter = true) {
@@ -67,8 +77,8 @@
     const width = basis.width * scale / (100 * draft.width);
     const height = basis.height * scale / (100 * draft.height);
     layer.destination = {
-      x: clampPosition(keepCenter ? old.x + (old.width - width) / 2 : old.x, width),
-      y: clampPosition(keepCenter ? old.y + (old.height - height) / 2 : old.y, height),
+      x: scaledPosition(old.x, old.width, width, keepCenter),
+      y: scaledPosition(old.y, old.height, height, keepCenter),
       width, height,
     };
     layer.destinationScale = scale;
@@ -485,7 +495,7 @@
         if (distance < bestY) { bestY = distance; y = rect.y + target - yPoints[i]; }
       }
     }
-    return { ...rect, x: clampPosition(x, rect.width), y: clampPosition(y, rect.height) };
+    return { ...rect, x: keepPartVisible(x, rect.width), y: keepPartVisible(y, rect.height) };
   }
 
   function bindCanvas(canvas, key) {
@@ -554,8 +564,8 @@
       } else {
         const moved = {
           ...rect,
-          x: clampPosition(rect.x + now.x - start.x, rect.width),
-          y: clampPosition(rect.y + now.y - start.y, rect.height),
+          x: keepPartVisible(rect.x + now.x - start.x, rect.width),
+          y: keepPartVisible(rect.y + now.y - start.y, rect.height),
         };
         layer[key] = key === "destination" ? snapPosition(moved, layer) : moved;
       }
