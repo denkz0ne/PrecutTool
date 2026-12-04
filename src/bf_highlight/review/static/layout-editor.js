@@ -23,6 +23,7 @@
   let previewFrame = 0;
   let dirty = false;
   let busy = false;
+  const undo = [], redo = [];
 
   async function request(url, method = "GET", data, signal) {
     const response = await fetch(url, {
@@ -100,6 +101,8 @@
   }
 
   function choose(record) {
+    undo.length = 0;
+    redo.length = 0;
     selected = record || null;
     draft = record ? structuredClone(record.preset) : makePreset();
     layerIndex = 0;
@@ -135,6 +138,7 @@
     layerList.value = layerIndex;
     for (const button of document.querySelectorAll("[data-layout-aspect]"))
       button.setAttribute("aria-pressed", String(button.dataset.layoutAspect === (layer.sourceAspect || "free")));
+    updateHistoryButtons();
     element("layoutArchive").disabled = busy || !selected;
     element("layoutSave").disabled = busy;
     element("layoutRemove").disabled = layer.role === "main";
@@ -219,6 +223,28 @@
     });
   }
 
+  function updateHistoryButtons() {
+    element("layoutUndo").disabled = busy || !undo.length;
+    element("layoutRedo").disabled = busy || !redo.length;
+  }
+
+  function checkpoint() {
+    undo.push({ draft: structuredClone(draft), layerIndex });
+    if (undo.length > 50) undo.shift();
+    redo.length = 0;
+    updateHistoryButtons();
+  }
+
+  function restoreEdit(from, to) {
+    if (busy || !from.length) return;
+    to.push({ draft: structuredClone(draft), layerIndex });
+    ({ draft, layerIndex } = from.pop());
+    renderFields();
+    changed();
+  }
+  element("layoutUndo").addEventListener("click", () => restoreEdit(undo, redo));
+  element("layoutRedo").addEventListener("click", () => restoreEdit(redo, undo));
+
   function changed() {
     dirty = true;
     schedulePreview();
@@ -226,6 +252,8 @@
 
   function bind(id, apply) {
     element(id).addEventListener("change", event => {
+      if (busy) return;
+      checkpoint();
       apply(event.target.value);
       changed();
     });
@@ -247,6 +275,8 @@
   });
 
   element("layoutOrientation").addEventListener("click", () => {
+    if (busy) return;
+    checkpoint();
     [draft.width, draft.height] = [draft.height, draft.width];
     draft.layers.forEach(layer => updateDestinationFromSource(layer));
     renderFields();
@@ -256,6 +286,8 @@
     button.addEventListener("click", () => {
       const layer = draft.layers[layerIndex];
       const aspect = button.dataset.layoutAspect;
+      if (busy) return;
+      checkpoint();
       setSourceAspect(layer, layer.sourceAspect === aspect ? "free" : aspect);
       renderFields();
       changed();
@@ -264,6 +296,8 @@
   for (const [id, align] of [["layoutAlignLeft", 0], ["layoutAlignCenter", 0.5], ["layoutAlignRight", 1]]) {
     element(id).addEventListener("click", () => {
       const layer = draft.layers[layerIndex];
+      if (busy) return;
+      checkpoint();
       layer.destination.x = align === 0 ? 0 : align === 1 ? 1 - layer.destination.width : (1 - layer.destination.width) / 2;
       changed();
     });
@@ -356,7 +390,8 @@
     schedulePreview();
   });
   element("layoutAdd").addEventListener("click", () => {
-    if (draft.layers.length >= 12) return;
+    if (busy || draft.layers.length >= 12) return;
+    checkpoint();
     const layer = makeLayer("overlay", "Overlay");
     layer.source = { x: 0, y: 0, width: 0.4, height: 0.2 };
     layer.destination = { ...layer.source, x: 0.05, y: 0.05 };
@@ -367,7 +402,8 @@
     changed();
   });
   element("layoutRemove").addEventListener("click", () => {
-    if (draft.layers[layerIndex].role === "main") return;
+    if (busy || draft.layers[layerIndex].role === "main") return;
+    checkpoint();
     draft.layers.splice(layerIndex, 1);
     layerIndex = Math.max(0, layerIndex - 1);
     renderFields();
@@ -376,7 +412,8 @@
   for (const [id, delta] of [["layoutBack", -1], ["layoutFront", 1]]) {
     element(id).addEventListener("click", () => {
       const next = layerIndex + delta;
-      if (next < 0 || next >= draft.layers.length) return;
+      if (busy || next < 0 || next >= draft.layers.length) return;
+      checkpoint();
       const [layer] = draft.layers.splice(layerIndex, 1);
       draft.layers.splice(next, 0, layer);
       layerIndex = next;
@@ -438,6 +475,7 @@
       if (!drag || drag.id !== event.pointerId) return;
       const { start, bounds, layer, rect, resize, draw } = drag;
       const now = point(event, bounds);
+      if (!drag.checkpoint) { checkpoint(); drag.checkpoint = true; }
       const aspectValue = layer.sourceAspect || "free";
       const aspect = aspectValue === "free" ? 0 : aspectValue.split(":").map(Number).reduce((a, b) => a / b);
       const enforce = key === "source" && aspect > 0;
