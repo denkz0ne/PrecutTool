@@ -461,7 +461,7 @@ def create_app(config: dict) -> FastAPI:
         return connect(db_path)
 
     install_layout_routes(app, conn)
-    install_assembly_routes(app, conn)
+    install_assembly_routes(app, conn, lambda db: export_master(db, project_path(config, config['paths']['export_json'])))
 
     match_sync_lock = threading.Lock()
 
