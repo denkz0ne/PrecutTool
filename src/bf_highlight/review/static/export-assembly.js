@@ -7,6 +7,10 @@
   const fpsBox = element("assemblyFPS");
   const widthBox = element("assemblyWidth");
   const heightBox = element("assemblyHeight");
+  const scaleBox = element("assemblyScale");
+  const resetSize = element("assemblyResetSize");
+  let originalSize = null;
+  let sizeRequest = 0;
   const markersBox = element("assemblyMarkers");
   let projectId, draft, presets, marked, clips;
   let selectedClipId = null;
@@ -24,6 +28,60 @@
   const previewStatus = element("assemblyPreviewStatus");
   let previewRequest = 0, previewPlan = null;
   let sampleUrl = "";
+
+  function syncSizeFields() {
+    widthBox.placeholder = originalSize ? String(originalSize.width) : "Preset width";
+    heightBox.placeholder = originalSize ? String(originalSize.height) : "Preset height";
+    scaleBox.placeholder = originalSize ? "100" : "Choose a layout";
+    scaleBox.value = originalSize && widthBox.value
+      ? String(Number((100 * Number(widthBox.value) / originalSize.width).toFixed(2))) : "";
+    for (const control of [widthBox, heightBox, scaleBox, resetSize])
+      control.disabled = busy || !originalSize;
+  }
+
+  async function updateOriginalSize() {
+    const sequence = ++sizeRequest;
+    const first = draft?.items[0];
+    const record = first
+      ? presets.find(preset => preset.id === first.preset_id && preset.revision === first.preset_revision)
+      : presets?.find(preset => preset.id === presetBox.value);
+    originalSize = record?.preset || null;
+    syncSizeFields();
+    if (originalSize || !first) return;
+    try {
+      const revision = await request(`/api/layouts/${first.preset_id}/revisions/${first.preset_revision}`);
+      if (sequence !== sizeRequest) return;
+      originalSize = revision.preset;
+      syncSizeFields();
+    } catch (error) {
+      if (sequence === sizeRequest) status.textContent = error.message;
+    }
+  }
+
+  function applySize(field, entered) {
+    if (!originalSize) return;
+    if (!entered) {
+      widthBox.value = "";
+      heightBox.value = "";
+    } else {
+      const value = Number(entered);
+      if (!Number.isFinite(value) || value <= 0) return syncSizeFields();
+      const { width, height } = originalSize;
+      let a = width, b = height;
+      while (b) [a, b] = [b, a % b];
+      const unitWidth = width / a, unitHeight = height / a;
+      const scale = field === "scale" ? value / 100 : value / originalSize[field];
+      const minimum = Math.ceil(16 / Math.min(unitWidth, unitHeight));
+      const maximum = Math.floor(8192 / Math.max(unitWidth, unitHeight));
+      const steps = Math.max(minimum, Math.min(maximum, Math.round(a * scale)));
+      widthBox.value = String(steps * unitWidth);
+      heightBox.value = String(steps * unitHeight);
+    }
+    dirty = true;
+    syncSizeFields();
+    syncExportButton();
+    if (selectedClipId) loadPreview();
+  }
 
   function clearPreview() {
     previewRequest++;
@@ -151,6 +209,7 @@
     draft.items.splice(to, 0, item);
     dirty = true;
     render();
+    updateOriginalSize();
   }
 
   function render() {
@@ -163,8 +222,7 @@
     element("assemblyPreflight").disabled = busy || !draft.items.length;
     markersBox.disabled = busy;
     fpsBox.disabled = busy;
-    widthBox.disabled = busy;
-    heightBox.disabled = busy;
+    syncSizeFields();
     draft.items.forEach((clip, index) => {
       const row = document.createElement("li");
       const controls = document.createElement("div");
@@ -216,6 +274,7 @@
         const [id, revision] = layout.value.split(":");
         clip.preset_id = id;
         clip.preset_revision = Number(revision);
+        updateOriginalSize();
         dirty = true;
         syncExportButton();
         if (clip.clip_id === selectedClipId) loadPreview();
@@ -236,6 +295,7 @@
         button("Down", index === draft.items.length - 1, () => move(1)),
         button("Remove", false, () => {
           draft.items.splice(index, 1);
+          updateOriginalSize();
           if (selectedClipId === clip.clip_id) { selectedClipId = null; clearPreview(); }
           dirty = true;
           render();
@@ -263,6 +323,7 @@
       [draft, presets] = await Promise.all([request(endpoint()), request("/api/layouts")]);
       presetBox.replaceChildren(...presets.map(preset => new Option(preset.preset.name, preset.id)));
       fpsBox.value = draft.fps || "";
+      originalSize = null;
       widthBox.value = draft.output_width ?? "";
       heightBox.value = draft.output_height ?? "";
       markersBox.checked = draft.markers;
@@ -270,7 +331,7 @@
       status.textContent = presets.length ? "" : "Create a layout preset before adding clips.";
     } catch (error) {
       status.textContent = error.message;
-    } finally { busy = false; render(); }
+    } finally { busy = false; render(); if (draft) updateOriginalSize(); }
   });
   const mayClose = () => !busy && (!dirty || window.confirm("Discard changes to this assembly?"));
   function closeAssembly() { if (mayClose()) { clearPreview(); dialog.hidden = true; } }
@@ -288,8 +349,13 @@
     }));
     dirty ||= newItems.length > 0;
     render();
+    updateOriginalSize();
   });
-  for (const control of [fpsBox, markersBox, widthBox, heightBox]) control.addEventListener("input", () => { dirty = true; syncExportButton(); });
+  for (const control of [fpsBox, markersBox]) control.addEventListener("input", () => { dirty = true; syncExportButton(); });
+  for (const [control, field] of [[widthBox, "width"], [heightBox, "height"], [scaleBox, "scale"]])
+    control.addEventListener("change", () => applySize(field, control.value));
+  resetSize.addEventListener("click", () => applySize("scale", ""));
+  presetBox.addEventListener("change", updateOriginalSize);
 
   function payload() {
     return { ...draft, fps: fpsBox.value.trim() || null, markers: markersBox.checked,
