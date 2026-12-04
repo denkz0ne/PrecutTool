@@ -74,9 +74,9 @@ def test_cancel_terminates_own_process_promptly(tmp_path):
 
 
 def test_protocol_rejects_unbounded_output_and_nonfinite(tmp_path):
-    settings, engine = assets(tmp_path, "print('x'*2000000)\n")
+    settings, engine = assets(tmp_path, "import sys\nsys.stdin.read()\nprint('x'*2000000)\n")
     with pytest.raises(ValueError,match='output'):combat_runtime.run_analysis(settings, {}, threading.Event(), engine_path=engine, output_limit=4096)
-    settings, engine = assets(tmp_path, "print('{\"protocol\":1,\"ok\":true,\"result\":{\"value\":NaN}}')\n")
+    settings, engine = assets(tmp_path, "import sys\nsys.stdin.read()\nprint('{\"protocol\":1,\"ok\":true,\"result\":{\"value\":NaN}}')\n")
     with pytest.raises(ValueError):combat_runtime.run_analysis(settings, {}, threading.Event(), engine_path=engine)
 
 
