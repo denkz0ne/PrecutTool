@@ -271,3 +271,4 @@ def install_assembly_routes(app, connect_db, on_clip_change=None):
             db.close()
 
     app.include_router(router)
+    return {"read": assembly, "save": save, "preflight": preflight}
