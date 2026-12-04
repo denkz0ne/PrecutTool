@@ -9,6 +9,11 @@
   let projectId, draft, presets, marked, labels;
   let busy = false;
   let dirty = false;
+  let checkedPlan = null;
+  const exportButton = element("assemblyExport");
+  function syncExportButton() {
+    exportButton.disabled = busy || !draft || !checkedPlan || checkedPlan.payload !== JSON.stringify(payload());
+  }
   const endpoint = () => `/api/projects/${projectId}/assembly`;
 
   async function request(url, method = "GET", data) {
@@ -35,6 +40,7 @@
 
   function render() {
     itemsBox.replaceChildren();
+    syncExportButton();
     if (!draft) return;
     element("assemblyAdd").disabled = busy || !marked.length || !presetBox.value;
     element("assemblySave").disabled = busy;
@@ -61,6 +67,7 @@
         clip.preset_id = id;
         clip.preset_revision = Number(revision);
         dirty = true;
+        syncExportButton();
       });
       const retimeLabel = document.createElement("label");
       retimeLabel.className = "assembly-check";
@@ -68,7 +75,7 @@
       retime.type = "checkbox";
       retime.checked = clip.preserve_frames;
       retime.disabled = busy;
-      retime.addEventListener("change", () => { clip.preserve_frames = retime.checked; dirty = true; });
+      retime.addEventListener("change", () => { clip.preserve_frames = retime.checked; dirty = true; syncExportButton(); });
       retimeLabel.append(retime, "Preserve frames");
       function move(offset) {
         const [entry] = draft.items.splice(index, 1);
@@ -94,6 +101,8 @@
     player.pause();
     projectId = activeProjectId;
     draft = null;
+    checkedPlan = null;
+    syncExportButton();
     marked = [...exportSelection];
     labels = new Map(projectItems().map(clip => [clip.id, clip.category]));
     status.textContent = "Loading assembly…";
@@ -127,7 +136,7 @@
     dirty ||= newItems.length > 0;
     render();
   });
-  for (const control of [fpsBox, markersBox]) control.addEventListener("change", () => { dirty = true; });
+  for (const control of [fpsBox, markersBox]) control.addEventListener("input", () => { dirty = true; syncExportButton(); });
 
   function payload() {
     return { ...draft, fps: fpsBox.value.trim() || null, markers: markersBox.checked };
@@ -148,11 +157,30 @@
     busy = true;
     render();
     try {
-      const plan = await request(endpoint() + "/preflight", "POST", payload());
+      checkedPlan = null;
+      const checkedPayload = payload();
+      const plan = await request(endpoint() + "/preflight", "POST", checkedPayload);
+      if (plan.plan_id) checkedPlan = { id: plan.plan_id, payload: JSON.stringify(checkedPayload) };
       const missing = plan.items.filter(item => item.missing).length;
       status.textContent = `${plan.items.length} clips · ${plan.width} × ${plan.height} · ${plan.fps} fps · ${plan.end_frame} frames` +
         (missing ? ` · ${missing} missing source(s)` : "");
     } catch (error) { status.textContent = error.message; }
     finally { busy = false; render(); }
+  });
+  exportButton.addEventListener("click", async () => {
+    syncExportButton();
+    if (exportButton.disabled) return;
+    busy = true;
+    const planId = checkedPlan.id;
+    checkedPlan = null;
+    render();
+    status.textContent = "Creating VEGAS project…";
+    try {
+      const result = await request(endpoint() + "/export", "POST", { draft: payload(), plan_id: planId });
+      status.textContent = "Saved VEGAS project: " + result.veg_path;
+      await loadData();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally { busy = false; render(); }
   });
 })();
