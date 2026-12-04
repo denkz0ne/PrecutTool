@@ -33,12 +33,18 @@ def test_agent_transport_is_loopback_only(config, monkeypatch):
         create_app(config)
 
 
-def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch, tmp_path):
+@pytest.mark.parametrize('permission', ['', 'editor,preview'])
+def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch, tmp_path, permission):
     pytest.importorskip("mcp")
     desktop = "desktop-test-key"
     agent = "a" * 48
     monkeypatch.setenv("PRECUTTOOL_AUTH_TOKEN", desktop)
     monkeypatch.setenv("PRECUTTOOL_MCP_TOKEN", agent)
+    monkeypatch.setenv("PRECUTTOOL_MCP_PERMISSIONS", permission)
+    config["paths"]["export_json"] = str(tmp_path / "export.json")
+    jpg = tmp_path / "frame.jpg"
+    jpg.write_bytes(b"\xff\xd8fake\xff\xd9")
+    monkeypatch.setattr("bf_highlight.review.app.source_thumbnail", lambda *args: jpg)
     with TestClient(create_app(config), base_url="http://127.0.0.1:8765") as client:
         db = connect(tmp_path / "state.sqlite")
         try:
@@ -72,10 +78,13 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
             assert result.status_code == 200, result.text
             return result.json()["result"]
 
-        assert {tool["name"] for tool in rpc("tools/list")["tools"]} == {
+        expected = {
             "get_capabilities", "list_projects", "list_sources", "list_clips", "get_detection_queue_status",
             "list_source_events",
         }
+        if permission:
+            expected |= {"trim_clip", "queue_detection", "cancel_detection", "preview_source_frame"}
+        assert {tool["name"] for tool in rpc("tools/list")["tools"]} == expected
         result = rpc("tools/call", {"name": "list_projects", "arguments": {}})
         assert "structuredContent" in result, result
         project = result["structuredContent"]["items"][0]
@@ -90,3 +99,19 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
         args["after_id"] = page["next_after_id"]
         page = rpc("tools/call", {"name": "list_clips", "arguments": args})["structuredContent"]
         assert page["items"][0]["category"] == "Second cut" and page["next_after_id"] is None
+
+        result = rpc("tools/call", {"name": "list_source_events", "arguments": {"video_id": video_id}})
+        assert result["structuredContent"]["items"] == []
+        edit = {"project_id": 1, "clip_id": first, "bounds": {
+            "start": 2, "end": 5, "expected_start": 2, "expected_end": 4,
+        }}
+        result = rpc("tools/call", {"name": "trim_clip", "arguments": edit})
+        if permission:
+            assert result["structuredContent"] == {"id": first, "start": 2.0, "end": 5.0}
+            assert rpc("tools/call", {"name": "trim_clip", "arguments": edit})["isError"]
+            image = rpc("tools/call", {"name": "preview_source_frame", "arguments": {
+                "video_id": video_id, "time_seconds": 2,
+            }})
+            assert image["content"][0]["mimeType"] == "image/jpeg"
+        else:
+            assert result["isError"]
