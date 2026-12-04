@@ -633,14 +633,7 @@ def create_app(config: dict) -> FastAPI:
                 set_detection_job(db, video_id, detection_states[video_id], mode)
                 suffix = " proposal" if result.get("proposal_only") else " draft clips"
                 log_detection(f"Detection complete: {name} | {result['events']} events, {result['clips']}{suffix}")
-                detection_logger.info("scan complete video_id=%s events=%s clips=%s", video_id, result["events"], result["clips"])
-                if not result.get("proposal_only"):
-                    try:
-                        app.state.combat_service.after_basic(video_id)
-                    except Exception:
-                        # Optional analysis failure must never turn a successful basic scan into failure.
-                        detection_logger.warning("optional combat scheduling unavailable video_id=%s; retry from combat analysis", video_id)
-            except DetectionCancelled:
+                detection_logger.info("scan complete video_id=%s events=%s clips=%s", video_id, result["events"], result["clips"])\n            except DetectionCancelled:
                 with detection_state_lock:
                     detection_cancellations.discard(video_id)
                     detection_states.pop(video_id, None)
@@ -1905,11 +1898,6 @@ def create_app(config: dict) -> FastAPI:
             if not clip:
                 raise HTTPException(404, 'Highlight not found')
             video = db.execute('SELECT * FROM videos WHERE id=?', (clip['video_id'],)).fetchone()
-            victims = []
-            for event in db.execute('SELECT id,timestamp FROM events WHERE video_id=? AND lower(event_type)=? AND timestamp>=? AND timestamp<=? ORDER BY timestamp', (video['id'], 'kill', clip['start'], clip['end'])):
-                name = app.state.combat_service.accepted_victim(video['id'], event['id'], event['timestamp'])
-                if name and name not in victims:
-                    victims.append(name)
             settings = get_app_settings(db)
             match = json.loads(video['match_snapshot_json'] or '{}') if settings['blockfront_match_enabled'] else {}
             recording = video['recording_time_utc']
@@ -1921,12 +1909,12 @@ def create_app(config: dict) -> FastAPI:
                 'map': match.get('map', ''), 'game': match.get('game', ''), 'result': match.get('result', ''),
                 'event_type': ' + '.join(types) or 'highlight', 'event_tags': clip['tags'],
                 'date': local.strftime('%Y-%m-%d') if local else '', 'time': local.strftime('%H-%M-%S') if local else '',
-                'video': Path(video['path']).stem, 'clip_number': number, 'victim': ' + '.join(victims),
+                'video': Path(video['path']).stem, 'clip_number': number, 'victim': '',
             })
             db.execute('UPDATE highlights SET category=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', (name, highlight_id))
             db.commit()
             export_master(db, project_path(config, config['paths']['export_json']))
-            return {'category': name, 'victim': ' + '.join(victims)}
+            return {'category': name}
         finally:
             db.close()
 
@@ -1934,8 +1922,6 @@ def create_app(config: dict) -> FastAPI:
     install_workflow_routes(app, db_path, config)
     from .navigation_preferences import attach_navigation_routes
     attach_navigation_routes(app, config)
-    from .combat_analysis import attach_combat_routes
-    attach_combat_routes(app, config)
     if mcp_token:
         agent_app, lifespan = build_local_agent(projects, highlights, detection_queue_status)
         review_lifespan = app.router.lifespan_context
