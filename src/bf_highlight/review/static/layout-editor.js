@@ -187,8 +187,11 @@
   ];
 
   function handlePoint(rect, horizontal, vertical) {
-    return { x: rect.x + rect.width * (horizontal + 1) / 2,
-      y: rect.y + rect.height * (vertical + 1) / 2 };
+    // Put the controls on the visible portion when the true edge lies outside the canvas.
+    const left = Math.max(0, rect.x), top = Math.max(0, rect.y);
+    const right = Math.min(1, rect.x + rect.width), bottom = Math.min(1, rect.y + rect.height);
+    return { x: left + (right - left) * (horizontal + 1) / 2,
+      y: top + (bottom - top) * (vertical + 1) / 2 };
   }
 
   function outline(context, rect, w, h) {
