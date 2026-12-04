@@ -75,7 +75,9 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
         assert {tool["name"] for tool in rpc("tools/list")["tools"]} == {
             "get_capabilities", "list_projects", "list_clips", "get_detection_queue_status",
         }
-        project = rpc("tools/call", {"name": "list_projects"})["structuredContent"]["items"][0]
+        result = rpc("tools/call", {"name": "list_projects", "arguments": {}})
+        assert "structuredContent" in result, result
+        project = result["structuredContent"]["items"][0]
         assert project["id"] == 1 and project["clip_count"] == 2
         assert "input_dir" not in project and "settings" not in project
         args = {"project_id": 1, "limit": 1}
