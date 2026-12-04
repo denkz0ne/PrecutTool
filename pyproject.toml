@@ -19,6 +19,7 @@ ocr = ["pytesseract", "rapidfuzz"]
 watch = ["watchdog"]
 analysis = ["scipy"]
 dev = ["pytest", "httpx"]
+mcp = ["mcp==2.3.0"]
 
 [project.scripts]
 bf-highlight = "bf_highlight.cli:main"
