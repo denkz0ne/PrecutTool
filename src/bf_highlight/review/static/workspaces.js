@@ -1190,6 +1190,57 @@ renderProjectView = function () {
   );
 };
 
+function addMcpSettings() {
+  const desktop = window.precutToolDesktop;
+  if (!desktop?.mcpState) return;
+  const section = document.createElement("section");
+  section.className = "settings-section";
+  section.dataset.category = "mcp";
+  section.innerHTML = `
+    <h3>AI &amp; MCP Integration</h3>
+    <p class="panel-subtitle">Accept connections from local MCP clients. Disabled by default.</p>
+    <label class="settings-row"><input type="checkbox" id="mcpEnabled"> Enable local MCP</label>
+    <label class="settings-row"><input type="checkbox" id="mcpEditor"> Allow clip trimming and detection queue control</label>
+    <label class="settings-row"><input type="checkbox" id="mcpPreview"> Allow image access to registered video sources</label>
+    <div class="actions">
+      <button type="button" id="saveMcp" disabled>Save MCP preferences</button>
+      <button type="button" id="rotateMcp" disabled>Rotate token</button>
+      <button type="button" id="copyMcp" disabled>Copy connection with token</button>
+    </div>
+    <p role="status" id="mcpStatus">Reading local MCP state…</p>`;
+  settingsView.querySelector(".settings-section")?.before(section);
+  const el = (id) => section.querySelector("#" + id);
+  const inputs = ["mcpEnabled", "mcpEditor", "mcpPreview"].map(el);
+  function paint(state) {
+    inputs.forEach((input, index) => {
+      input.checked = [state.enabled, state.editor, state.preview][index];
+      input.disabled = state.externallyConfigured;
+    });
+    el("saveMcp").disabled = state.externallyConfigured;
+    el("rotateMcp").disabled = state.externallyConfigured || !state.enabled;
+    el("copyMcp").disabled = !state.running || state.pending;
+    el("mcpStatus").textContent = state.pending
+      ? "Restart PrecutTool to apply the change."
+      : state.running ? "Running at " + state.endpoint : "Local MCP is disabled.";
+  }
+  const fail = (error) => { el("mcpStatus").textContent = error.message; };
+  async function save(rotate) {
+    try {
+      const [enabled, editor, preview] = inputs.map(input => input.checked);
+      paint(await desktop.saveMcpPreferences({ enabled, editor, preview, rotate }));
+    } catch (error) { fail(error); }
+  }
+  el("saveMcp").onclick = () => save(false);
+  el("rotateMcp").onclick = () => save(true);
+  el("copyMcp").onclick = async () => {
+    try {
+      await desktop.copyMcpConnection();
+      el("mcpStatus").textContent = "Connection copied. It includes the private MCP token.";
+    } catch (error) { fail(error); }
+  };
+  desktop.mcpState().then(paint, fail);
+}
+
 const settingsCategories = [
   ["scan", "Scan & detection"],
   ["matches", "BlockFront matches"],
@@ -1198,6 +1249,7 @@ const settingsCategories = [
   ["appearance", "Playback & appearance"],
   ["safety", "Backups & diagnostics"],
   ["shortcuts", "Keyboard shortcuts"],
+  ...(window.precutToolDesktop?.mcpState ? [["mcp", "AI & MCP Integration"]] : []),
 ];
 renderSettingsView = function () {
   if (desktopWorkspace !== "settings" || !projects.length || !activeProjectId)
@@ -1224,6 +1276,7 @@ renderSettingsView = function () {
                   ? "safety"
                   : "scan";
     });
+    addMcpSettings();
     const tokens = document.createElement("div");
     tokens.className = "naming-tokens";
     tokens.innerHTML = [
