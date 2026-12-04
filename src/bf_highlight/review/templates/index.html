@@ -1439,32 +1439,31 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/navigation-tools.js"></script>
 <script src="/static/panel-layout.js"></script>
 
-<dialog id="layoutEditor" aria-labelledby="layoutTitle">
-  <header class="layout-bar"><h2 id="layoutTitle">Layout presets</h2><button id="layoutClose" type="button">Close</button></header>
-  <div class="layout-bar">
-    <select id="layoutPresetList" aria-label="Layout preset"></select>
-    <button id="layoutNew" type="button">New</button>
-    <button id="layoutSave" class="primary" type="button">Save</button>
-    <button id="layoutArchive" type="button">Archive</button>
-  </div>
+<section id="layoutEditor" class="layout-editor-view" aria-labelledby="layoutTitle" hidden>
+  <header class="layout-toolbar"><h2 id="layoutTitle">Layout editor</h2><div class="layout-bar"><select id="layoutPresetList" aria-label="Layout preset"></select><button id="layoutNew" type="button">New</button><button id="layoutSave" class="primary" type="button">Save</button><button id="layoutArchive" type="button">Archive</button><button id="layoutClose" type="button">Close</button></div></header>
   <div class="layout-work">
-    <section><h3>Source crop</h3><canvas id="layoutSource" width="640" height="360"></canvas></section>
-    <section><h3>Output</h3><canvas id="layoutOutput" width="240" height="426"></canvas></section>
+    <div class="layout-previews">
+      <section><h3>Source crop</h3><canvas id="layoutSource" width="640" height="360"></canvas><label class="layout-frame-control">Sample frame <input id="layoutFrameSeek" type="range" min="0" max="1000" value="0"><output id="layoutFrameTime">00:00</output></label></section>
+      <section><h3>Output</h3><canvas id="layoutOutput" width="240" height="426"></canvas></section>
+    </div>
     <section class="layout-fields">
       <label>Name <input id="layoutName" maxlength="80"></label>
-      <div class="layout-bar"><label>Width <input id="layoutWidth" type="number" min="16" max="8192"></label><label>Height <input id="layoutHeight" type="number" min="16" max="8192"></label></div>
+      <div class="layout-bar"><label>Width <input id="layoutWidth" type="number" min="16" max="8192"></label><label>Height <input id="layoutHeight" type="number" min="16" max="8192"></label><button id="layoutOrientation" type="button">Portrait</button></div>
       <label>Background <select id="layoutBackground"><option value="black">Black</option><option value="main_fill">MAIN fill</option><option value="main_blur">MAIN blur</option></select></label>
       <label>Layer <select id="layoutLayerList"></select></label>
       <div class="layout-bar"><button id="layoutAdd" type="button">Add overlay</button><button id="layoutRemove" type="button">Remove</button></div>
       <label>Layer name <input id="layoutLayerName" maxlength="80"></label>
+      <fieldset><legend>Source aspect</legend><div class="layout-aspect-buttons"><button type="button" data-layout-aspect="1:1" aria-pressed="false">1:1</button><button type="button" data-layout-aspect="4:3" aria-pressed="false">4:3</button><button type="button" data-layout-aspect="16:9" aria-pressed="false">16:9</button><button type="button" data-layout-aspect="2:3" aria-pressed="false">2:3</button><button type="button" data-layout-aspect="free" aria-pressed="true">Free</button></div></fieldset>
       <label>Fit <select id="layoutFit"><option value="contain">Contain</option><option value="cover">Cover</option><option value="stretch">Stretch</option></select></label>
       <label>Opacity <input id="layoutOpacity" type="range" min="0" max="1" step="0.01"></label>
+      <label>Output size <span class="layout-scale-row"><input id="layoutScale" type="number" min="1" max="400" step="1">%</span></label>
+      <label class="layout-snap"><input id="layoutSnap" type="checkbox"> Snap to nearest layer</label>
+      <div class="layout-bar"><span>Align selected layer</span><button id="layoutAlignLeft" type="button">Left</button><button id="layoutAlignCenter" type="button">Center</button><button id="layoutAlignRight" type="button">Right</button></div>
       <div class="layout-bar"><button id="layoutBack" type="button">Send back</button><button id="layoutFront" type="button">Bring forward</button></div>
-      <div id="layoutBounds"></div>
     </section>
   </div>
   <p id="layoutStatus" role="status"></p>
-</dialog>
+</section>
 <script src="/static/layout-editor.js"></script>
 </body>
 </html>
