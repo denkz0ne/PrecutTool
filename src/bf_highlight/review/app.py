@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from ..config import ROOT, project_path
-from .export_assembly import AssemblyDraft, install_assembly_routes, manifest_signature, resolve_assembly
+from .export_assembly import AssemblyDraft, install_assembly_routes, manifest_signature, resolve_assembly, trim_assembly_clip
 from .local_agent import MCP_MOUNT, MCP_PATH, build_local_agent
 from .layout_presets import install_layout_routes
 from .. import __version__
@@ -1977,7 +1977,44 @@ def create_app(config: dict) -> FastAPI:
     from .navigation_preferences import attach_navigation_routes
     attach_navigation_routes(app, config)
     if mcp_token:
-        agent_app, lifespan = build_local_agent(projects, highlights, detection_queue_status, videos)
+        permissions = set(os.environ.get("PRECUTTOOL_MCP_PERMISSIONS", "").split(","))
+        if permissions - {"", "editor", "preview"}:
+            raise ValueError("Invalid MCP permission. Expected editor or preview.")
+
+        def agent_trim(project_id, clip_id, bounds):
+            db = conn()
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    result = trim_assembly_clip(db, project_id, clip_id, bounds)
+                export_master(db, project_path(config, config["paths"]["export_json"]))
+                add_activity_log(db, f"Local agent trimmed clip {clip_id} in project {project_id}.")
+                return result
+            finally:
+                db.close()
+
+        preview_limit = threading.BoundedSemaphore(2)
+
+        def agent_thumbnail(video_id, seconds):
+            if not preview_limit.acquire(blocking=False):
+                raise HTTPException(429, "Too many active source previews.")
+            try:
+                image = thumbnail(video_id, seconds)
+                with Path(image.path).open("rb") as handle:
+                    data = handle.read(1_048_577)
+                if len(data) > 1_048_576 or not data.startswith(b"\\xff\\xd8"):
+                    raise HTTPException(422, "Unexpected source preview size or type.")
+                return data
+            except OSError as error:
+                raise HTTPException(422, "Source preview unavailable.") from error
+            finally:
+                preview_limit.release()
+
+        agent_app, lifespan = build_local_agent(
+            projects, highlights, detection_queue_status, videos, source_events,
+            editor={"trim": agent_trim, "detect": detect, "cancel": cancel_detect} if "editor" in permissions else None,
+            thumbnail=agent_thumbnail if "preview" in permissions else None,
+        )
         review_lifespan = app.router.lifespan_context
 
         @asynccontextmanager
