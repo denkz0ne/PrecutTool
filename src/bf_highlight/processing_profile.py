@@ -60,7 +60,7 @@ def persist_cpu_calibration(config, report, *, include_gpu=False):
         raise ValueError("The CPU recommendation cannot specify a GPU adapter")
     accelerated = report["recommendation"].get("accelerated") if include_gpu else None
     gpu = DecodeOptions(**accelerated) if accelerated else None
-    hardware = gpu_fingerprint() if gpu and gpu.adapter is not None else None
+    hardware = gpu_fingerprint() if include_gpu else None
     path = _profile_file(config, report["codec"], report["width"], report["height"])
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
@@ -68,7 +68,8 @@ def persist_cpu_calibration(config, report, *, include_gpu=False):
         with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as handle:
             temporary = Path(handle.name)
             json.dump({"schema": 1, "cpu_threads": options.threads, "benchmark": report,
-                       "accelerated": accelerated if hardware else None,
+                       "accelerated": accelerated if hardware and gpu and gpu.adapter is not None else None,
+                       "gpu_checked": bool(include_gpu),
                        "gpu_fingerprint": hardware}, handle, allow_nan=False)
             handle.flush()
             os.fsync(handle.fileno())
