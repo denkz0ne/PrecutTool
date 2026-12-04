@@ -182,3 +182,7 @@ The desktop inventories supported paths before opening new media. Known paths ar
 The Review toolbar shows source-relative frame timecode driven by the playhead and displayed frames. Integer rates above 100 FPS use three frame digits, and 29.97/59.94 FPS use drop-frame numbering.
 
 Preview zoom uses a clipped display transform. The drawn rectangle follows the pointer; the applied crop fits that rectangle at the source aspect ratio up to 8×, and pan stays inside the frame. Right-click and source changes restore the full view. Mouse stepping in the picture is replaced by these gestures; keyboard and transport frame controls remain available.
+
+## Layout, MCP and performance foundation (#40–#42)
+
+The [verification record](EPICS_40_42_BASELINE.md) covers the initial VEGAS API audit, normalized layout geometry and tests, an isolated MCP SDK transport probe, and synthetic CPU/D3D11VA decode measurements. Native VEGAS roundtrip, MCP application integration, and end-to-end OCR benchmark parity are still open.
