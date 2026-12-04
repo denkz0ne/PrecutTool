@@ -569,6 +569,54 @@ def create_app(config: dict) -> FastAPI:
             if video_id in detection_cancellations and process.poll() is None:
                 process.terminate()
 
+    calibration_attempts: dict[str, float] = {}
+    processing_state: dict[str, Any] = {"state": "idle", "reason": "No workload calibrated in this session."}
+
+    @app.get("/api/processing/status")
+    def processing_status():
+        return dict(processing_state)
+
+    def calibrate_after_detection(db, video_id: int) -> None:
+        if os.name != "nt" or not detection_jobs.empty() or not detection_queue_running.is_set():
+            return
+        from ..processing_profile import _workload_key, gpu_fingerprint, load_processing_profile, persist_cpu_calibration
+        from ..processing_benchmark import benchmark_processing
+        from ..workflow_preferences import detection_config
+
+        if not get_app_settings(db)["processing_gpu"]:
+            return
+        video = db.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+        event = db.execute("SELECT timestamp FROM events WHERE video_id=? ORDER BY timestamp LIMIT 1", (video_id,)).fetchone()
+        if not video or not event or (video["duration"] or 0) < 8:
+            return
+        cfg = detection_config(db, config, int(video["project_id"]))
+        codec, width, height = video["video_codec"], video["width"], video["height"]
+        key = _workload_key(cfg, codec, width, height)
+        existing = load_processing_profile(cfg, codec, width, height)
+        if existing and existing.get("gpu_checked") and existing.get("gpu_fingerprint") == gpu_fingerprint():
+            return
+        previous = calibration_attempts.get(key)
+        if previous is not None and time.monotonic() - previous < 1800:
+            return
+        calibration_attempts[key] = time.monotonic()
+        seconds = min(12, float(video["duration"]))
+        start = min(max(0, float(event["timestamp"]) - seconds / 2), float(video["duration"]) - seconds)
+        processing_state.update(state="calibrating", reason="Comparing verified decode candidates.")
+        try:
+            report = benchmark_processing(
+                cfg, Path(video["path"]), start=start, seconds=seconds,
+                cancelled=lambda: not detection_jobs.empty() or not detection_queue_running.is_set(),
+            )
+            saved = persist_cpu_calibration(cfg, report, include_gpu=True)
+            reason = report["recommendation"]["reason"] if saved else "No repeatable event-equivalent benchmark result."
+            processing_state.update(state="ready" if saved else "inconclusive", reason=reason)
+        except DetectionCancelled:
+            calibration_attempts.pop(key, None)
+            processing_state.update(state="idle", reason="Calibration yielded to pending detection.")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            processing_state.update(state="inconclusive", reason=f"Calibration unavailable ({type(error).__name__}).")
+            detection_logger.warning("optional decoder calibration failed: %s", type(error).__name__)
+
     def run_detection_queue() -> None:
         nonlocal detection_paused_video
         while True:
@@ -642,6 +690,11 @@ def create_app(config: dict) -> FastAPI:
                 suffix = " proposal" if result.get("proposal_only") else " draft clips"
                 log_detection(f"Detection complete: {name} | {result['events']} events, {result['clips']}{suffix}")
                 detection_logger.info("scan complete video_id=%s events=%s clips=%s", video_id, result["events"], result["clips"])
+                if result["events"] and mode == "detect":
+                    try:
+                        calibrate_after_detection(db, video_id)
+                    except (OSError, ValueError, RuntimeError, KeyError) as error:
+                        detection_logger.warning("optional decoder calibration unavailable: %s", type(error).__name__)
             except DetectionCancelled:
                 with detection_state_lock:
                     detection_cancellations.discard(video_id)
@@ -2018,6 +2071,7 @@ def create_app(config: dict) -> FastAPI:
                 "detector_version": DETECTOR_VERSION,
                 "ffmpeg_found": bool(shutil.which(str(ffmpeg)) or Path(ffmpeg).is_file()),
                 "logical_processors": os.cpu_count(),
+                "processing": processing_status(),
                 "detection_queue": detection_queue_status(),
             }
 
