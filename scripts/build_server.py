@@ -50,10 +50,6 @@ command = [
     "scripts/BuildBlockFrontProject.cs;scripts",
     "--add-data",
     "scripts/ValidateVegasMarkers.cs;scripts",
-    "--add-data",
-    "scripts/combat_ai_engine.py;scripts",
-    "--add-data",
-    "scripts/Prepare-CombatAI.ps1;scripts",
     "scripts/desktop_backend.py",
 ]
 raise SystemExit(subprocess.run(command, env=os.environ.copy()).returncode)
