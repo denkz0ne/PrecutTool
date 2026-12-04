@@ -9,7 +9,7 @@
   const full = () => ({ x: 0, y: 0, width: 1, height: 1 });
   const makeLayer = (role, name) => ({
     id: crypto.randomUUID(), role, name, fit: "contain", opacity: 1,
-    source: full(), destination: full(), sourceAspect: "free", destinationScale: 100,
+    source: full(), destination: full(), sourceAspect: "free", destinationScale: 100, scaleBasis: "source_pixels",
   });
   const makePreset = () => ({
     name: "Portrait", width: 1080, height: 1920, background: "main_blur",
@@ -39,48 +39,39 @@
   }
 
   function sourceSize() {
-    return { width: frame?.width || 1920, height: frame?.height || 1080 };
+    const video = currentVideo();
+    return { width: frame?.width || player.videoWidth || video?.width || 1920,
+      height: frame?.height || player.videoHeight || video?.height || 1080 };
   }
 
-  function sourceAspect(layer) {
+  function sizeBasis(layer) {
+    if (layer.fit === "stretch") return { width: draft.width, height: draft.height };
     const size = sourceSize();
-    return layer.source.width * size.width / (layer.source.height * size.height);
-  }
-
-  function fitRect(rect, aspect, bounds) {
-    const width = Math.min(rect.width, bounds.width);
-    const height = width / aspect;
-    const finalWidth = height > bounds.height ? bounds.height * aspect : width;
-    const finalHeight = finalWidth / aspect;
-    return {
-      x: Math.max(bounds.x, Math.min(bounds.x + bounds.width - finalWidth, rect.x)),
-      y: Math.max(bounds.y, Math.min(bounds.y + bounds.height - finalHeight, rect.y)),
-      width: finalWidth,
-      height: finalHeight,
-    };
+    return { width: layer.source.width * size.width, height: layer.source.height * size.height };
   }
 
   function getScale(layer) {
-    if (Number.isFinite(layer.destinationScale)) return layer.destinationScale;
-    const size = sourceSize();
-    return layer.source.width > 0
-      ? Math.max(1, Math.min(400, layer.destination.width / layer.source.width * 100))
-      : 100;
+    const basis = sizeBasis(layer);
+    return layer.destination.width * draft.width / basis.width * 100;
   }
 
-  function updateDestinationFromSource(layer, keepCenter = true) {
+  function clampPosition(value, size) {
+    return Math.max(Math.min(0, 1 - size), Math.min(Math.max(0, 1 - size), value));
+  }
+
+  function updateDestinationFromSource(layer, percentage = layer.destinationScale, keepCenter = true) {
     const old = layer.destination;
-    const scale = getScale(layer);
-    const ar = sourceAspect(layer);
-    const width = layer.source.width * scale / 100;
-    const height = width * draft.width / (ar * draft.height);
-    const fitted = fitRect({
-      x: keepCenter ? old.x + old.width / 2 - width / 2 : old.x,
-      y: keepCenter ? old.y + old.height / 2 - height / 2 : old.y,
+    const basis = sizeBasis(layer);
+    const scale = Math.max(0.01, Math.min(400, percentage));
+    const width = basis.width * scale / (100 * draft.width);
+    const height = basis.height * scale / (100 * draft.height);
+    layer.destination = {
+      x: clampPosition(keepCenter ? old.x + (old.width - width) / 2 : old.x, width),
+      y: clampPosition(keepCenter ? old.y + (old.height - height) / 2 : old.y, height),
       width, height,
-    }, ar * draft.height / draft.width, { x: 0, y: 0, width: 1, height: 1 });
-    layer.destination = fitted;
+    };
     layer.destinationScale = scale;
+    layer.scaleBasis = "source_pixels";
   }
 
   function setSourceAspect(layer, value) {
@@ -108,8 +99,7 @@
     layerIndex = 0;
     for (const layer of draft.layers) {
       layer.sourceAspect ||= "free";
-      layer.destinationScale = getScale(layer);
-      updateDestinationFromSource(layer, false);
+      if (!record) updateDestinationFromSource(layer);
     }
     dirty = false;
     renderFields();
@@ -124,6 +114,16 @@
     choose(presets.find(record => record.id === id));
   }
 
+  function renderSizeFields(layer = draft.layers[layerIndex]) {
+    const format = value => Number(value.toFixed(2));
+    element("layoutScale").value = format(getScale(layer));
+    element("layoutLayerWidth").value = format(layer.destination.width * draft.width);
+    element("layoutLayerHeight").value = format(layer.destination.height * draft.height);
+    element("layoutSizeBasis").textContent = layer.fit === "stretch"
+      ? "100% fills the export canvas. Width and height stay linked."
+      : "100% uses one output pixel per source pixel. Width and height stay linked.";
+  }
+
   function renderFields() {
     const layer = draft.layers[layerIndex];
     element("layoutName").value = draft.name;
@@ -133,7 +133,7 @@
     element("layoutLayerName").value = layer.name;
     element("layoutFit").value = layer.fit;
     element("layoutOpacity").value = layer.opacity;
-    element("layoutScale").value = Number(getScale(layer).toFixed(1));
+    renderSizeFields(layer);
     layerList.replaceChildren(...draft.layers.map((item, index) => new Option(item.name, index)));
     layerList.value = layerIndex;
     for (const button of document.querySelectorAll("[data-layout-aspect]"))
@@ -259,19 +259,43 @@
     });
   }
   bind("layoutName", value => { draft.name = value; });
-  bind("layoutWidth", value => { draft.width = Number(value); draft.height = Math.max(16, draft.height); draft.layers.forEach(layer => updateDestinationFromSource(layer)); });
-  bind("layoutHeight", value => { draft.height = Number(value); draft.width = Math.max(16, draft.width); draft.layers.forEach(layer => updateDestinationFromSource(layer)); });
+  bind("layoutWidth", value => resizeCanvas("width", value));
+  bind("layoutHeight", value => resizeCanvas("height", value));
+  function resizeCanvas(axis, value) {
+    draft[axis] = Math.max(16, Math.min(8192, Math.round(Number(value) || draft[axis])));
+    draft.layers.forEach(layer => updateDestinationFromSource(layer));
+    renderFields();
+  }
   bind("layoutBackground", value => { draft.background = value; });
   bind("layoutLayerName", value => {
     draft.layers[layerIndex].name = value;
     layerList.options[layerIndex].textContent = value;
   });
-  bind("layoutFit", value => { draft.layers[layerIndex].fit = value; });
-  bind("layoutOpacity", value => { draft.layers[layerIndex].opacity = Number(value); });
-  bind("layoutScale", value => {
+  bind("layoutFit", value => {
     const layer = draft.layers[layerIndex];
-    layer.destinationScale = Math.max(1, Math.min(400, Number(value) || 100));
-    updateDestinationFromSource(layer);
+    const width = layer.destination.width * draft.width;
+    layer.fit = value;
+    updateDestinationFromSource(layer, value === "stretch" ? 100 : width / sizeBasis(layer).width * 100);
+    renderSizeFields();
+  });
+  bind("layoutOpacity", value => { draft.layers[layerIndex].opacity = Number(value); });
+  function setLayerSize(value, axis) {
+    const layer = draft.layers[layerIndex];
+    const entered = Number(value);
+    if (Number.isFinite(entered) && entered > 0) {
+      const percent = axis ? entered * 100 / sizeBasis(layer)[axis] : entered;
+      updateDestinationFromSource(layer, percent);
+    }
+    renderSizeFields();
+  }
+  bind("layoutScale", value => setLayerSize(value));
+  bind("layoutLayerWidth", value => setLayerSize(value, "width"));
+  bind("layoutLayerHeight", value => setLayerSize(value, "height"));
+  element("layoutFitWidth").addEventListener("click", () => {
+    if (busy) return;
+    checkpoint();
+    setLayerSize(draft.width, "width");
+    changed();
   });
 
   element("layoutOrientation").addEventListener("click", () => {
@@ -316,7 +340,6 @@
     sourceCanvas.height = Math.round(sourceCanvas.width * frame.height / frame.width);
     const time = element("layoutFrameTime");
     if (time) time.value = `${Math.floor(player.currentTime / 60).toString().padStart(2, "0")}:${Math.floor(player.currentTime % 60).toString().padStart(2, "0")}`;
-    draft.layers.forEach(layer => updateDestinationFromSource(layer));
     schedulePreview();
   }
 
@@ -395,7 +418,7 @@
     const layer = makeLayer("overlay", "Overlay");
     layer.source = { x: 0, y: 0, width: 0.4, height: 0.2 };
     layer.destination = { ...layer.source, x: 0.05, y: 0.05 };
-    updateDestinationFromSource(layer, false);
+    updateDestinationFromSource(layer, 100, false);
     draft.layers.push(layer);
     layerIndex = draft.layers.length - 1;
     renderFields();
@@ -441,7 +464,7 @@
         if (distance < bestY) { bestY = distance; y = rect.y + target - yPoints[i]; }
       }
     }
-    return { ...rect, x: Math.max(0, Math.min(1 - rect.width, x)), y: Math.max(0, Math.min(1 - rect.height, y)) };
+    return { ...rect, x: clampPosition(x, rect.width), y: clampPosition(y, rect.height) };
   }
 
   function bindCanvas(canvas, key) {
@@ -510,8 +533,8 @@
       } else {
         const moved = {
           ...rect,
-          x: clamp(rect.x + now.x - start.x, 0, 1 - rect.width),
-          y: clamp(rect.y + now.y - start.y, 0, 1 - rect.height),
+          x: clampPosition(rect.x + now.x - start.x, rect.width),
+          y: clampPosition(rect.y + now.y - start.y, rect.height),
         };
         layer[key] = key === "destination" ? snapPosition(moved, layer) : moved;
       }
