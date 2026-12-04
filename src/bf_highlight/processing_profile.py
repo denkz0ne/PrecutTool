@@ -36,9 +36,9 @@ def _profile_file(config, codec, width, height):
 
 
 @lru_cache(maxsize=1)
-def gpu_fingerprint():
+def _installed_display_adapters():
     if os.name != "nt":
-        return None
+        return ()
     import winreg
 
     adapters = []
@@ -53,13 +53,23 @@ def gpu_fingerprint():
                     with winreg.OpenKey(root, key) as adapter:
                         device = winreg.QueryValueEx(adapter, "MatchingDeviceId")[0]
                         driver = winreg.QueryValueEx(adapter, "DriverVersion")[0]
+                        name = winreg.QueryValueEx(adapter, "DriverDesc")[0]
                         if isinstance(device, str) and isinstance(driver, str) and device and driver:
-                            adapters.append((key, device.casefold(), driver))
+                            adapters.append((key, device.casefold(), driver, str(name)))
                 except OSError:
                     continue
     except OSError:
-        return None
-    return hashlib.sha256(json.dumps(sorted(adapters)).encode()).hexdigest() if adapters else None
+        return ()
+    return tuple(sorted(adapters))
+
+
+def gpu_fingerprint():
+    adapters = _installed_display_adapters()
+    return hashlib.sha256(json.dumps(adapters).encode()).hexdigest() if adapters else None
+
+
+def display_adapter_inventory():
+    return [{"name": name, "driver": driver} for _, _, driver, name in _installed_display_adapters()]
 
 
 def persist_cpu_calibration(config, report, *, include_gpu=False):
