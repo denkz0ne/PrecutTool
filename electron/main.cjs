@@ -192,6 +192,7 @@ function migrateLegacyDatabase(sourcePath, destinationPath, ffprobePath) {
 }
 
 let activeMcp = null;
+let activeMcpError = false;
 const mcpPreferencesFile = () => path.join(app.getPath("userData"), "mcp-preferences.json");
 
 function readMcpPreferences() {
@@ -199,10 +200,10 @@ function readMcpPreferences() {
   try {
     const saved = JSON.parse(fs.readFileSync(file, "utf8"));
     return { enabled: saved.enabled === true, editor: saved.editor === true,
-      preview: saved.preview === true, token: typeof saved.token === "string" ? saved.token : "" };
+      preview: saved.preview === true, developer: saved.developer === true, token: typeof saved.token === "string" ? saved.token : "" };
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    return { enabled: false, editor: false, preview: false, token: "" };
+    return { enabled: false, editor: false, preview: false, developer: false, token: "" };
   }
 }
 
@@ -217,17 +218,18 @@ function configuredMcp() {
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows credential encryption is not available.");
   const token = safeStorage.decryptString(Buffer.from(saved.token, "base64"));
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("The stored MCP credential is invalid.");
-  return { token, permissions: [saved.editor && "editor", saved.preview && "preview"].filter(Boolean).join(",") };
+  return { token, permissions: [saved.editor && "editor", saved.preview && "preview", saved.developer && "developer"].filter(Boolean).join(",") };
 }
 
 function mcpState() {
   const saved = readMcpPreferences();
   const externallyConfigured = Boolean(process.env.PRECUTTOOL_MCP_TOKEN);
-  const desired = configuredMcp();
+  let desired;
+  try { desired = configuredMcp(); } catch { /* The settings panel can roll the credential. */ }
   const pending = activeMcp?.token !== desired?.token || activeMcp?.permissions !== desired?.permissions;
   const running = Boolean(activeMcp && backend && backend.exitCode === null);
   return { enabled: saved.enabled, editor: saved.editor, preview: saved.preview,
-    running, pending, externallyConfigured, endpoint: running ? baseUrl + "/agent/mcp" : null };
+    running, pending, externallyConfigured, problem: activeMcpError, developer: saved.developer, endpoint: running ? baseUrl + "/agent/mcp" : null };
 }
 
 function checkMcpSender(event) {
@@ -239,7 +241,7 @@ ipcMain.handle("precuttool:mcp-state", event => { checkMcpSender(event); return 
 ipcMain.handle("precuttool:mcp-save", (event, settings) => {
   checkMcpSender(event);
   if (process.env.PRECUTTOOL_MCP_TOKEN) throw new Error("MCP is configured by the launch environment.");
-  if (!settings || ["enabled", "editor", "preview", "rotate"].some(key => typeof settings[key] !== "boolean"))
+  if (!settings || ["enabled", "editor", "preview", "developer", "rotate"].some(key => typeof settings[key] !== "boolean"))
     throw new Error("Invalid MCP preference values.");
   const prior = readMcpPreferences();
   let token = settings.enabled ? prior.token : "";
@@ -251,7 +253,7 @@ ipcMain.handle("precuttool:mcp-save", (event, settings) => {
   const tmp = file + "." + crypto.randomBytes(8).toString("hex") + ".tmp";
   try {
     fs.writeFileSync(tmp, JSON.stringify({ enabled: settings.enabled, editor: settings.editor,
-      preview: settings.preview, token }), { flag: "wx" });
+      preview: settings.preview, developer: settings.developer, token }), { flag: "wx" });
     fs.renameSync(tmp, file);
   } finally { fs.rmSync(tmp, { force: true }); }
   return mcpState();
@@ -266,7 +268,13 @@ ipcMain.handle("precuttool:mcp-copy", event => {
 function startBackend(runtimeConfig, port) {
   authToken = crypto.randomBytes(32).toString('hex');
   const env = { ...process.env, PRECUTTOOL_AUTH_TOKEN: authToken, PRECUTTOOL_PORT: String(port), PRECUTTOOL_VERSION: APP_VERSION, PRECUTTOOL_LICENSE_ROOT: app.isPackaged ? process.resourcesPath : app.getAppPath(), PRECUTTOOL_EXECUTABLE_ROOT: app.isPackaged ? path.dirname(process.execPath) : app.getAppPath() };
-  activeMcp = configuredMcp();
+  activeMcp = null;
+  activeMcpError = false;
+  try { activeMcp = configuredMcp(); } catch {
+    activeMcpError = true;
+    delete env.PRECUTTOOL_MCP_TOKEN;
+    delete env.PRECUTTOOL_MCP_PERMISSIONS;
+  }
   if (activeMcp) {
     env.PRECUTTOOL_MCP_TOKEN = activeMcp.token;
     env.PRECUTTOOL_MCP_PERMISSIONS = activeMcp.permissions;
