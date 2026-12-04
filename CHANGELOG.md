@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a layout preset editor with independent source and output rectangles, live geometry preview from a Review frame, versioned storage and archiving.
+- Add an isolated detector calibration command with CPU/GPU comparison and event/clip parity checks.
+
 - Add an optional local MCP development endpoint for project and clip reads and detection queue status.
 
 - Add developer probes for FFmpeg decode performance and local MCP transport, and unit-tested layout coordinate mapping for future preview and export work.
