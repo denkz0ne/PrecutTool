@@ -1898,7 +1898,7 @@ svg.icon {
 .layout-previews { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(240px, .85fr); gap: 16px; }
 .layout-previews > section { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .layout-work h3 { margin: 8px 0; }
-.layout-work canvas { display: block; width: 100%; height: auto; max-height: 100%; min-height: 0; object-fit: contain; background: #070b13; touch-action: none; }
+.layout-work canvas { display: block; width: 100%; height: auto; max-height: 100%; min-height: 0; object-fit: contain; touch-action: none; }
 .layout-fields { min-height: 0; overflow: auto; display: grid; align-content: start; gap: 9px; padding: 10px 12px; border-left: 1px solid var(--line); }
 .layout-fields .layout-bar { flex-wrap: wrap; align-items: center; }
 .layout-fields input[type="number"], .layout-fields select { min-width: 0; }
@@ -1940,3 +1940,6 @@ svg.icon {
 #assemblyPreview input { flex: 1; }
 .assembly-drag-handle { cursor: grab; padding-inline: .4rem; user-select: none; }
 #assemblyItems .assembly-drop-target { outline: 1px solid var(--accent); outline-offset: -1px; }
+
+.layout-fields fieldset { min-inline-size: 0; }
+.layout-fields fieldset .layout-bar > label { flex: 1 1 5rem; min-width: 0; }
