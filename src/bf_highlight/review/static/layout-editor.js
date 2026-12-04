@@ -357,8 +357,8 @@
     if (draft.layers.length >= 12) return;
     const layer = makeLayer("overlay", "Overlay");
     layer.source = { x: 0, y: 0, width: 0.4, height: 0.2 };
-    layer.destination = { x: 0.05, y: 0.05, width: 0.4, height: 0.2 };
-    layer.destinationScale = 100;
+    layer.destination = { ...layer.source, x: 0.05, y: 0.05 };
+    updateDestinationFromSource(layer, false);
     draft.layers.push(layer);
     layerIndex = draft.layers.length - 1;
     renderFields();
@@ -434,16 +434,23 @@
       const aspect = aspectValue === "free" ? 0 : aspectValue.split(":").map(Number).reduce((a, b) => a / b);
       const enforce = key === "source" && aspect > 0;
       if (draw) {
-        let width = Math.abs(now.x - start.x), height = Math.abs(now.y - start.y);
+        const dx = clamp(now.x, 0, 1) - start.x;
+        const dy = clamp(now.y, 0, 1) - start.y;
+        let width = Math.max(0.001, Math.abs(dx));
+        let height = Math.max(0.001, Math.abs(dy));
         if (enforce) {
           const size = sourceSize();
-          const normalizedHeightPerWidth = size.width / (aspect * size.height);
-          height = width * normalizedHeightPerWidth;
+          const ratio = aspect * size.height / size.width;
+          const maxWidth = dx < 0 ? start.x : 1 - start.x;
+          const maxHeight = dy < 0 ? start.y : 1 - start.y;
+          width = Math.min(maxWidth, maxHeight * ratio, Math.max(width, height * ratio));
+          height = width / ratio;
+          if (width < 0.001 || height < 0.001) return;
         }
         layer.source = {
-          x: Math.max(0, Math.min(1 - width, Math.min(start.x, now.x))),
-          y: Math.max(0, Math.min(1 - height, Math.min(start.y, now.y))),
-          width: Math.min(width, 1), height: Math.min(height, 1),
+          x: clamp(dx < 0 ? start.x - width : start.x, 0, 1 - width),
+          y: clamp(dy < 0 ? start.y - height : start.y, 0, 1 - height),
+          width, height,
         };
       } else if (resize) {
         let width = clamp(rect.width + (now.x - start.x), 0.01, 1 - rect.x);
@@ -455,7 +462,9 @@
         }
         if (key === "destination") {
           const ar = sourceAspect(layer);
-          height = width * draft.width / (ar * draft.height);
+          const heightPerWidth = draft.width / (ar * draft.height);
+          width = Math.min(width, (1 - rect.y) / heightPerWidth, layer.source.width * 4);
+          height = width * heightPerWidth;
         }
         layer[key] = { ...rect, width, height };
       } else {
@@ -466,12 +475,11 @@
         };
         layer[key] = key === "destination" ? snapPosition(moved, layer) : moved;
       }
-      if (key === "source") updateDestinationFromSource(layer);
-      if (key === "destination") {
-        const size = sourceSize();
-        layer.destinationScale = layer.source.width ? layer.destination.width / layer.source.width * 100 : 100;
+      if (key === "source" && (draw || resize)) updateDestinationFromSource(layer);
+      if (key === "destination" && resize) {
+        layer.destinationScale = clamp(layer.destination.width / layer.source.width * 100, 1, 400);
       }
-      schedulePreview();
+      changed();
     });
     const finish = event => {
       if (!drag || drag.id !== event.pointerId) return;
