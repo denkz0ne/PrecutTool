@@ -46,12 +46,13 @@ def test_assembly_persists_order_and_uses_latest_trim(tmp_path):
         assert [(row["first_frame"], row["end_frame"]) for row in plan["items"]] == [(0, 240), (240, 360)]
         assert plan["items"][0]["markers"] == []
         assert not plan["items"][0]["missing"]
-        db = connect(database)
-        try:
-            with db:
-                db.execute("UPDATE highlights SET end=11 WHERE id=?", (second,))
-        finally:
-            db.close()
+        trim = {"start": 8, "end": 11, "expected_start": 8, "expected_end": 12}
+        trim_url = endpoint + f"/clips/{second}/trim"
+        updated = client.patch(trim_url, json=trim)
+        assert updated.status_code == 200, updated.text
+        assert updated.json() == {"id": second, "start": 8.0, "end": 11.0}
+        assert client.patch(trim_url, json=trim).status_code == 409
+        assert client.patch(trim_url, json={**trim, "expected_end": 11, "end": 31}).status_code == 422
         plan = client.post(endpoint + "/preflight", json={**stored, "markers": True}).json()
         assert plan["items"][0]["markers"] == [{"frame": 60, "type": "kill"}]
         assert plan["items"][1]["first_frame"] == 180
