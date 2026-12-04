@@ -1,6 +1,4 @@
 """Local agent tools over the same application services as the desktop API."""
-from __future__ import annotations
-
 from contextlib import asynccontextmanager
 import json
 from typing import Annotated, Any
@@ -101,7 +99,7 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
             return json.loads(_invoke(editor["cancel"], video_id).body)
 
     if thumbnail:
-        from mcp.server.fastmcp.utilities.types import Image
+        from mcp.server.mcpserver import Image
 
         @server.tool()
         def preview_source_frame(video_id: PositiveID, time_seconds: Annotated[float, Field(ge=0, le=864000, allow_inf_nan=False)]) -> Image:
