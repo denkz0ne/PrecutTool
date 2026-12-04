@@ -1926,7 +1926,7 @@ def create_app(config: dict) -> FastAPI:
     from .navigation_preferences import attach_navigation_routes
     attach_navigation_routes(app, config)
     if mcp_token:
-        agent_app, lifespan = build_local_agent(projects, highlights, detection_queue_status)
+        agent_app, lifespan = build_local_agent(projects, highlights, detection_queue_status, videos)
         review_lifespan = app.router.lifespan_context
 
         @asynccontextmanager
