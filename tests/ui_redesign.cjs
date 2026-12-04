@@ -541,6 +541,8 @@ async function api(url) {
       },
       await page.evaluate(() => sourceItems()[0]),
     );
+    // Wait for the acknowledged profile write before simulating a restart.
+    await page.evaluate(() => window.flushDesktopContext());
     if (electronApp) {
       await electronApp.close();
       electronApp = null;
