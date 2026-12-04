@@ -147,7 +147,7 @@ def install_layout_routes(app, connect_db):
                 if item["revision"] != revision:
                     raise HTTPException(409, "Layout preset changed. Reload before saving.")
                 if preset is not None:
-                    item["preset"] = preset.model_dump()
+                    item["preset"] = preset.model_dump(by_alias=True)
                 if archived is not None:
                     item["archived"] = archived
                 item["revision"] += 1
@@ -179,3 +179,4 @@ def install_layout_routes(app, connect_db):
         return update_item(preset_id, revision, archived=archived)
 
     app.include_router(router)
+    return {"list": presets, "read": get_revision, "create": create_preset, "update": update_preset, "archive": archive_preset, "preview": preview}
