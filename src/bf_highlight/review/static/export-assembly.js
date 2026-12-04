@@ -1,0 +1,158 @@
+(() => {
+  const element = id => document.getElementById(id);
+  const dialog = element("exportAssembly");
+  const status = element("assemblyStatus");
+  const presetBox = element("assemblyPreset");
+  const itemsBox = element("assemblyItems");
+  const fpsBox = element("assemblyFPS");
+  const markersBox = element("assemblyMarkers");
+  let projectId, draft, presets, marked, labels;
+  let busy = false;
+  let dirty = false;
+  const endpoint = () => `/api/projects/${projectId}/assembly`;
+
+  async function request(url, method = "GET", data) {
+    const response = await fetch(url, {
+      method,
+      ...(data ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {}),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      const detail = Array.isArray(result.detail) ? result.detail.map(item => item.msg).join(" ") : result.detail;
+      throw new Error(detail || "Assembly request failed.");
+    }
+    return result;
+  }
+
+  function button(label, disabled, action) {
+    const control = document.createElement("button");
+    control.type = "button";
+    control.textContent = label;
+    control.disabled = disabled || busy;
+    control.addEventListener("click", action);
+    return control;
+  }
+
+  function render() {
+    itemsBox.replaceChildren();
+    if (!draft) return;
+    element("assemblyAdd").disabled = busy || !marked.length || !presetBox.value;
+    element("assemblySave").disabled = busy;
+    element("assemblyPreflight").disabled = busy || !draft.items.length;
+    markersBox.disabled = busy;
+    fpsBox.disabled = busy;
+    draft.items.forEach((clip, index) => {
+      const row = document.createElement("li");
+      const controls = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = labels.get(clip.clip_id) || `Clip ${clip.clip_id}`;
+      const layout = document.createElement("select");
+      const selection = `${clip.preset_id}:${clip.preset_revision}`;
+      layout.setAttribute("aria-label", `Layout for ${title.textContent}`);
+      layout.disabled = busy;
+      presets.forEach(preset => layout.add(new Option(preset.preset.name, `${preset.id}:${preset.revision}`)));
+      if (![...layout.options].some(option => option.value === selection)) {
+        const preset = presets.find(record => record.id === clip.preset_id);
+        layout.add(new Option(`${preset?.preset.name || "Saved layout"} · revision ${clip.preset_revision}`, selection));
+      }
+      layout.value = selection;
+      layout.addEventListener("change", () => {
+        const [id, revision] = layout.value.split(":");
+        clip.preset_id = id;
+        clip.preset_revision = Number(revision);
+        dirty = true;
+      });
+      const retimeLabel = document.createElement("label");
+      retimeLabel.className = "assembly-check";
+      const retime = document.createElement("input");
+      retime.type = "checkbox";
+      retime.checked = clip.preserve_frames;
+      retime.disabled = busy;
+      retime.addEventListener("change", () => { clip.preserve_frames = retime.checked; dirty = true; });
+      retimeLabel.append(retime, "Preserve frames");
+      function move(offset) {
+        const [entry] = draft.items.splice(index, 1);
+        draft.items.splice(index + offset, 0, entry);
+        dirty = true;
+        render();
+      }
+      controls.append(title, layout, retimeLabel,
+        button("Up", index === 0, () => move(-1)),
+        button("Down", index === draft.items.length - 1, () => move(1)),
+        button("Remove", false, () => {
+          draft.items.splice(index, 1);
+          dirty = true;
+          render();
+        }));
+      row.append(controls);
+      itemsBox.append(row);
+    });
+  }
+
+  element("showAssembly").addEventListener("click", async () => {
+    if (!activeProjectId || busy || !dialog.hidden) return;
+    player.pause();
+    projectId = activeProjectId;
+    draft = null;
+    marked = [...exportSelection];
+    labels = new Map(projectItems().map(clip => [clip.id, clip.category]));
+    status.textContent = "Loading assembly…";
+    [element("assemblyAdd"), element("assemblySave"), element("assemblyPreflight")].forEach(control => { control.disabled = true; });
+    busy = true;
+    dialog.hidden = false;
+    try {
+      [draft, presets] = await Promise.all([request(endpoint()), request("/api/layouts")]);
+      presetBox.replaceChildren(...presets.map(preset => new Option(preset.preset.name, preset.id)));
+      fpsBox.value = draft.fps || "";
+      markersBox.checked = draft.markers;
+      dirty = false;
+      status.textContent = presets.length ? "" : "Create a layout preset before adding clips.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally { busy = false; render(); }
+  });
+  const mayClose = () => !busy && (!dirty || window.confirm("Discard changes to this assembly?"));
+  element("assemblyClose").addEventListener("click", () => { if (mayClose()) dialog.hidden = true; });
+  dialog.addEventListener("keydown", event => {
+    if (event.key === "Escape" && mayClose()) dialog.hidden = true;
+  });
+  element("assemblyAdd").addEventListener("click", () => {
+    const preset = presets.find(item => item.id === presetBox.value);
+    if (!preset || busy) return;
+    const included = new Set(draft.items.map(item => item.clip_id));
+    const newItems = marked.filter(id => !included.has(id));
+    newItems.forEach(id => draft.items.push({
+      clip_id: id, preset_id: preset.id, preset_revision: preset.revision, preserve_frames: false,
+    }));
+    dirty ||= newItems.length > 0;
+    render();
+  });
+  for (const control of [fpsBox, markersBox]) control.addEventListener("change", () => { dirty = true; });
+
+  function payload() {
+    return { ...draft, fps: fpsBox.value.trim() || null, markers: markersBox.checked };
+  }
+  element("assemblySave").addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    render();
+    try {
+      draft = await request(endpoint(), "PUT", payload());
+      dirty = false;
+      status.textContent = "Assembly draft saved.";
+    } catch (error) { status.textContent = error.message; }
+    finally { busy = false; render(); }
+  });
+  element("assemblyPreflight").addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    render();
+    try {
+      const plan = await request(endpoint() + "/preflight", "POST", payload());
+      const missing = plan.items.filter(item => item.missing).length;
+      status.textContent = `${plan.items.length} clips · ${plan.width} × ${plan.height} · ${plan.fps} fps · ${plan.end_frame} frames` +
+        (missing ? ` · ${missing} missing source(s)` : "");
+    } catch (error) { status.textContent = error.message; }
+    finally { busy = false; render(); }
+  });
+})();
