@@ -1933,3 +1933,9 @@ svg.icon {
   .layout-frame-control { padding-top: 2px; }
   .layout-toolbar { flex-wrap: wrap; }
 }
+.assembly-clips { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
+#assemblyPreview { min-width: 0; padding: 8px; border-top: 1px solid var(--line); }
+#assemblyPreview[hidden] { display: none; }
+#assemblyPreview canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: 30vh; background: #000; }
+#assemblyPreview label { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
+#assemblyPreview input { flex: 1; }
