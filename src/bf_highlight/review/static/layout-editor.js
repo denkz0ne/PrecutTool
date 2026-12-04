@@ -9,7 +9,7 @@
   const full = () => ({ x: 0, y: 0, width: 1, height: 1 });
   const makeLayer = (role, name) => ({
     id: crypto.randomUUID(), role, name, fit: "contain", opacity: 1,
-    source: full(), destination: full(),
+    source: full(), destination: full(), sourceAspect: "free", destinationScale: 100,
   });
   const makePreset = () => ({
     name: "Portrait", width: 1080, height: 1920, background: "main_blur",
@@ -20,8 +20,7 @@
   let draft = makePreset();
   let layerIndex = 0;
   let frame = null;
-  let previewTimer;
-  let previewRequest;
+  let previewFrame = 0;
   let dirty = false;
   let busy = false;
 
@@ -38,10 +37,77 @@
     return result;
   }
 
+  function sourceSize() {
+    return { width: frame?.width || 1920, height: frame?.height || 1080 };
+  }
+
+  function sourceAspect(layer) {
+    const size = sourceSize();
+    return layer.source.width * size.width / (layer.source.height * size.height);
+  }
+
+  function fitRect(rect, aspect, bounds) {
+    const width = Math.min(rect.width, bounds.width);
+    const height = width / aspect;
+    const finalWidth = height > bounds.height ? bounds.height * aspect : width;
+    const finalHeight = finalWidth / aspect;
+    return {
+      x: Math.max(bounds.x, Math.min(bounds.x + bounds.width - finalWidth, rect.x)),
+      y: Math.max(bounds.y, Math.min(bounds.y + bounds.height - finalHeight, rect.y)),
+      width: finalWidth,
+      height: finalHeight,
+    };
+  }
+
+  function getScale(layer) {
+    if (Number.isFinite(layer.destinationScale)) return layer.destinationScale;
+    const size = sourceSize();
+    return layer.source.width > 0
+      ? layer.destination.width / layer.source.width * 100
+      : 100;
+  }
+
+  function updateDestinationFromSource(layer, keepCenter = true) {
+    const old = layer.destination;
+    const scale = getScale(layer);
+    const ar = sourceAspect(layer);
+    const width = layer.source.width * scale / 100;
+    const height = width * draft.width / (ar * draft.height);
+    const fitted = fitRect({
+      x: keepCenter ? old.x + old.width / 2 - width / 2 : old.x,
+      y: keepCenter ? old.y + old.height / 2 - height / 2 : old.y,
+      width, height,
+    }, ar * draft.height / draft.width, { x: 0, y: 0, width: 1, height: 1 });
+    layer.destination = fitted;
+    layer.destinationScale = scale;
+  }
+
+  function setSourceAspect(layer, value) {
+    layer.sourceAspect = value;
+    if (value === "free") return;
+    const aspect = value.split(":").map(Number).reduce((a, b) => a / b);
+    const size = sourceSize();
+    const old = layer.source;
+    const sourceHeight = old.width * size.width / (aspect * size.height);
+    const height = Math.min(sourceHeight, 1);
+    const width = Math.min(old.width, height * aspect * size.height / size.width);
+    layer.source = {
+      x: Math.max(0, Math.min(1 - width, old.x + old.width / 2 - width / 2)),
+      y: Math.max(0, Math.min(1 - height, old.y + old.height / 2 - height / 2)),
+      width, height,
+    };
+    updateDestinationFromSource(layer);
+  }
+
   function choose(record) {
     selected = record || null;
     draft = record ? structuredClone(record.preset) : makePreset();
     layerIndex = 0;
+    for (const layer of draft.layers) {
+      layer.sourceAspect ||= "free";
+      layer.destinationScale = getScale(layer);
+      updateDestinationFromSource(layer, false);
+    }
     dirty = false;
     renderFields();
     schedulePreview();
@@ -64,46 +130,30 @@
     element("layoutLayerName").value = layer.name;
     element("layoutFit").value = layer.fit;
     element("layoutOpacity").value = layer.opacity;
+    element("layoutScale").value = Number(getScale(layer).toFixed(1));
     layerList.replaceChildren(...draft.layers.map((item, index) => new Option(item.name, index)));
     layerList.value = layerIndex;
+    for (const button of document.querySelectorAll("[data-layout-aspect]"))
+      button.setAttribute("aria-pressed", String(button.dataset.layoutAspect === (layer.sourceAspect || "free")));
     element("layoutArchive").disabled = busy || !selected;
     element("layoutSave").disabled = busy;
     element("layoutRemove").disabled = layer.role === "main";
     element("layoutAdd").disabled = draft.layers.length >= 12;
     element("layoutBack").disabled = layerIndex === 0;
     element("layoutFront").disabled = layerIndex === draft.layers.length - 1;
-    const fields = element("layoutBounds");
-    fields.replaceChildren();
-    for (const [key, title] of [["source", "Source %"], ["destination", "Output %"]]) {
-      const group = document.createElement("fieldset");
-      const legend = document.createElement("legend");
-      legend.textContent = title;
-      group.append(legend);
-      for (const field of ["x", "y", "width", "height"]) {
-        const label = document.createElement("label");
-        label.textContent = field;
-        const input = document.createElement("input");
-        input.type = "number";
-        input.min = "0";
-        input.max = "100";
-        input.step = "0.1";
-        input.value = Number((layer[key][field] * 100).toFixed(2));
-        input.addEventListener("change", () => {
-          layer[key][field] = Number(input.value) / 100;
-          changed();
-        });
-        label.append(input);
-        group.append(label);
-      }
-      fields.append(group);
-    }
+    const portrait = draft.height >= draft.width;
+    element("layoutOrientation").textContent = portrait ? "Portrait" : "Landscape";
   }
 
-  function drawVideo(context, mapping, xScale, yScale) {
+  function drawVideo(context, source, destination, xScale, yScale) {
     if (!frame) return;
-    const { source, destination } = mapping;
-    context.drawImage(frame, source.x, source.y, source.width, source.height,
-      destination.x * xScale, destination.y * yScale, destination.width * xScale, destination.height * yScale);
+    context.drawImage(
+      frame,
+      source.x * frame.width, source.y * frame.height,
+      source.width * frame.width, source.height * frame.height,
+      destination.x * xScale, destination.y * yScale,
+      destination.width * xScale, destination.height * yScale,
+    );
   }
 
   function outline(context, rect, w, h) {
@@ -113,7 +163,7 @@
     context.lineWidth = 2;
     context.strokeRect(x, y, width, height);
     context.fillStyle = "#5bc8ff";
-    context.fillRect(x + width - 7, y + height - 7, 7, 7);
+    context.fillRect(x + width - 8, y + height - 8, 8, 8);
   }
 
   function drawSource() {
@@ -123,42 +173,38 @@
     outline(context, draft.layers[layerIndex].source, sourceCanvas.width, sourceCanvas.height);
   }
 
-  async function updatePreview() {
-    previewRequest?.abort();
-    const controller = new AbortController();
-    previewRequest = controller;
-    try {
-      const mapped = await request("/api/layouts/preview", "POST", {
-        source_width: frame?.width || 1920, source_height: frame?.height || 1080, preset: draft,
-      }, controller.signal);
-      if (controller.signal.aborted) return;
-      const ratio = Math.min(1, 560 / Math.max(mapped.width, mapped.height));
-      outputCanvas.width = Math.max(1, Math.round(mapped.width * ratio));
-      outputCanvas.height = Math.max(1, Math.round(mapped.height * ratio));
-      const context = outputCanvas.getContext("2d");
-      const sx = outputCanvas.width / mapped.width, sy = outputCanvas.height / mapped.height;
-      if (mapped.background) {
-        context.filter = mapped.background_mode === "main_blur" ? "blur(10px)" : "none";
-        drawVideo(context, mapped.background, sx, sy);
-        context.filter = "none";
-      }
-      mapped.layers.forEach(layer => {
-        context.globalAlpha = layer.opacity;
-        drawVideo(context, layer, sx, sy);
-      });
-      context.globalAlpha = 1;
-      outline(context, draft.layers[layerIndex].destination, outputCanvas.width, outputCanvas.height);
-      status.textContent = frame ? "" : "Open a source video in Review to use its current frame.";
-    } catch (error) {
-      if (error.name !== "AbortError") status.textContent = error.message;
+  function drawOutput() {
+    const ratio = Math.min(1, 900 / Math.max(draft.width, draft.height));
+    outputCanvas.width = Math.max(1, Math.round(draft.width * ratio));
+    outputCanvas.height = Math.max(1, Math.round(draft.height * ratio));
+    const context = outputCanvas.getContext("2d");
+    context.fillStyle = "#080b10";
+    context.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
+    const main = draft.layers.find(layer => layer.role === "main");
+    const fullCanvas = { x: 0, y: 0, width: 1, height: 1 };
+    if (frame && main && draft.background !== "black") {
+      context.save();
+      if (draft.background === "main_blur") context.filter = "blur(12px)";
+      drawVideo(context, main.source, fullCanvas, outputCanvas.width, outputCanvas.height);
+      context.restore();
     }
+    for (const layer of draft.layers) {
+      if (layer.role === "background" || layer.enabled === false) continue;
+      context.save();
+      context.globalAlpha = layer.opacity;
+      drawVideo(context, layer.source, layer.destination, outputCanvas.width, outputCanvas.height);
+      context.restore();
+    }
+    outline(context, draft.layers[layerIndex].destination, outputCanvas.width, outputCanvas.height);
   }
 
   function schedulePreview() {
     drawSource();
-    previewRequest?.abort();
-    clearTimeout(previewTimer);
-    previewTimer = setTimeout(updatePreview, 70);
+    if (previewFrame) cancelAnimationFrame(previewFrame);
+    previewFrame = requestAnimationFrame(() => {
+      previewFrame = 0;
+      drawOutput();
+    });
   }
 
   function changed() {
@@ -173,8 +219,8 @@
     });
   }
   bind("layoutName", value => { draft.name = value; });
-  bind("layoutWidth", value => { draft.width = Number(value); });
-  bind("layoutHeight", value => { draft.height = Number(value); });
+  bind("layoutWidth", value => { draft.width = Number(value); draft.height = Math.max(16, draft.height); draft.layers.forEach(layer => updateDestinationFromSource(layer)); });
+  bind("layoutHeight", value => { draft.height = Number(value); draft.width = Math.max(16, draft.width); draft.layers.forEach(layer => updateDestinationFromSource(layer)); });
   bind("layoutBackground", value => { draft.background = value; });
   bind("layoutLayerName", value => {
     draft.layers[layerIndex].name = value;
@@ -182,6 +228,45 @@
   });
   bind("layoutFit", value => { draft.layers[layerIndex].fit = value; });
   bind("layoutOpacity", value => { draft.layers[layerIndex].opacity = Number(value); });
+  bind("layoutScale", value => {
+    const layer = draft.layers[layerIndex];
+    layer.destinationScale = Math.max(1, Math.min(400, Number(value) || 100));
+    updateDestinationFromSource(layer);
+  });
+
+  element("layoutOrientation").addEventListener("click", () => {
+    [draft.width, draft.height] = [draft.height, draft.width];
+    draft.layers.forEach(layer => updateDestinationFromSource(layer));
+    renderFields();
+    changed();
+  });
+  for (const button of document.querySelectorAll("[data-layout-aspect]")) {
+    button.addEventListener("click", () => {
+      setSourceAspect(draft.layers[layerIndex], button.dataset.layoutAspect);
+      renderFields();
+      changed();
+    });
+  }
+  for (const [id, align] of [["layoutAlignLeft", 0], ["layoutAlignCenter", 0.5], ["layoutAlignRight", 1]]) {
+    element(id).addEventListener("click", () => {
+      const layer = draft.layers[layerIndex];
+      layer.destination.x = align === 0 ? 0 : align === 1 ? 1 - layer.destination.width : (1 - layer.destination.width) / 2;
+      changed();
+    });
+  }
+  element("layoutSnap").addEventListener("change", () => {});
+
+  function updateFrameFromPlayer() {
+    if (!player.videoWidth || !player.videoHeight) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = player.videoWidth;
+    canvas.height = player.videoHeight;
+    canvas.getContext("2d").drawImage(player, 0, 0);
+    frame = canvas;
+    sourceCanvas.height = Math.round(sourceCanvas.width * frame.height / frame.width);
+    draft.layers.forEach(layer => updateDestinationFromSource(layer));
+    schedulePreview();
+  }
 
   function discardEdits() {
     return !dirty || window.confirm("Discard changes to this layout?");
@@ -190,13 +275,13 @@
   element("showLayouts").addEventListener("click", async () => {
     player.pause();
     frame = null;
-    if (player.readyState >= 2 && player.videoWidth && player.videoHeight) {
-      frame = document.createElement("canvas");
-      frame.width = player.videoWidth;
-      frame.height = player.videoHeight;
-      frame.getContext("2d").drawImage(player, 0, 0);
-      sourceCanvas.height = Math.round(sourceCanvas.width * frame.height / frame.width);
-    }
+    if (player.readyState >= 2 && player.videoWidth && player.videoHeight)
+      updateFrameFromPlayer();
+    const seek = element("layoutFrameSeek");
+    seek.max = String(Math.max(0, Number(player.duration || 0)));
+    seek.value = String(Number(player.currentTime || 0));
+    seek.oninput = () => { player.currentTime = Number(seek.value); };
+    player.addEventListener("seeked", updateFrameFromPlayer);
     dialog.showModal();
     try { await loadPresets(selected?.id); } catch (error) { status.textContent = error.message; }
   });
@@ -207,9 +292,9 @@
     if (busy || !discardEdits()) event.preventDefault();
   });
   dialog.addEventListener("close", () => {
+    player.removeEventListener("seeked", updateFrameFromPlayer);
     frame = null;
-    clearTimeout(previewTimer);
-    previewRequest?.abort();
+    if (previewFrame) cancelAnimationFrame(previewFrame);
   });
   presetList.addEventListener("change", () => {
     if (busy || !discardEdits()) {
@@ -229,7 +314,7 @@
     renderFields();
     try {
       const record = selected
-        ? await request(`/api/layouts/${selected.id}`, "PUT", { revision: selected.revision, preset: draft })
+        ? await request("/api/layouts/" + selected.id, "PUT", { revision: selected.revision, preset: draft })
         : await request("/api/layouts", "POST", draft);
       await loadPresets(record.id);
       status.textContent = "Layout saved.";
@@ -241,7 +326,7 @@
     busy = true;
     renderFields();
     try {
-      await request(`/api/layouts/${selected.id}/archive?revision=${selected.revision}`, "POST");
+      await request("/api/layouts/" + selected.id + "/archive?revision=" + selected.revision, "POST");
       await loadPresets();
     } catch (error) { status.textContent = error.message; }
     finally { busy = false; renderFields(); }
@@ -256,6 +341,7 @@
     const layer = makeLayer("overlay", "Overlay");
     layer.source = { x: 0, y: 0, width: 0.4, height: 0.2 };
     layer.destination = { x: 0.05, y: 0.05, width: 0.4, height: 0.2 };
+    layer.destinationScale = 100;
     draft.layers.push(layer);
     layerIndex = draft.layers.length - 1;
     renderFields();
@@ -280,6 +366,28 @@
     });
   }
 
+  function snapPosition(rect, ignoreLayer) {
+    if (!element("layoutSnap").checked) return rect;
+    const threshold = 0.018;
+    let x = rect.x, y = rect.y, bestX = threshold, bestY = threshold;
+    const xPoints = [rect.x, rect.x + rect.width, rect.x + rect.width / 2];
+    const yPoints = [rect.y, rect.y + rect.height, rect.y + rect.height / 2];
+    for (const other of draft.layers) {
+      if (other === ignoreLayer || other.enabled === false) continue;
+      const ox = [other.destination.x, other.destination.x + other.destination.width, other.destination.x + other.destination.width / 2];
+      const oy = [other.destination.y, other.destination.y + other.destination.height, other.destination.y + other.destination.height / 2];
+      for (let i = 0; i < xPoints.length; i++) for (const target of ox) {
+        const distance = Math.abs(xPoints[i] - target);
+        if (distance < bestX) { bestX = distance; x = rect.x + target - xPoints[i]; }
+      }
+      for (let i = 0; i < yPoints.length; i++) for (const target of oy) {
+        const distance = Math.abs(yPoints[i] - target);
+        if (distance < bestY) { bestY = distance; y = rect.y + target - yPoints[i]; }
+      }
+    }
+    return { ...rect, x: Math.max(0, Math.min(1 - rect.width, x)), y: Math.max(0, Math.min(1 - rect.height, y)) };
+  }
+
   function bindCanvas(canvas, key) {
     let drag;
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -294,33 +402,71 @@
       const layer = draft.layers[layerIndex];
       const rect = { ...layer[key] };
       const right = rect.x + rect.width, bottom = rect.y + rect.height;
-      const resize = Math.abs(start.x - right) <= 12 / bounds.width && Math.abs(start.y - bottom) <= 12 / bounds.height;
-      if (!resize && (start.x < rect.x || start.x > right || start.y < rect.y || start.y > bottom)) return;
-      drag = { start, bounds, layer, rect, resize, id: event.pointerId };
+      const inside = start.x >= rect.x && start.x <= right && start.y >= rect.y && start.y <= bottom;
+      const resize = inside && Math.abs(start.x - right) <= 14 / bounds.width && Math.abs(start.y - bottom) <= 14 / bounds.height;
+      const draw = key === "source" && !inside;
+      if (!resize && !inside && !draw) return;
+      drag = { start, bounds, layer, rect, resize, draw, id: event.pointerId };
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", event => {
       if (!drag || drag.id !== event.pointerId) return;
-      const { start, bounds, layer, rect, resize } = drag;
+      const { start, bounds, layer, rect, resize, draw } = drag;
       const now = point(event, bounds);
-      const dx = now.x - start.x, dy = now.y - start.y;
-      layer[key] = resize ? {
-        ...rect, width: clamp(rect.width + dx, 0.01, 1 - rect.x),
-        height: clamp(rect.height + dy, 0.01, 1 - rect.y),
-      } : {
-        ...rect, x: clamp(rect.x + dx, 0, 1 - rect.width),
-        y: clamp(rect.y + dy, 0, 1 - rect.height),
-      };
-      changed();
+      const aspectValue = layer.sourceAspect || "free";
+      const aspect = aspectValue === "free" ? 0 : aspectValue.split(":").map(Number).reduce((a, b) => a / b);
+      const enforce = key === "source" && aspect > 0;
+      if (draw) {
+        let width = Math.abs(now.x - start.x), height = Math.abs(now.y - start.y);
+        if (enforce) {
+          const size = sourceSize();
+          const normalizedHeightPerWidth = size.width / (aspect * size.height);
+          height = width * normalizedHeightPerWidth;
+        }
+        layer.source = {
+          x: Math.max(0, Math.min(1 - width, Math.min(start.x, now.x))),
+          y: Math.max(0, Math.min(1 - height, Math.min(start.y, now.y))),
+          width: Math.min(width, 1), height: Math.min(height, 1),
+        };
+      } else if (resize) {
+        let width = clamp(rect.width + (now.x - start.x), 0.01, 1 - rect.x);
+        let height = clamp(rect.height + (now.y - start.y), 0.01, 1 - rect.y);
+        if (enforce) {
+          const size = sourceSize();
+          height = width * size.width / (aspect * size.height);
+          if (height > 1 - rect.y) { height = 1 - rect.y; width = height * aspect * size.height / size.width; }
+        }
+        if (key === "destination") {
+          const ar = sourceAspect(layer);
+          height = width * draft.width / (ar * draft.height);
+        }
+        layer[key] = { ...rect, width, height };
+      } else {
+        const moved = {
+          ...rect,
+          x: clamp(rect.x + now.x - start.x, 0, 1 - rect.width),
+          y: clamp(rect.y + now.y - start.y, 0, 1 - rect.height),
+        };
+        layer[key] = key === "destination" ? snapPosition(moved, layer) : moved;
+      }
+      if (key === "source") updateDestinationFromSource(layer);
+      if (key === "destination") {
+        const size = sourceSize();
+        layer.destinationScale = layer.source.width ? layer.destination.width / layer.source.width * 100 : 100;
+      }
+      schedulePreview();
     });
     const finish = event => {
       if (!drag || drag.id !== event.pointerId) return;
       drag = null;
       renderFields();
+      schedulePreview();
     };
     canvas.addEventListener("pointerup", finish);
+    canvas.addEventListener("pointercancel", finish);
     canvas.addEventListener("lostpointercapture", finish);
   }
   bindCanvas(sourceCanvas, "source");
   bindCanvas(outputCanvas, "destination");
+  loadPresets().catch(error => { status.textContent = error.message; });
 })();
