@@ -439,7 +439,7 @@ function buildDesktopWorkspaces() {
   exportToolbar.id = "exportToolbar";
   exportToolbar.className = "toolbar-mode";
   exportToolbar.innerHTML =
-    '<button id="exportOptionsToggle" class="pane-toggle">Options</button><span class="toolbar-heading">Export <span class="workspace-subtitle" id="exportWorkspaceHeading"></span></span><button id="prepareWorkspaceExport" class="primary">Prepare VEGAS export</button>';
+    '<button id="exportOptionsToggle" class="pane-toggle">Options</button><span class="toolbar-heading">Export <span class="workspace-subtitle" id="exportWorkspaceHeading"></span></span><button id="showAssembly" type="button">Open assembly</button><button id="prepareWorkspaceExport" class="primary">Prepare VEGAS export</button>';
   document.querySelector(".toolbar").append(exportToolbar);
   document.getElementById("exportOptionsToggle").onclick = () =>
     toggleCompactDrawer("inspector");
