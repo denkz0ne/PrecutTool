@@ -34,11 +34,15 @@ class AssemblyDraft(BaseModel):
     items: list[AssemblyItem] = Field(default_factory=list, max_length=400)
     fps: str | None = Field(default=None, pattern=r"^\d{1,6}(?:/\d{1,6})?$")
     markers: bool = False
+    output_width: int | None = Field(default=None, ge=16, le=8192)
+    output_height: int | None = Field(default=None, ge=16, le=8192)
 
     @model_validator(mode="after")
     def validate_order(self):
         if len({item.clip_id for item in self.items}) != len(self.items):
             raise ValueError("A clip may only appear once in an assembly")
+        if (self.output_width is None) != (self.output_height is None):
+            raise ValueError("Set both output width and height, or leave both on Auto")
         if self.fps is not None:
             try:
                 valid_fps = 1 <= Fraction(self.fps) <= 240
@@ -98,9 +102,9 @@ def resolve_assembly(db, project_id, draft, *, include_manifest=False):
         )
     except (ValueError, ZeroDivisionError) as error:
         raise HTTPException(422, str(error)) from error
-    if len({(preset.width, preset.height) for preset in layouts}) != 1:
-        raise HTTPException(422, "All presets in an assembly must use the same output dimensions")
-    canvas = Frame(layouts[0].width, layouts[0].height)
+    canvas = Frame(draft.output_width or layouts[0].width, draft.output_height or layouts[0].height)
+    if any(preset.width * canvas.height != preset.height * canvas.width for preset in layouts):
+        raise HTTPException(422, "A layout aspect differs from the assembly output. Choose a matching preset or adapt it in Layout Editor.")
     result = []
     manifest_clips = []
     for row, layout, clip in zip(rows, layouts, timing.clips):
