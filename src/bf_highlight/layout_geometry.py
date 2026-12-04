@@ -72,6 +72,8 @@ def resolve_layer(
     box: Rect,
     fit: Fit,
     anchor: tuple[float, float] = (0.5, 0.5),
+    *,
+    clip_to_canvas: bool = False,
 ) -> LayerMapping:
     """Return the visible sampling area and displayed box for a single layer.
 
@@ -82,7 +84,14 @@ def resolve_layer(
     if len(anchor) != 2 or not all(0 <= value <= 1 for value in anchor):
         raise ValueError("Anchor must be inside the normalized rectangle")
     crop = roi.to_pixels(source)
-    destination = box.to_pixels(canvas)
+    if clip_to_canvas:
+        if not (all(isfinite(value) for value in (box.x, box.y, box.width, box.height))
+                and box.width > 0 and box.height > 0):
+            raise ValueError("Output rectangle must have finite bounds and positive area")
+        destination = Rect(box.x * canvas.width, box.y * canvas.height,
+                           box.width * canvas.width, box.height * canvas.height)
+    else:
+        destination = box.to_pixels(canvas)
     if fit == "contain":
         display_aspect = crop.width * source.pixel_aspect / crop.height
         destination = _fit_inside(destination, display_aspect / canvas.pixel_aspect, anchor)
@@ -91,4 +100,15 @@ def resolve_layer(
         crop = _fit_inside(crop, display_aspect / source.pixel_aspect, anchor)
     elif fit != "stretch":
         raise ValueError("Fit must be contain, cover or stretch")
+    if clip_to_canvas:
+        x, y = max(0, destination.x), max(0, destination.y)
+        right = min(canvas.width, destination.x + destination.width)
+        bottom = min(canvas.height, destination.y + destination.height)
+        if right <= x or bottom <= y:
+            raise ValueError("Output layer must intersect the canvas")
+        width, height = right - x, bottom - y
+        sx, sy = crop.width / destination.width, crop.height / destination.height
+        crop = Rect(crop.x + (x - destination.x) * sx, crop.y + (y - destination.y) * sy,
+                    width * sx, height * sy)
+        destination = Rect(x, y, width, height)
     return LayerMapping(crop, destination)
