@@ -1440,7 +1440,7 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/panel-layout.js"></script>
 
 <section id="layoutEditor" class="layout-editor-view" aria-labelledby="layoutTitle" hidden>
-  <header class="layout-toolbar"><h2 id="layoutTitle">Layout editor</h2><div class="layout-bar"><select id="layoutPresetList" aria-label="Layout preset"></select><button id="layoutNew" type="button">New</button><button id="layoutSave" class="primary" type="button">Save</button><button id="layoutArchive" type="button">Archive</button><button id="layoutClose" type="button">Close</button></div></header>
+  <header class="layout-toolbar"><h2 id="layoutTitle">Layout editor</h2><div class="layout-bar"><select id="layoutPresetList" aria-label="Layout preset"></select><button id="layoutNew" type="button">New</button><button id="layoutUndo" type="button" disabled>Undo</button><button id="layoutRedo" type="button" disabled>Redo</button><button id="layoutSave" class="primary" type="button">Save</button><button id="layoutArchive" type="button">Archive</button><button id="layoutClose" type="button">Close</button></div></header>
   <div class="layout-work">
     <div class="layout-previews">
       <section><h3>Source crop</h3><canvas id="layoutSource" width="640" height="360"></canvas><label class="layout-frame-control">Sample frame <input id="layoutFrameSeek" type="range" min="0" max="1000" value="0"><output id="layoutFrameTime">00:00</output></label></section>
