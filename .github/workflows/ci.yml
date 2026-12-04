@@ -14,6 +14,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-package:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - name: Build Windows installer and portable executable
+        run: npm run build:win -- --publish never
+      - name: Check packaged backend and MCP initialization
+        shell: pwsh
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP 'precut-package-smoke'
+          $configRoot = New-Item -ItemType Directory -Force -Path (Join-Path $smoke 'config')
+          $config = Join-Path $configRoot.FullName 'pipeline.yaml'
+          Copy-Item config/pipeline.example.yaml -Destination $config
+          $env:PRECUTTOOL_AUTH_TOKEN = [guid]::NewGuid().ToString('N')
+          $env:PRECUTTOOL_MCP_TOKEN = [guid]::NewGuid().ToString('N')
+          $headers = @{ Authorization = 'Bearer ' + $env:PRECUTTOOL_MCP_TOKEN; Accept = 'application/json, text/event-stream' }
+          $body = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"packaged-precut-test","version":"1"}}}'
+          $serverPath = (Resolve-Path 'dist/win-unpacked/resources/server/PrecutToolServer.exe').Path
+          $server = Start-Process -FilePath $serverPath -ArgumentList @('--config', ('"' + $config + '"'), 'review') -WindowStyle Hidden -PassThru
+          try {
+            $result = $null
+            for ($attempt = 0; $attempt -lt 45; $attempt++) {
+              try {
+                $result = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/agent/mcp' -Headers $headers -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 3
+                break
+              } catch {
+                if ($server.HasExited) { throw "Packaged backend exited with code $($server.ExitCode)" }
+                Start-Sleep -Seconds 1
+              }
+            }
+            if (-not $result.result.protocolVersion) { throw 'Packaged MCP did not complete initialization' }
+            $headers['MCP-Protocol-Version'] = $result.result.protocolVersion
+            $tools = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/agent/mcp' -Headers $headers -Method Post -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' -TimeoutSec 5
+            if ($tools.result.tools.name -notcontains 'list_projects') { throw 'Packaged MCP did not expose a project reader' }
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
+
   mcp-transport-probe:
     runs-on: windows-2025
     steps:
