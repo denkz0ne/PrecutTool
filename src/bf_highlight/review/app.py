@@ -1978,8 +1978,8 @@ def create_app(config: dict) -> FastAPI:
     attach_navigation_routes(app, config)
     if mcp_token:
         permissions = set(os.environ.get("PRECUTTOOL_MCP_PERMISSIONS", "").split(","))
-        if permissions - {"", "editor", "preview"}:
-            raise ValueError("Invalid MCP permission. Expected editor or preview.")
+        if permissions - {"", "editor", "preview", "developer"}:
+            raise ValueError("Invalid MCP permission. Expected editor, preview or developer.")
 
         def agent_trim(project_id, clip_id, bounds):
             db = conn()
@@ -2010,10 +2010,21 @@ def create_app(config: dict) -> FastAPI:
             finally:
                 preview_limit.release()
 
+        def agent_diagnostics():
+            ffmpeg = config["paths"].get("ffmpeg", "ffmpeg")
+            return {
+                "version": __version__, "platform": platform.system(),
+                "detector_version": DETECTOR_VERSION,
+                "ffmpeg_found": bool(shutil.which(str(ffmpeg)) or Path(ffmpeg).is_file()),
+                "logical_processors": os.cpu_count(),
+                "detection_queue": detection_queue_status(),
+            }
+
         agent_app, lifespan = build_local_agent(
             projects, highlights, detection_queue_status, videos, source_events, layouts, assemblies,
-            editor={"trim": agent_trim, "detect": detect, "cancel": cancel_detect} if "editor" in permissions else None,
+            editor={"trim": agent_trim, "detect": detect, "cancel": cancel_detect, "flag": flag_highlight} if "editor" in permissions else None,
             thumbnail=agent_thumbnail if "preview" in permissions else None,
+            doctor=agent_diagnostics if "developer" in permissions else None,
         )
         review_lifespan = app.router.lifespan_context
 
