@@ -293,7 +293,8 @@ function buildDesktopWorkspaces() {
   exportNav.id = "showExport";
   exportNav.className = "rail-button";
   exportNav.innerHTML = `<span class="rail-icon">${desktopIcon("export")}</span><span>Export</span>`;
-  navigation.replaceChildren(showProject, showLeft, exportNav, showSettings);
+  const layoutNav = document.getElementById("showLayouts");
+  navigation.replaceChildren(showProject, showLeft, exportNav, layoutNav, showSettings);
   showProject.onclick = () => setWorkspace("projects");
   showLeft.onclick = () => setWorkspace("review");
   showSettings.onclick = () => setWorkspace("settings");
