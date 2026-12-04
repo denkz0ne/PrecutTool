@@ -104,7 +104,8 @@ public class EntryPoint
             throw new ApplicationException("No selected clips found in VEGAS manifest.");
         }
 
-        string logPath = Path.Combine(Path.GetDirectoryName(outputPath), "BlockFront_Highlights_vegas_bridge.log");
+        string logPath = payload.Project.Layout == "assembly" ? Path.ChangeExtension(outputPath, ".bridge.log") :
+            Path.Combine(Path.GetDirectoryName(outputPath), "BlockFront_Highlights_vegas_bridge.log");
         using (StreamWriter log = new StreamWriter(logPath, false))
         {
             log.AutoFlush = true;
@@ -264,7 +265,8 @@ public class EntryPoint
                 crop.Bounds = new VideoMotionBounds((float)g[0], (float)g[1], (float)(g[0] + g[2]), (float)g[1],
                     (float)(g[0] + g[2]), (float)(g[1] + g[3]), (float)g[0], (float)(g[1] + g[3]));
                 crop.Center = new VideoMotionVertex((float)(g[0] + g[2] / 2), (float)(g[1] + g[3] / 2));
-                TrackMotionKeyframe pose = track.TrackMotion.MotionKeyframes[0];
+                TrackMotionKeyframe pose = track.TrackMotion.MotionKeyframes.Count > 0
+                    ? track.TrackMotion.MotionKeyframes[0] : track.TrackMotion.InsertMotionKeyframe(Timecode.FromSeconds(0));
                 pose.Width = g[6];
                 pose.Height = g[7];
                 pose.PositionX = g[4] + g[6] / 2 - payload.Project.Width / 2.0;
@@ -301,18 +303,32 @@ public class EntryPoint
         for (int i = 0; i < payload.Clips.Count; i++)
         {
             VegasClip clip = payload.Clips[i];
-            foreach (string name in trackNames[i])
+            for (int j = 0; j < trackNames[i].Count; j++)
             {
+                string name = trackNames[i][j];
+                VegasLayer layer = clip.Layers[j];
+                double[] g = layer.Geometry;
                 Track matching = null;
-                foreach (Track track in vegas.Project.Tracks)
-                    if (track.Name == name) { matching = track; break; }
+                foreach (Track candidate in vegas.Project.Tracks)
+                    if (candidate.Name == name) { matching = candidate; break; }
                 if (matching == null || matching.Events.Count != 1)
                     throw new ApplicationException("Saved assembly did not retain layer " + name);
-                var ev = (VideoEvent)matching.Events[0];
+                var track = (VideoTrack)matching;
+                var ev = (VideoEvent)track.Events[0];
                 if (Math.Abs(ev.Start.Nanos / 10000000.0 - clip.TimelineStart) > tolerance ||
                     Math.Abs(ev.Length.Nanos / 10000000.0 - (clip.TimelineEnd - clip.TimelineStart)) > tolerance ||
-                    Math.Abs(ev.PlaybackRate - clip.PlaybackRate) > 0.0001)
+                    Math.Abs(ev.PlaybackRate - clip.PlaybackRate) > 0.0001 ||
+                    Math.Abs(ev.ActiveTake.Offset.Nanos / 10000000.0 - clip.SourceIn) > tolerance)
                     throw new ApplicationException("Saved assembly has incorrect timing on " + name);
+                var crop = ev.VideoMotion.Keyframes[0].Bounds;
+                var pose = track.TrackMotion.MotionKeyframes[0];
+                if (Math.Abs(crop.TopLeft.X - g[0]) > 1 || Math.Abs(crop.TopLeft.Y - g[1]) > 1 ||
+                    Math.Abs(crop.BottomRight.X - g[0] - g[2]) > 1 || Math.Abs(crop.BottomRight.Y - g[1] - g[3]) > 1 ||
+                    Math.Abs(pose.Width - g[6]) > 1 || Math.Abs(pose.Height - g[7]) > 1 ||
+                    Math.Abs(pose.PositionX - (g[4] + g[6] / 2 - payload.Project.Width / 2.0)) > 1 ||
+                    Math.Abs(pose.PositionY - (payload.Project.Height / 2.0 - g[5] - g[7] / 2)) > 1 ||
+                    Math.Abs(track.CompositeLevel - layer.Opacity) > 0.01 || (layer.Blur && ev.Effects.Count == 0))
+                    throw new ApplicationException("Saved assembly did not retain the geometry or effect on " + name);
             }
         }
         log.WriteLine("Verified assembly clips={0} layers={1}", payload.Clips.Count, trackIndex);
@@ -583,8 +599,8 @@ public class EntryPoint
             }
             else if (parts[0] == "LAYER")
             {
-                int clipIndex = ParseInt(parts[1], -1);
-                if (parts.Length != 13 || clipIndex < 0 || clipIndex >= payload.Clips.Count)
+                int clipIndex = parts.Length == 13 ? ParseInt(parts[1], -1) : -1;
+                if (clipIndex < 0 || clipIndex >= payload.Clips.Count)
                     throw new FormatException("Invalid assembly layer record.");
                 var geometry = new double[8];
                 for (int i = 0; i < geometry.Length; i++)
