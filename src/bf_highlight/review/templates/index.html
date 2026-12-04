@@ -1453,7 +1453,7 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
       <label>Layer <select id="layoutLayerList"></select></label>
       <div class="layout-bar"><button id="layoutAdd" type="button">Add overlay</button><button id="layoutRemove" type="button">Remove</button></div>
       <label>Layer name <input id="layoutLayerName" maxlength="80"></label>
-      <fieldset><legend>Source aspect</legend><div class="layout-aspect-buttons"><button type="button" data-layout-aspect="1:1" aria-pressed="false">1:1</button><button type="button" data-layout-aspect="4:3" aria-pressed="false">4:3</button><button type="button" data-layout-aspect="16:9" aria-pressed="false">16:9</button><button type="button" data-layout-aspect="2:3" aria-pressed="false">2:3</button><button type="button" data-layout-aspect="free" aria-pressed="true">Free</button></div></fieldset>
+      <fieldset><legend>Source aspect</legend><div class="layout-aspect-buttons"><button type="button" data-layout-aspect="1:1" aria-pressed="false">1:1</button><button type="button" data-layout-aspect="4:3" aria-pressed="false">4:3</button><button type="button" data-layout-aspect="16:9" aria-pressed="false">16:9</button><button type="button" data-layout-aspect="2:3" aria-pressed="false">2:3</button></div></fieldset>
       <label>Fit <select id="layoutFit"><option value="contain">Contain</option><option value="cover">Cover</option><option value="stretch">Stretch</option></select></label>
       <label>Opacity <input id="layoutOpacity" type="range" min="0" max="1" step="0.01"></label>
       <label>Output size <span class="layout-scale-row"><input id="layoutScale" type="number" min="1" max="400" step="1">%</span></label>
