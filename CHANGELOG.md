@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an optional local MCP development endpoint for project and clip reads and detection queue status.
+
 - Add developer probes for FFmpeg decode performance and local MCP transport, and unit-tested layout coordinate mapping for future preview and export work.
 
 - Desktop folder scans inventory paths first, reuse verified duplicate paths while their file metadata matches, and queue event detection as each new video is registered. SHA-256 is streamed directly from new source files and retained for exact relinking.
