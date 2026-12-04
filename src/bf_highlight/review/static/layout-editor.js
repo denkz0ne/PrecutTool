@@ -63,7 +63,7 @@
     if (Number.isFinite(layer.destinationScale)) return layer.destinationScale;
     const size = sourceSize();
     return layer.source.width > 0
-      ? layer.destination.width / layer.source.width * 100
+      ? Math.max(1, Math.min(400, layer.destination.width / layer.source.width * 100))
       : 100;
   }
 
@@ -164,14 +164,16 @@
     context.drawImage(frame, sx, sy, sw, sh, dx, dy, dw, dh);
   }
 
-  function outline(context, rect, w, h) {
+  function outline(context, rect, w, h, resizeHandle = true) {
     const x = rect.x * w, y = rect.y * h;
     const width = rect.width * w, height = rect.height * h;
     context.strokeStyle = "#5bc8ff";
     context.lineWidth = 2;
     context.strokeRect(x, y, width, height);
-    context.fillStyle = "#5bc8ff";
-    context.fillRect(x + width - 8, y + height - 8, 8, 8);
+    if (resizeHandle) {
+      context.fillStyle = "#5bc8ff";
+      context.fillRect(x + width - 8, y + height - 8, 8, 8);
+    }
   }
 
   function drawSource() {
@@ -205,7 +207,7 @@
       drawVideo(context, layer.source, layer.destination, outputCanvas.width, outputCanvas.height, layer.fit);
       context.restore();
     }
-    outline(context, draft.layers[layerIndex].destination, outputCanvas.width, outputCanvas.height);
+    outline(context, draft.layers[layerIndex].destination, outputCanvas.width, outputCanvas.height, false);
   }
 
   function schedulePreview() {
@@ -426,7 +428,7 @@
       const rect = { ...layer[key] };
       const right = rect.x + rect.width, bottom = rect.y + rect.height;
       const inside = start.x >= rect.x && start.x <= right && start.y >= rect.y && start.y <= bottom;
-      const resize = inside && Math.abs(start.x - right) <= 14 / bounds.width && Math.abs(start.y - bottom) <= 14 / bounds.height;
+      const resize = key === "source" && inside && Math.abs(start.x - right) <= 14 / bounds.width && Math.abs(start.y - bottom) <= 14 / bounds.height;
       const draw = key === "source" && !inside;
       if (!resize && !inside && !draw) return;
       drag = { start, bounds, layer, rect, resize, draw, id: event.pointerId };
@@ -466,12 +468,6 @@
           height = width * size.width / (aspect * size.height);
           if (height > 1 - rect.y) { height = 1 - rect.y; width = height * aspect * size.height / size.width; }
         }
-        if (key === "destination") {
-          const ar = sourceAspect(layer);
-          const heightPerWidth = draft.width / (ar * draft.height);
-          width = Math.min(width, (1 - rect.y) / heightPerWidth, layer.source.width * 4);
-          height = width * heightPerWidth;
-        }
         layer[key] = { ...rect, width, height };
       } else {
         const moved = {
@@ -482,9 +478,6 @@
         layer[key] = key === "destination" ? snapPosition(moved, layer) : moved;
       }
       if (key === "source" && (draw || resize)) updateDestinationFromSource(layer);
-      if (key === "destination" && resize) {
-        layer.destinationScale = clamp(layer.destination.width / layer.source.width * 100, 1, 400);
-      }
       changed();
     });
     const finish = event => {
