@@ -742,7 +742,7 @@ async function saveGlobalSettings(refresh=true){
 function updateClipNamePatternPreview(){
   const field = document.getElementById("settingClipNamePattern"), output = document.getElementById("clipNamePatternPreview");
   if (!field || !output) return;
-  output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1").replaceAll("{victim}", "");
+  output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1");
 }
 async function refreshMatchSyncStatus(){
   const output = document.getElementById("matchSyncStatus"); if (!output || !matchAnalysisEnabled()) return;
