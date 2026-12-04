@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--ffmpeg", type=Path, required=True)
+    parser.add_argument("--encoder", choices=("libopenh264", "libx264"), default="libopenh264")
     parser.add_argument("--port", type=int, default=58720)
     args = parser.parse_args()
     root = args.root.resolve(); media = root / "synthetic-sources"; media.mkdir(parents=True, exist_ok=True)
@@ -33,7 +34,7 @@ def main():
         fps = [120, 60, 30][i - 1]
         path = media / f"Capture {i:02d}.mp4"
         if not path.exists():
-            subprocess.run([str(args.ffmpeg), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size=640x360:rate={fps}", "-vf", f"drawbox=x=0:y=0:w=640:h=60:color={color}:t=fill", "-t", "95", "-c:v", "libopenh264", "-b:v", "700k", "-y", str(path)], check=True, timeout=180)
+            subprocess.run([str(args.ffmpeg), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size=640x360:rate={fps}", "-vf", f"drawbox=x=0:y=0:w=640:h=60:color={color}:t=fill", "-t", "95", "-c:v", args.encoder, "-pix_fmt", "yuv420p", "-b:v", "700k", "-y", str(path)], check=True, timeout=180)
         probe = subprocess.run([str(args.ffmpeg.resolve().with_name("ffprobe.exe")), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,avg_frame_rate,nb_frames", "-of", "json", str(path)], capture_output=True, text=True, check=True)
         streams = json.loads(probe.stdout).get("streams", [])
         if not streams or int(streams[0].get("nb_frames") or 0) < fps * 90:
