@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -75,6 +76,19 @@ def command_detect(args: argparse.Namespace) -> int:
         rows = rows[: args.limit]
     detect_rows(conn, config, rows, diagnostic=(print if args.debug else None))
     export_master(conn, project_path(config, config["paths"]["export_json"]))
+    return 0
+
+
+def command_benchmark(args: argparse.Namespace) -> int:
+    from .processing_benchmark import benchmark_processing
+
+    config = load_config(args.config)
+    try:
+        report = benchmark_processing(config, Path(args.source), start=args.start, seconds=args.seconds)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f"Calibration failed: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2))
     return 0
 
 
@@ -246,6 +260,11 @@ def build_parser() -> argparse.ArgumentParser:
     detect.add_argument("--video-id", type=int, default=0, help="Process one indexed video by database id.")
     detect.add_argument("--debug", action="store_true", help="Print OCR observations, classified events, and detector summary.")
     detect.set_defaults(func=command_detect)
+    benchmark = sub.add_parser("benchmark", help="Compare decode options against the detector on an isolated excerpt.")
+    benchmark.add_argument("source")
+    benchmark.add_argument("--start", type=float, default=0)
+    benchmark.add_argument("--seconds", type=float, default=12)
+    benchmark.set_defaults(func=command_benchmark)
     review = sub.add_parser("review", help="Start local highlight review UI.")
     review.set_defaults(func=command_review)
     vegas = sub.add_parser("vegas", help="Export approved highlights for VEGAS bridge.")
