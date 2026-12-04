@@ -2075,11 +2075,40 @@ def create_app(config: dict) -> FastAPI:
                 "detection_queue": detection_queue_status(),
             }
 
+        def agent_processing_scope(video_id):
+            from ..workflow_preferences import detection_config
+            db = conn()
+            try:
+                video = db.execute("SELECT project_id, video_codec, width, height FROM videos WHERE id=?", (video_id,)).fetchone()
+                if not video:
+                    raise HTTPException(404, "Video not found.")
+                cfg = detection_config(db, config, video["project_id"])
+                return cfg, video["video_codec"], video["width"], video["height"]
+            finally:
+                db.close()
+
+        def agent_read_processing(video_id):
+            from ..processing_profile import processing_profile_summary
+            return processing_profile_summary(*agent_processing_scope(video_id))
+
+        def agent_update_processing(video_id, revision, options):
+            from ..processing_policy import DecodeOptions
+            from ..processing_profile import set_processing_override
+            result = set_processing_override(*agent_processing_scope(video_id), revision,
+                                             DecodeOptions(**options.model_dump()) if options else None)
+            db = conn()
+            try:
+                add_activity_log(db, f"Local agent updated the processing profile for video {video_id}.")
+            finally:
+                db.close()
+            return result
+
         agent_app, lifespan = build_local_agent(
             projects, highlights, detection_queue_status, videos, source_events, layouts, assemblies,
             editor={"trim": agent_trim, "detect": detect, "cancel": cancel_detect, "flag": flag_highlight} if "editor" in permissions else None,
             thumbnail=agent_thumbnail if "preview" in permissions else None,
             doctor=agent_diagnostics if "developer" in permissions else None,
+            performance={"read": agent_read_processing, "update": agent_update_processing} if "developer" in permissions else None,
         )
         review_lifespan = app.router.lifespan_context
 
