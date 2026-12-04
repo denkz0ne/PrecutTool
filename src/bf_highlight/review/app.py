@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any, Callable
 from pathlib import Path
@@ -26,6 +27,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from ..config import ROOT, project_path
+from .local_agent import MCP_MOUNT, MCP_PATH, build_local_agent
 from .. import __version__
 from ..blockfront_matches import fetch_vuis_matches, find_match_candidates, unique_trusted_match_candidate
 from ..clip_naming import format_clip_name
@@ -424,16 +426,23 @@ def project_export_defaults(project_id: int) -> tuple[str, str]:
 
 def create_app(config: dict) -> FastAPI:
     app = FastAPI(title="PrecutTool")
+    mcp_token = os.environ.get("PRECUTTOOL_MCP_TOKEN", "")
+    desktop_token = os.environ.get("PRECUTTOOL_AUTH_TOKEN", "")
+    if mcp_token:
+        if config.get("review", {}).get("host") not in {"127.0.0.1", "::1", "localhost"}:
+            raise ValueError("MCP requires a loopback review host")
+        if not desktop_token or mcp_token == desktop_token or len(mcp_token) < 32 or not mcp_token.isascii() or not mcp_token.isprintable():
+            raise ValueError("MCP requires a separate printable token with at least 32 characters and desktop authentication")
     templates = Jinja2Templates(directory=str(ROOT / "src" / "bf_highlight" / "review" / "templates"))
     app.mount("/static", StaticFiles(directory=str(ROOT / "src" / "bf_highlight" / "review" / "static")), name="static")
     db_path = project_path(config, config["paths"]["database"])
-    desktop_token = os.environ.get("PRECUTTOOL_AUTH_TOKEN", "")
     staged_exports: dict[str, dict[str, Any]] = {}
     staged_export_lock = threading.Lock()
 
     @app.middleware("http")
     async def local_desktop_auth(request: Request, call_next):
-        if desktop_token and not secrets.compare_digest(request.headers.get("authorization", ""), "Bearer " + desktop_token):
+        token = mcp_token if mcp_token and request.url.path == MCP_PATH else desktop_token
+        if token and not secrets.compare_digest(request.headers.get("authorization", "").encode(), ("Bearer " + token).encode()):
             return JSONResponse({"detail": "Unauthorized"}, status_code=401)
         response = await call_next(request)
         if desktop_token:
@@ -1924,4 +1933,15 @@ def create_app(config: dict) -> FastAPI:
     attach_navigation_routes(app, config)
     from .combat_analysis import attach_combat_routes
     attach_combat_routes(app, config)
+    if mcp_token:
+        agent_app, lifespan = build_local_agent(projects, highlights, detection_queue_status)
+        review_lifespan = app.router.lifespan_context
+
+        @asynccontextmanager
+        async def combined_lifespan(application):
+            async with review_lifespan(application), lifespan(application):
+                yield
+
+        app.router.lifespan_context = combined_lifespan
+        app.mount(MCP_MOUNT, agent_app, name="local-agent")
     return app
