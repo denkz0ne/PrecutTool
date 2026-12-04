@@ -4,7 +4,7 @@ import json
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .export_assembly import AssemblyDraft, AssemblyTrim
 from .layout_presets import LayoutPreset, PresetEdit
@@ -36,13 +36,21 @@ class QueueStatus(BaseModel):
     active: int
 
 
-def build_local_agent(projects, highlights, queue_status, videos, source_events, layouts, assemblies, *, editor=None, thumbnail=None, doctor=None):
+class DecodeOverride(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    threads: Annotated[int, Field(ge=0, le=16, strict=True)]
+    adapter: Annotated[int, Field(ge=0, le=31, strict=True)] | None = None
+
+
+def build_local_agent(projects, highlights, queue_status, videos, source_events, layouts, assemblies, *, editor=None, thumbnail=None, doctor=None, performance=None):
     from mcp.server import MCPServer
 
     server = MCPServer("PrecutTool")
     permissions = ["projects:read", "sources:read", "clips:read", "events:read", "detection:read", "layouts:read", "assemblies:read"]
     if editor:
         permissions.extend(("clips:trim", "detection:queue", "layouts:edit", "assemblies:edit"))
+    if performance:
+        permissions.extend(("processing:read", "processing:override"))
     if doctor:
         permissions.append("diagnostics:read")
     if thumbnail:
@@ -141,6 +149,17 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
         def set_clip_review_flag(clip_id: PositiveID, status: Literal["draft", "candidate", "selected", "rejected"]) -> dict[str, Any]:
             """Set an explicit Review flag on a clip without changing its bounds, tags or notes."""
             return _invoke(editor["flag"], clip_id, {"status": status})
+
+    if performance:
+        @server.tool()
+        def get_processing_profile(video_id: PositiveID) -> dict[str, Any]:
+            """Read the measured decoder candidates and effective override for this source workload."""
+            return _invoke(performance["read"], video_id)
+
+        @server.tool()
+        def update_processing_profile(video_id: PositiveID, expected_revision: Cursor, options: DecodeOverride | None) -> dict[str, Any]:
+            """Select a measured candidate for the next job, or omit the override by passing null."""
+            return _invoke(performance["update"], video_id, expected_revision, options)
 
     if doctor:
         @server.tool()
