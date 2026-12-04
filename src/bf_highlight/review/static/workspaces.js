@@ -1245,6 +1245,7 @@ function addMcpSettings() {
 
 const settingsCategories = [
   ["scan", "Scan & detection"],
+  ["processing", "Performance"],
   ["matches", "BlockFront matches"],
   ["naming", "Clip naming"],
   ["vegas", "VEGAS"],
@@ -1264,7 +1265,7 @@ renderSettingsView = function () {
     settingsView.dataset.built = "1";
     settingsView.querySelectorAll(".settings-section").forEach((section) => {
       const title = section.querySelector("h3")?.textContent || "";
-      section.dataset.category = title.includes("BlockFront")
+      section.dataset.category = title === "Processing acceleration" ? "processing" : title.includes("BlockFront")
         ? "matches"
         : title.includes("title pattern")
           ? "naming"
@@ -1335,6 +1336,19 @@ renderSettingsView = function () {
           applyDesktopScale();
         }
       });
+  }
+  if (settingsCategory === "processing") {
+    const adapters = settingsView.querySelector("#processingAdapterInventory");
+    const status = settingsView.querySelector("#processingBenchmarkStatus");
+    if (adapters && status) fetch("/api/processing/status").then(r => {
+      if (!r.ok) throw new Error("Processing status is unavailable.");
+      return r.json();
+    }).then(data => {
+      adapters.textContent = data.display_adapters.length
+        ? data.display_adapters.map(item => item.name + " (" + item.driver + ")").join(" · ")
+        : "No graphics driver information was found.";
+      status.textContent = data.reason;
+    }).catch(error => { status.textContent = error.message; });
   }
   settingsView.querySelectorAll('[data-naming-token="map"], [data-naming-token="game"], [data-naming-token="result"]').forEach(button => { button.hidden = !matchAnalysisEnabled(); });
   document.getElementById("settingsNav").innerHTML = settingsCategories
