@@ -1475,7 +1475,8 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
       <label>Output FPS <input id="assemblyFPS" placeholder="Auto" inputmode="text"></label>
       <label class="assembly-check"><input id="assemblyMarkers" type="checkbox"> Event markers</label>
       <button id="assemblyPreflight" type="button">Check timing</button>
-      <button id="assemblySave" class="primary" type="button">Save draft</button>
+      <button id="assemblySave" type="button">Save draft</button>
+      <button id="assemblyExport" class="primary" type="button" disabled>Create VEGAS project</button>
     </aside>
   </div>
   <p id="assemblyStatus" role="status"></p>
