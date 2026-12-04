@@ -85,7 +85,8 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
         if permission:
             expected |= {"trim_clip", "queue_detection", "cancel_detection", "preview_source_frame",
                          "create_layout_preset", "update_layout_preset", "save_assembly",
-                         "set_clip_review_flag", "get_processing_diagnostics"}
+                         "set_clip_review_flag", "get_processing_diagnostics",
+                         "get_processing_profile", "update_processing_profile"}
         assert {tool["name"] for tool in rpc("tools/list")["tools"]} == expected
         result = rpc("tools/call", {"name": "list_projects", "arguments": {}})
         assert "structuredContent" in result, result
