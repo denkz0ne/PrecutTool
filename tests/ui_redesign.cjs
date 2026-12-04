@@ -40,7 +40,7 @@ async function launch() {
       headless: true,
     });
     page = await browser.newPage({ viewport: { width: 1600, height: 950 } });
-    page.on("pageerror", (error) => failures.push(error.message));
+    page.on("pageerror", (error) => failures.push(error.stack || error.message));
     const url = option("--url") || "http://127.0.0.1:58720/";
     for (let attempt = 0; ; attempt++) {
       try {
@@ -52,7 +52,7 @@ async function launch() {
       }
     }
   }
-  page.on("pageerror", (error) => failures.push(error.message));
+  page.on("pageerror", (error) => failures.push(error.stack || error.message));
   try {
     await page.waitForFunction(
       () =>
