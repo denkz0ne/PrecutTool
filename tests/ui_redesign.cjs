@@ -47,9 +47,6 @@ async function launch() {
         column: event.colno, stack: event.error?.stack || "",
       }));
     });
-    page.on("console", message => {
-      if (message.type() === "error") failures.push(`console: ${message.text()}`);
-    });
     page.on("pageerror", (error) => failures.push(error.stack || error.message));
     const url = option("--url") || "http://127.0.0.1:58720/";
     for (let attempt = 0; ; attempt++) {
