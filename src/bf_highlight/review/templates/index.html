@@ -1479,7 +1479,9 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
     <aside class="layout-fields" aria-label="Assembly settings">
       <label>Layout for marked clips <select id="assemblyPreset"></select></label>
       <button id="assemblyAdd" type="button">Add marked clips</button>
-      <label>Output FPS <input id="assemblyFPS" placeholder="Auto" inputmode="text"></label>
+      <label>Output width <input id="assemblyWidth" type="number" min="16" max="8192" placeholder="Auto"></label>
+      <label>Output height <input id="assemblyHeight" type="number" min="16" max="8192" placeholder="Auto"></label>
+      <label>Output FPS <input id="assemblyFPS" placeholder="Auto · lowest source FPS" inputmode="text"></label>
       <label class="assembly-check"><input id="assemblyMarkers" type="checkbox"> Event markers</label>
       <button id="assemblyPreflight" type="button">Check timing</button>
       <button id="assemblySave" type="button">Save draft</button>
