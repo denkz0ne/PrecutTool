@@ -1,6 +1,7 @@
 import base64
 import json
 import logging
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -180,7 +181,8 @@ def test_vfr_detector_clock_is_media_time_not_nominal_source_frame_index(tmp_pat
     if not ffmpeg:
         pytest.skip('FFmpeg is required for actual variable-frame-rate fixture')
     source = tmp_path / 'variable.mkv'
-    subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=60:duration=1', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=1', '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-fps_mode', 'vfr', '-enc_time_base', '1:1000', '-c:v', 'libopenh264', '-pix_fmt', 'yuv420p', str(source)], check=True, timeout=30)
+    encoder = os.environ.get('PRECUT_TEST_H264_ENCODER', 'libopenh264')
+    subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=60:duration=1', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=1', '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-fps_mode', 'vfr', '-enc_time_base', '1:1000', '-c:v', encoder, '-pix_fmt', 'yuv420p', str(source)], check=True, timeout=30)
     ffprobe = str(Path(ffmpeg).with_name('ffprobe.exe' if Path(ffmpeg).suffix.lower() == '.exe' else 'ffprobe'))
     frames = json.loads(subprocess.check_output([ffprobe, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'json', str(source)], timeout=30))['frames']
     times = [float(frame['best_effort_timestamp_time']) for frame in frames]
