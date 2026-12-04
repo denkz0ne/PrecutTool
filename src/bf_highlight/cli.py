@@ -81,10 +81,13 @@ def command_detect(args: argparse.Namespace) -> int:
 
 def command_benchmark(args: argparse.Namespace) -> int:
     from .processing_benchmark import benchmark_processing
+    from .processing_profile import persist_cpu_calibration
 
     config = load_config(args.config)
     try:
         report = benchmark_processing(config, Path(args.source), start=args.start, seconds=args.seconds)
+        if args.save_cpu_profile:
+            report["cpu_profile_saved"] = persist_cpu_calibration(config, report)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"Calibration failed: {exc}", file=sys.stderr)
         return 1
@@ -264,6 +267,7 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("source")
     benchmark.add_argument("--start", type=float, default=0)
     benchmark.add_argument("--seconds", type=float, default=12)
+    benchmark.add_argument("--save-cpu-profile", action="store_true", help="Save a verified CPU recommendation for this workload.")
     benchmark.set_defaults(func=command_benchmark)
     review = sub.add_parser("review", help="Start local highlight review UI.")
     review.set_defaults(func=command_review)
