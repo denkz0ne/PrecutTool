@@ -421,6 +421,7 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
     "vegas_height": 1920,
     "vegas_fps": 60.0,
     "slow_motion_high_fps": True,
+    "processing_gpu": False,
     "clip_name_pattern": "{map} - {event_type} - {date} {time}",
     "blockfront_match_enabled": True,
     "blockfront_match_source_url": DEFAULT_MATCH_SOURCE_URL,
@@ -469,7 +470,7 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
             value = validate_shortcuts({**settings[key], **value})
         if key in {"clip_name_pattern", "blockfront_match_source_url", "blockfront_player_uuid", "blockfront_api_base_url", "blockfront_api_key", "keyboard_shortcuts"}:
             pass
-        elif key in {"auto_detect_on_scan", "slow_motion_high_fps", "blockfront_match_enabled"}:
+        elif key in {"auto_detect_on_scan", "slow_motion_high_fps", "blockfront_match_enabled", "processing_gpu"}:
             if not isinstance(value, bool):
                 raise ValueError(f"{key} must be boolean")
         elif key == "last_active_project_id":
