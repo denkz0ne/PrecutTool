@@ -34,7 +34,7 @@ class NormalizedRect(BaseModel):
 
 
 class LayoutLayer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
     id: Title
     name: Title
     role: Literal["main", "overlay"]
@@ -44,6 +44,8 @@ class LayoutLayer(BaseModel):
     anchor: tuple[Unit, Unit] = (0.5, 0.5)
     opacity: Unit = 1
     enabled: bool = True
+    source_aspect: Literal["free", "1:1", "4:3", "16:9", "2:3"] = Field(default="free", alias="sourceAspect")
+    destination_scale: Annotated[float, Field(ge=1, le=400, allow_inf_nan=False)] = Field(default=100, alias="destinationScale")
 
 
 class LayoutPreset(BaseModel):
@@ -109,7 +111,7 @@ def install_layout_routes(app, connect_db):
     @router.post("", status_code=201)
     def create_preset(preset: LayoutPreset):
         preset_id = uuid4().hex
-        item = {"id": preset_id, "revision": 1, "archived": False, "preset": preset.model_dump()}
+        item = {"id": preset_id, "revision": 1, "archived": False, "preset": preset.model_dump(by_alias=True)}
         db = connect_db()
         try:
             with db:
