@@ -203,6 +203,7 @@
       <button class="rail-button active" id="showLeft"><span class="rail-icon">M</span><span>Media</span></button>
       <button class="rail-button" id="showProject"><span class="rail-icon">P</span><span>Project</span></button>
       <button class="rail-button" id="showSettings"><span class="rail-icon">S</span><span>Settings</span></button>
+      <button class="rail-button" id="showLayouts"><span class="rail-icon" aria-hidden="true">▧</span><span>Layouts</span></button>
       <button class="rail-button" id="showRight"><span class="rail-icon">I</span><span>Inspector</span></button>
     </div>
   </nav>
@@ -1438,5 +1439,32 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/navigation-tools.js"></script>
 <script src="/static/panel-layout.js"></script>
 <script src="/static/combat-tools.js"></script>
+<dialog id="layoutEditor" aria-labelledby="layoutTitle">
+  <header class="layout-bar"><h2 id="layoutTitle">Layout presets</h2><button id="layoutClose" type="button">Close</button></header>
+  <div class="layout-bar">
+    <select id="layoutPresetList" aria-label="Layout preset"></select>
+    <button id="layoutNew" type="button">New</button>
+    <button id="layoutSave" class="primary" type="button">Save</button>
+    <button id="layoutArchive" type="button">Archive</button>
+  </div>
+  <div class="layout-work">
+    <section><h3>Source crop</h3><canvas id="layoutSource" width="640" height="360"></canvas></section>
+    <section><h3>Output</h3><canvas id="layoutOutput" width="240" height="426"></canvas></section>
+    <section class="layout-fields">
+      <label>Name <input id="layoutName" maxlength="80"></label>
+      <div class="layout-bar"><label>Width <input id="layoutWidth" type="number" min="16" max="8192"></label><label>Height <input id="layoutHeight" type="number" min="16" max="8192"></label></div>
+      <label>Background <select id="layoutBackground"><option value="black">Black</option><option value="main_fill">MAIN fill</option><option value="main_blur">MAIN blur</option></select></label>
+      <label>Layer <select id="layoutLayerList"></select></label>
+      <div class="layout-bar"><button id="layoutAdd" type="button">Add overlay</button><button id="layoutRemove" type="button">Remove</button></div>
+      <label>Layer name <input id="layoutLayerName" maxlength="80"></label>
+      <label>Fit <select id="layoutFit"><option value="contain">Contain</option><option value="cover">Cover</option><option value="stretch">Stretch</option></select></label>
+      <label>Opacity <input id="layoutOpacity" type="range" min="0" max="1" step="0.01"></label>
+      <div class="layout-bar"><button id="layoutBack" type="button">Send back</button><button id="layoutFront" type="button">Bring forward</button></div>
+      <div id="layoutBounds"></div>
+    </section>
+  </div>
+  <p id="layoutStatus" role="status"></p>
+</dialog>
+<script src="/static/layout-editor.js"></script>
 </body>
 </html>
