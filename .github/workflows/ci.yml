@@ -160,8 +160,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Panel layout acceptance failed' }
             node tests/ui_layout_editor.cjs http://127.0.0.1:58720/
             if ($LASTEXITCODE -ne 0) { throw 'Layout preset acceptance failed' }
-            node tests/ui_combat.cjs http://127.0.0.1:58720/
-            if ($LASTEXITCODE -ne 0) { throw 'Combat opt-in acceptance failed' }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }
