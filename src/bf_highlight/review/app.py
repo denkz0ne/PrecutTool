@@ -460,8 +460,8 @@ def create_app(config: dict) -> FastAPI:
     def conn():
         return connect(db_path)
 
-    install_layout_routes(app, conn)
-    install_assembly_routes(app, conn, lambda db: export_master(db, project_path(config, config['paths']['export_json'])))
+    layouts = install_layout_routes(app, conn)
+    assemblies = install_assembly_routes(app, conn, lambda db: export_master(db, project_path(config, config['paths']['export_json'])))
 
     match_sync_lock = threading.Lock()
 
@@ -2011,7 +2011,7 @@ def create_app(config: dict) -> FastAPI:
                 preview_limit.release()
 
         agent_app, lifespan = build_local_agent(
-            projects, highlights, detection_queue_status, videos, source_events,
+            projects, highlights, detection_queue_status, videos, source_events, layouts, assemblies,
             editor={"trim": agent_trim, "detect": detect, "cancel": cancel_detect} if "editor" in permissions else None,
             thumbnail=agent_thumbnail if "preview" in permissions else None,
         )
