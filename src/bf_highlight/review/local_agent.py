@@ -32,7 +32,7 @@ class QueueStatus(BaseModel):
     active: int
 
 
-def build_local_agent(projects, highlights, queue_status):
+def build_local_agent(projects, highlights, queue_status, videos):
     from mcp.server import MCPServer
 
     server = MCPServer("PrecutTool")
@@ -40,13 +40,21 @@ def build_local_agent(projects, highlights, queue_status):
     @server.tool()
     def get_capabilities() -> Capabilities:
         """Return the PrecutTool version and the permissions of this connection."""
-        return Capabilities(version=__version__, permissions=["projects:read", "clips:read", "detection:read"])
+        return Capabilities(version=__version__, permissions=["projects:read", "sources:read", "clips:read", "detection:read"])
 
     @server.tool()
     def list_projects(after_id: Cursor = 0, limit: PageSize = 25) -> Page:
         """List active projects and review counts by ascending ID."""
         fields = ("id", "name", "video_count", "clip_count", "selected_seconds", "done_videos")
         return _page(projects(), after_id, limit, fields)
+
+    @server.tool()
+    def list_sources(project_id: PositiveID, after_id: Cursor = 0, limit: PageSize = 25) -> Page:
+        """List registered sources by ID. Duration is in seconds; local file paths are omitted."""
+        fields = ("id", "project_id", "missing", "duration", "fps", "width", "height",
+                  "video_codec", "audio_codec", "clip_count", "review_status", "event_count")
+        rows = (video for video in videos() if video["project_id"] == project_id)
+        return _page(rows, after_id, limit, fields)
 
     @server.tool()
     def list_clips(project_id: PositiveID, after_id: Cursor = 0, limit: PageSize = 25) -> Page:
