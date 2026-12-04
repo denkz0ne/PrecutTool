@@ -1468,7 +1468,14 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <section id="exportAssembly" aria-labelledby="assemblyTitle" hidden>
   <header class="layout-toolbar"><h2 id="assemblyTitle">Export assembly</h2><button id="assemblyClose" type="button">Back</button></header>
   <div class="assembly-body">
-    <ol id="assemblyItems" aria-label="Ordered clips"></ol>
+    <div class="assembly-clips">
+      <ol id="assemblyItems" aria-label="Ordered clips"></ol>
+      <section id="assemblyPreview" aria-label="Composed clip preview" hidden>
+        <canvas id="assemblyPreviewCanvas"></canvas>
+        <label>Sample frame <input id="assemblyPreviewTime" type="range" min="0" max="1" step="0.01"></label>
+        <p id="assemblyPreviewStatus" role="status"></p>
+      </section>
+    </div>
     <aside class="layout-fields" aria-label="Assembly settings">
       <label>Layout for marked clips <select id="assemblyPreset"></select></label>
       <button id="assemblyAdd" type="button">Add marked clips</button>
