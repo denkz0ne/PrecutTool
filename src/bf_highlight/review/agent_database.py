@@ -37,8 +37,7 @@ BLOCKED_SQL_FUNCTIONS = {"load_extension", "readfile", "writefile"}
 MAX_BATCH_STATEMENTS = 100
 
 
-def _resolve_database(active_database: Path, backup_directory: Path,
-                      selected_path: str | None) -> Path:
+def _resolve_database(active_database: Path, selected_path: str | None) -> Path:
     active = active_database.expanduser().resolve()
     candidate = active if selected_path is None else Path(selected_path).expanduser().resolve()
     if not candidate.is_file():
@@ -111,7 +110,7 @@ def list_database_files(active_database: Path, backup_directory: Path) -> dict[s
 def query_database(active_database: Path, backup_directory: Path, sql: str,
                    parameters: list[Any], selected_path: str | None,
                    limit: int) -> dict[str, Any]:
-    path = _resolve_database(active_database, backup_directory, selected_path)
+    path = _resolve_database(active_database, selected_path)
     connection = _connect_readonly(path)
     try:
         cursor = connection.execute(sql, parameters)
