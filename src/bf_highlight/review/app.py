@@ -2199,7 +2199,12 @@ def create_app(config: dict) -> FastAPI:
             finally:
                 db.close()
 
-        from .agent_database import execute_database_sql, list_database_files, query_database
+        from .agent_database import (
+            execute_database_batch,
+            execute_database_sql,
+            list_database_files,
+            query_database,
+        )
 
         backup_path = db_path.parent / "backups"
         database_tools = {
@@ -2207,8 +2212,11 @@ def create_app(config: dict) -> FastAPI:
             "query": lambda sql, parameters, selected_path, limit: query_database(
                 db_path, backup_path, sql, parameters, selected_path, limit
             ),
-            "execute": lambda sql, parameters: execute_database_sql(
-                db_path, backup_path, sql, parameters
+            "execute": lambda sql, parameters, selected_path: execute_database_sql(
+                db_path, backup_path, sql, parameters, selected_path
+            ),
+            "execute_batch": lambda statements, selected_path: execute_database_batch(
+                db_path, backup_path, statements, selected_path
             ),
         }
 
