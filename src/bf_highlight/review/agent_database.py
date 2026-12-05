@@ -65,6 +65,21 @@ def _readonly_authorizer(action, first, second, _database, _source):
     return sqlite3.SQLITE_DENY
 
 
+def _write_authorizer(action, first, second, _database, _source):
+    blocked = {
+        sqlite3.SQLITE_ATTACH,
+        sqlite3.SQLITE_DETACH,
+        sqlite3.SQLITE_PRAGMA,
+        sqlite3.SQLITE_TRANSACTION,
+        sqlite3.SQLITE_SAVEPOINT,
+    }
+    if action in blocked:
+        return sqlite3.SQLITE_DENY
+    if action == sqlite3.SQLITE_FUNCTION and (second or first or "").lower() in {"load_extension", "readfile", "writefile"}:
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
 def _connect_readonly(path: Path) -> sqlite3.Connection:
     connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)
     connection.row_factory = sqlite3.Row
@@ -134,7 +149,9 @@ def execute_database_sql(active_database: Path, backup_directory: Path, sql: str
     try:
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("BEGIN IMMEDIATE")
+        connection.set_authorizer(_write_authorizer)
         cursor = connection.execute(sql, parameters)
+        connection.set_authorizer(None)
         foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchmany(20)
         integrity = connection.execute("PRAGMA quick_check").fetchone()[0]
         if foreign_key_errors:
