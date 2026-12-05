@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reuse shared MAIN, background and overlay tracks in VEGAS Assembly exports. Preserve clip-specific placement with held Track Motion keyframes and event opacity.
+- Add MCP source reassignment, Relink and a project-management grant for validated desktop operations.
+
 ## 0.13.2 — 2026-12-05
 
 - Combine VEGAS export and assembly into one workspace with a filterable clip library, composed playback, a zoomable hard-cut timeline and automatically saved project settings.

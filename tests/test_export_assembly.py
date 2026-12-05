@@ -112,7 +112,10 @@ def test_assembly_manifest_uses_verified_order_and_exact_geometry(tmp_path):
             path.write_text(json.dumps(manifest), encoding="utf-8")
             rows = write_vegas_manifest(path).read_text(encoding="utf-8").splitlines()
             assert sum(row.startswith("CLIP\t") for row in rows) == 1
-            assert sum(row.startswith("LAYER\t0\t") for row in rows) == 3
+            track_slots = [int(row.split("\t")[-1]) for row in rows if row.startswith("LAYER\t0\t")]
+            assert track_slots == [layer["track_slot"] for layer in clip["layers"]]
+            assert track_slots[0] == 0
+            assert track_slots == sorted(set(track_slots))
             assert any(row.startswith("MARKER\t0\t1.0\t9.0\t") for row in rows)
             source.write_bytes(b"replaced fixture")
             assert manifest_signature(resolve_assembly(db, 1, draft, include_manifest=True)) != preview.json()["plan_id"]

@@ -218,3 +218,9 @@ Remaining work includes validating the full detector and packaged desktop on rep
 ### Unified VEGAS export workspace
 
 The Export view includes clip selection, layout playback, and an autosaved hard-cut sequence. Trim stays in Review. Returning to Export restores the selected clip, time, filters, and zoom. The native VEGAS bridge still builds the edit-ready project from the assembly manifest.
+
+### Shared VEGAS assembly tracks and MCP project management
+
+The owner opened an Assembly export in VEGAS Pro 21 and identified separate track stacks per clip. The bridge now shares lanes by layer depth relative to MAIN, uses a dedicated background lane, and stores each clip's placement at its start using held Track Motion keyframes. Save/reopen checks verify lane counts, per-event timing, crop, placement, opacity and FX. The revised export still needs native visual acceptance.
+
+PR #46 added the MCP Management grant, source reassignment and hash-checked Relink while preserving source IDs. See [MCP application operations](MCP_APPLICATION_OPERATIONS.md) for the scope and native host limitations.
