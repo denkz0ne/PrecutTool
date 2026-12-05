@@ -167,9 +167,11 @@ def resolve_assembly(db, project_id, draft, *, include_manifest=False):
                 source_stat = Path(row["path"]).stat()
             except OSError as error:
                 raise HTTPException(422, f"Source unavailable for clip {row['id']}") from error
-            manifest_layers = list(layers)
+            main_index = next(index for index, layer in enumerate(layout.layers) if layer.role == "main")
+            layer_slots = {layer.id: index - main_index for index, layer in enumerate(layout.layers)}
+            manifest_layers = [{**layer, "track_slot": layer_slots[layer["id"]]} for layer in layers]
             if background:
-                manifest_layers.insert(0, {"name": "Layout background", "opacity": 1.0,
+                manifest_layers.insert(0, {"name": "Layout background", "opacity": 1.0, "track_slot": -100,
                                            "blur": layout.background == "main_blur", **background})
             if not manifest_layers:
                 raise HTTPException(422, f"Clip {row['id']} has no visible video layer")

@@ -85,9 +85,10 @@ def write_vegas_manifest(json_path: Path) -> Path:
                     for rectangle in ("source", "destination")
                     for field in ("x", "y", "width", "height")
                 ]
+                slot = [str(int(layer["track_slot"]))] if "track_slot" in layer else []
                 rows.append("\t".join([
                     "LAYER", str(clip_index), _b64(layer["name"]), str(float(layer["opacity"])),
-                    "1" if layer.get("blur") else "0", *coordinates,
+                    "1" if layer.get("blur") else "0", *coordinates, *slot,
                 ]))
         for marker in clip.get("event_markers") or []:
             if not assembly and not include_vegas_event_marker(marker):
