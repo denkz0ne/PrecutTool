@@ -66,7 +66,11 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
         """List registered sources by ID, including their local paths and metadata. Duration is in seconds."""
         fields = ("id", "project_id", "path", "missing", "duration", "fps", "width", "height",
                   "video_codec", "audio_codec", "clip_count", "review_status", "event_count", "recording_time_utc", "recording_time_source")
-        rows = (video for video in videos() if video["project_id"] == project_id)
+        rows = (
+            {**video, "path": video.get("path", video.get("source", ""))}
+            for video in videos()
+            if video["project_id"] == project_id
+        )
         return _page(rows, after_id, limit, fields)
 
     @server.tool()
