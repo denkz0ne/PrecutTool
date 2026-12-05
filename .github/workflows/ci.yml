@@ -16,6 +16,8 @@ concurrency:
 jobs:
   windows-package:
     runs-on: windows-2025
+    outputs:
+      release_version: ${{ steps.release_assets.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -82,6 +84,75 @@ jobs:
           path: dist/test-installer/
           if-no-files-found: error
           retention-days: 14
+
+
+      - name: Stage versioned release executables
+        id: release_assets
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a semantic version' }
+          if (-not (Test-Path -LiteralPath ".github/release-notes/v$version.md")) { exit 0 }
+          $staging = New-Item -ItemType Directory -Force -Path 'dist/release-assets'
+          $checksums = foreach ($kind in @('Setup', 'Portable')) {
+            $name = "PrecutTool-$version-$kind-x64.exe"
+            $source = Get-Item -LiteralPath (Join-Path 'dist' $name)
+            if ($source.Length -le 0) { throw "Empty package: $name" }
+            $target = Join-Path $staging.FullName $name
+            Copy-Item -LiteralPath $source.FullName -Destination $target
+            $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          Set-Content -LiteralPath (Join-Path $staging.FullName 'SHA256SUMS.txt') -Value $checksums -Encoding ascii
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Upload versioned release executables
+        if: steps.release_assets.outputs.version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: dist/release-assets/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    runs-on: ubuntu-latest
+    needs: [windows-package, mcp-transport-probe, tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.windows-package.outputs.release_version != ''
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Publish the tested Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.windows-package.outputs.release_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          setup="PrecutTool-$VERSION-Setup-x64.exe"
+          portable="PrecutTool-$VERSION-Portable-x64.exe"
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          if info=$(gh release view "$tag" --json isDraft,url --jq '.isDraft'); then
+            if [[ "$info" == false ]]; then
+              echo "$tag is already published"
+              exit 0
+            fi
+            echo "An existing draft for $tag requires inspection." >&2
+            exit 1
+          fi
+          gh release create "$tag" "release-assets/$setup" "release-assets/$portable" release-assets/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "PrecutTool $tag" --notes-file ".github/release-notes/$tag.md" --draft
+          gh release edit "$tag" --draft=false --latest
+          gh release view "$tag" --json isDraft,url,assets --jq \
+            'select(.isDraft == false and (.assets | length) == 3) | .url' | tee release-url.txt
+          test -s release-url.txt
+          cat release-url.txt >> "$GITHUB_STEP_SUMMARY"
 
   mcp-transport-probe:
     runs-on: windows-2025
