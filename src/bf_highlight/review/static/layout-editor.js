@@ -24,6 +24,7 @@
   let previewFrame = 0;
   let dirty = false;
   let busy = false;
+  let drawSourceCrop = false;
   const undo = [], redo = [];
 
   async function request(url, method = "GET", data, signal) {
@@ -103,6 +104,7 @@
   }
 
   function choose(record) {
+    drawSourceCrop = false;
     undo.length = 0;
     redo.length = 0;
     selected = record || null;
@@ -137,6 +139,7 @@
   }
 
   function renderFields(refreshStack = true) {
+    element("layoutDrawCrop").setAttribute("aria-pressed", String(drawSourceCrop));
     const layer = draft.layers[layerIndex];
     element("layoutName").value = draft.name;
     element("layoutWidth").value = draft.width;
@@ -401,6 +404,11 @@
   }
   bind("layoutSourceWidth", value => setSourceSize("width", value));
   bind("layoutSourceHeight", value => setSourceSize("height", value));
+  element("layoutDrawCrop").onclick = () => {
+    if (busy || draft.layers[layerIndex].locked) return;
+    drawSourceCrop = !drawSourceCrop;
+    element("layoutDrawCrop").setAttribute("aria-pressed", String(drawSourceCrop));
+  };
   bind("layoutFit", value => {
     const layer = draft.layers[layerIndex];
     const width = layer.destination.width * draft.width;
@@ -558,6 +566,7 @@
 
   function selectLayer(index) {
     if (busy) return;
+    drawSourceCrop = false;
     layerIndex = index;
     renderFields(false);
     schedulePreview();
@@ -752,8 +761,9 @@
       const rect = { ...layer[key] };
       const right = rect.x + rect.width, bottom = rect.y + rect.height;
       const inside = start.x >= rect.x && start.x <= right && start.y >= rect.y && start.y <= bottom;
-      const resize = resizeHandleAt(rect, start, bounds);
-      const draw = key === "source" && !inside && !resize;
+      const forceDraw = key === "source" && drawSourceCrop;
+      const resize = forceDraw ? null : resizeHandleAt(rect, start, bounds);
+      const draw = key === "source" && (forceDraw || (!inside && !resize));
       if (!resize && !inside && !draw) return;
       drag = { start, bounds, layer, rect, resize, draw, id: event.pointerId };
       canvas.setPointerCapture(event.pointerId);
@@ -813,6 +823,7 @@
     });
     const finish = event => {
       if (!drag || drag.id !== event.pointerId) return;
+      if (key === "source" && drag.draw) drawSourceCrop = false;
       drag = null;
       renderFields();
       schedulePreview();
