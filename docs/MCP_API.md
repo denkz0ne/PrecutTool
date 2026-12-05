@@ -66,7 +66,7 @@ The exact input schemas and available operations are returned by `tools/list` an
 
 `query_database` accepts one read-only SQLite query and returns column names, bounded rows and a truncation flag. Omit the path to use PrecutTool's active database, or supply an explicit path to any existing local SQLite file the app process can access.
 
-`execute_database_sql` executes one write or schema statement. `execute_database_batch` runs up to 100 parameterized statements in a single transaction. Both default to the active PrecutTool database and accept an explicit path to an existing local SQLite file. PrecutTool creates a verified backup before writing, then checks SQLite integrity and foreign-key consistency. Failed statements or checks roll the transaction back. Transaction-control statements, `ATTACH`, `DETACH`, `VACUUM`, direct PRAGMAs and unsafe file-loading SQL functions are rejected. Use application operations for normal Precut data edits because they also update derived state and notifications.
+`execute_database_sql` executes one write or schema statement. `execute_database_batch` runs the supplied parameterized statements in a single transaction. Both default to the active PrecutTool database and accept an explicit path to an existing local SQLite file. PrecutTool creates a verified backup before writing, then checks SQLite integrity and foreign-key consistency. Failed statements or checks roll the transaction back. Transaction-control statements, `ATTACH`, `DETACH`, `VACUUM`, direct PRAGMAs and unsafe file-loading SQL functions are rejected. Use application operations for normal Precut data edits because they also update derived state and notifications.
 
 ## Jobs, conflicts and recovery
 
