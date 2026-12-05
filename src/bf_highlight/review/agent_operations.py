@@ -1,10 +1,13 @@
-"""Allowlisted dispatch to application handlers for the MCP management scope."""
+"""Authenticated MCP dispatch into PrecutTool application handlers."""
 
 from string import Formatter
-from urllib.parse import quote
+from urllib.parse import quote, unquote
+import hashlib
+import os
+from pathlib import Path
+import secrets
 
-# Desktop file pickers, session shutdown, raw media, and credential management
-# are host operations. None of them is a generic HTTP endpoint for this scope.
+# Stable named tools sit beside an internal API bridge that reuses the same app services.
 OPERATIONS = {
     "project_details": ("GET", "/api/projects"),
     "app_settings": ("GET", "/api/settings"),
@@ -70,7 +73,6 @@ def operation_catalog():
         name: {
             "method": method,
             "arguments": [field for _, field, _, _ in Formatter().parse(path) if field],
-            "confirmation": name in CONFIRM_OPERATIONS,
         }
         for name, (method, path) in OPERATIONS.items()
     }
@@ -84,7 +86,6 @@ def _command_path(template, arguments):
     for key in fields:
         value = arguments[key]
         if key == "preset_name":
-            # The desktop route accepts encoded slashes inside a preset name.
             segments = value.split("/")
             if any(not segment or segment in (".", "..") for segment in segments) or "\\" in value:
                 raise ValueError("Invalid preset name path.")
@@ -92,18 +93,66 @@ def _command_path(template, arguments):
     return template.format_map(values)
 
 
+def _validate_api_request(app, method, path, query, payload):
+    if method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+        raise ValueError("Unsupported application API method.")
+    if not isinstance(path, str) or not path.startswith("/api/") or path.startswith("//"):
+        raise ValueError("Only PrecutTool's internal /api routes are available.")
+    if len(path) > 2048 or any(character in path for character in ("\\", "?", "#")):
+        raise ValueError("Invalid application API path.")
+    if any(ord(character) < 32 for character in path):
+        raise ValueError("Invalid application API path.")
+    if any(segment in {".", ".."} for segment in unquote(path).split("/")):
+        raise ValueError("Invalid application API path.")
+    if path in {"/api/system/shutdown-for-restore", "/api/system/browse-folder", "/api/system/browse-video"}:
+        raise ValueError("Use the matching managed host operation for this desktop-only action.")
+    if not isinstance(query, (dict, type(None))) or not isinstance(payload, (dict, type(None))):
+        raise ValueError("Query parameters and request payload must be JSON objects.")
+    matched = any(
+        method in getattr(route, "methods", set())
+        and getattr(route, "path", "").startswith("/api/")
+        and route.path_regex.fullmatch(path)
+        for route in app.routes
+        if hasattr(route, "path_regex")
+    )
+    if not matched:
+        raise ValueError("No PrecutTool API route matches this method and path.")
+
+
+def _write_artifact(data, output_path, overwrite):
+    destination = Path(output_path).expanduser().resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        with temporary.open("xb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if overwrite:
+            os.replace(temporary, destination)
+        else:
+            os.link(temporary, destination)
+    except FileExistsError as error:
+        raise ValueError("Output file already exists. Set overwrite=true to replace it.") from error
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    return {
+        "path": str(destination),
+        "size_bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+
+
 def app_operation_dispatcher(app, desktop_token):
     from httpx import ASGITransport, AsyncClient
 
-    async def dispatch(operation, arguments, query, payload, confirm):
-        if operation not in OPERATIONS:
-            raise ValueError("Unknown PrecutTool operation.")
-        if operation in CONFIRM_OPERATIONS and not confirm:
-            raise ValueError("This operation requires explicit confirmation.")
-        method, template = OPERATIONS[operation]
+    async def request(method, path, query=None, payload=None, output_path=None, overwrite=False):
+        _validate_api_request(app, method, path, query, payload)
         if method == "GET" and payload is not None:
-            raise ValueError("Read operations do not accept a payload.")
-        path = _command_path(template, arguments)
+            raise ValueError("GET operations do not accept a payload.")
         async with AsyncClient(
             transport=ASGITransport(app=app, client=("127.0.0.1", 0)),
             base_url="http://127.0.0.1",
@@ -111,10 +160,36 @@ def app_operation_dispatcher(app, desktop_token):
         ) as client:
             response = await client.request(method, path, params=query, json=payload)
         if response.is_error:
-            raise ValueError(f"PrecutTool operation failed (HTTP {response.status_code}).")
-        try:
-            return {"result": response.json()}
-        except ValueError:
-            raise ValueError("PrecutTool returned a non-JSON result.") from None
+            try:
+                detail = response.json().get("detail")
+            except (ValueError, AttributeError):
+                detail = response.text[:1000]
+            raise ValueError(f"PrecutTool API failed (HTTP {response.status_code}): {detail or 'request failed'}")
 
-    return dispatch
+        content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+        body = response.content
+        if "json" in content_type or content_type.endswith("+json"):
+            return response.json()
+        if content_type.startswith("text/"):
+            return {"media_type": content_type, "text": body.decode("utf-8", errors="replace")}
+        if output_path:
+            return {"media_type": content_type or "application/octet-stream", **_write_artifact(body, output_path, overwrite)}
+        if len(body) <= 262144:
+            import base64
+            return {
+                "media_type": content_type or "application/octet-stream",
+                "size_bytes": len(body),
+                "sha256": hashlib.sha256(body).hexdigest(),
+                "base64": base64.b64encode(body).decode("ascii"),
+            }
+        raise ValueError("Binary response exceeds the inline limit. Supply output_path to save it locally.")
+
+    async def dispatch(operation, arguments, query, payload, output_path=None, overwrite=False):
+        if operation not in OPERATIONS:
+            raise ValueError("Unknown PrecutTool operation.")
+        method, template = OPERATIONS[operation]
+        path = _command_path(template, arguments)
+        result = await request(method, path, query, payload, output_path, overwrite)
+        return {"result": result}
+
+    return {"dispatch": dispatch, "request": request}
