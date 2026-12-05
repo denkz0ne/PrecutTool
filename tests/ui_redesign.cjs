@@ -587,7 +587,7 @@ async function api(url) {
     if (failures.length) console.error("Browser page errors:", JSON.stringify({ failures, details: await page.evaluate(() => window.__uncaughtDetails) }, null, 2));
     assert.deepEqual(failures, []);
     console.log(
-      "UI acceptance passed: desktop composition, editing/dragging, 3-video context, categorized settings, real preflight cancel, scale/ratios, compact panes, 5000-row virtualization, empty/error states and restart persistence.",
+      "UI acceptance passed: desktop composition, Review editing, unified VEGAS export, layout playback, ordered preflight, responsive panes, virtualization and restart persistence.",
     );
   } finally {
     if (electronApp) await electronApp.close();

@@ -59,6 +59,7 @@ const { chromium } = require("playwright");
     assert.match(id, /^[0-9a-f]{32}$/);
     await page.locator("#layoutClose").click();
     await page.reload();
+    await page.waitForFunction(() => desktopContextReady && player.readyState >= 2);
     await page.locator("#showLayouts").click();
     await page.locator("#layoutPresetList").selectOption(id);
     assert.equal(await page.locator("#layoutName").inputValue(), "QA portrait");

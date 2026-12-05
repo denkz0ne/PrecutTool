@@ -607,6 +607,7 @@
   video.addEventListener("loadedmetadata", ready);
   video.addEventListener("seeked", paint);
   video.addEventListener("loadeddata", paint);
+  get("showLayouts").addEventListener("click", () => video.pause());
   video.addEventListener("error", () => {
     if (preview) get("assemblyPreviewStatus").textContent = "Could not decode the clip.";
   });
