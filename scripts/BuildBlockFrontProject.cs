@@ -606,7 +606,7 @@ public class EntryPoint
                 for (int i = 0; i < geometry.Length; i++)
                 {
                     geometry[i] = Double.Parse(parts[i + 5], CultureInfo.InvariantCulture);
-                    if (Double.IsNaN(geometry[i]) || Double.IsInfinity(geometry[i]) || geometry[i] < 0)
+                    if (Double.IsNaN(geometry[i]) || Double.IsInfinity(geometry[i]) || (i != 4 && i != 5 && geometry[i] < 0))
                         throw new FormatException("Invalid assembly layer geometry.");
                 }
                 if (geometry[2] <= 0 || geometry[3] <= 0 || geometry[6] <= 0 || geometry[7] <= 0)
