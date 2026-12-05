@@ -504,6 +504,7 @@ def create_app(config: dict) -> FastAPI:
         return staged
 
     detection_jobs: queue.Queue[int] = queue.Queue()
+    app.state.detection_jobs = detection_jobs
     detection_states: dict[int, str] = {}
     detection_errors: dict[int, str] = {}
     detection_cancellations: set[int] = set()
