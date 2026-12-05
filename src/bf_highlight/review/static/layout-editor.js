@@ -148,6 +148,9 @@
     const size = sourceSize();
     element("layoutSourceWidth").value = Number((layer.source.width * size.width).toFixed(2));
     element("layoutSourceHeight").value = Number((layer.source.height * size.height).toFixed(2));
+    const center = handlePoint(layer.source, 0, 0);
+    element("layoutSourceCenterX").value = Number((center.x * size.width).toFixed(2));
+    element("layoutSourceCenterY").value = Number((center.y * size.height).toFixed(2));
     element("layoutSourceControls").disabled = busy || !!layer.locked;
     element("layoutLayerControls").disabled = busy || !!layer.locked;
     element("layoutFit").value = layer.fit;
@@ -404,6 +407,19 @@
   }
   bind("layoutSourceWidth", value => setSourceSize("width", value));
   bind("layoutSourceHeight", value => setSourceSize("height", value));
+
+  function setSourceCenter(axis, value) {
+    const layer = draft.layers[layerIndex];
+    const entered = Number(value);
+    if (value !== "" && Number.isFinite(entered)) {
+      const dimension = axis === "x" ? "width" : "height";
+      const extent = layer.source[dimension];
+      layer.source[axis] = clampCropPosition(entered / sourceSize()[dimension] - extent / 2, extent);
+    }
+    renderFields(false);
+  }
+  bind("layoutSourceCenterX", value => setSourceCenter("x", value));
+  bind("layoutSourceCenterY", value => setSourceCenter("y", value));
   element("layoutDrawCrop").onclick = () => {
     if (busy || draft.layers[layerIndex].locked) return;
     drawSourceCrop = !drawSourceCrop;
@@ -472,6 +488,7 @@
       if (busy || layer.locked) return;
       checkpoint();
       layer.source.x = (1 - layer.source.width) * align;
+      renderFields(false);
       changed();
     });
   }
