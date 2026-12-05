@@ -303,3 +303,55 @@ def test_export_rejects_clip_edits_made_after_preflight(tmp_path):
     assert result.status_code == 409
     assert "changed after preflight" in result.json()["error"]
     assert history == []
+
+
+def test_project_work_folder_controls_export_and_preserves_legacy_destinations(tmp_path):
+    config, clip_id = _export_profile(tmp_path)
+    prepared = tmp_path / "prepared.json"
+    prepared.write_text(json.dumps({"clips": []}), encoding="utf-8")
+    root = tmp_path / "work"
+    request = {"highlight_ids": [clip_id]}
+    with patch("bf_highlight.review.app.prepare_vegas_media", return_value=prepared), patch(
+        "bf_highlight.review.app.launch_vegas_bridge", return_value=["vegas"]
+    ):
+        with TestClient(create_app(config)) as client:
+            response = client.post("/api/projects/1", json={"name": "Acceptance", "work_dir": str(root)})
+            assert response.status_code == 200
+            before = client.get("/api/projects").json()[0]["effective_paths"]
+            assert before["export_dir"] == str(tmp_path / "exports")
+            assert before["vegas_json"] == str(tmp_path / "vegas.json")
+            response = client.post("/api/projects/1", json={
+                "name": "Acceptance", "export_dir": "exports", "vegas_json": "state/vegas.json",
+                "vegas_project_path": "edit/project.veg", "render_dirs": "renders",
+            })
+            assert response.status_code == 200
+            paths = client.get("/api/projects").json()[0]["effective_paths"]
+            assert paths["export_dir"] == str(root / "exports")
+            assert paths["vegas_project_path"] == str(root / "edit" / "project.veg")
+            assert paths["render_dirs"] == [str(root / "renders")]
+            preflight = client.post("/api/projects/1/export/preflight", json=request).json()
+            assert preflight["ok"]
+            assert Path(preflight["veg_path"]).parent == root / "exports"
+            response = client.post("/api/projects/1/export/vegas", json={
+                **request, "preflight_token": preflight["preflight_token"],
+            })
+            assert response.status_code == 200, response.text
+            assert Path(paths["vegas_json"]).is_file()
+            assert not (tmp_path / "vegas.json").exists()
+
+
+def test_changed_project_destinations_invalidate_export_preflight(tmp_path):
+    config, clip_id = _export_profile(tmp_path)
+    prepared = tmp_path / "prepared.json"
+    prepared.write_text(json.dumps({"clips": []}), encoding="utf-8")
+    request = {"highlight_ids": [clip_id]}
+    with patch("bf_highlight.review.app.prepare_vegas_media", return_value=prepared):
+        with TestClient(create_app(config)) as client:
+            preflight = client.post("/api/projects/1/export/preflight", json=request).json()
+            assert preflight["ok"]
+            assert client.post("/api/projects/1", json={"name": "Acceptance", "vegas_json": "other.json"}).status_code == 200
+            response = client.post("/api/projects/1/export/vegas", json={
+                **request, "preflight_token": preflight["preflight_token"],
+            })
+            assert response.status_code == 409
+            assert not Path(client.get("/api/projects").json()[0]["effective_paths"]["vegas_json"]).exists()

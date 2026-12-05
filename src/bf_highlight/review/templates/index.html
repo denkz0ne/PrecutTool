@@ -284,6 +284,11 @@
       <label class="field"><span>VEGAS JSON</span><input id="projectVegasJson" type="text" value="data/vegas_approved_highlights.json"></label>
       <label class="field"><span>VEGAS project (.veg)</span><div class="folder-row"><input id="projectVegasProject" type="text" placeholder="Optional linked project file"><button type="button" class="browse-folder" data-folder-target="projectVegasProject">Browse</button></div></label>
       <label class="field"><span>Render folders</span><div class="folder-row"><textarea id="projectRenderDirs" placeholder="One folder per line"></textarea><button type="button" class="browse-folder" data-folder-target="projectRenderDirs" data-folder-append="true">Browse</button></div></label>
+      <details class="settings-section">
+        <summary>Saved absolute paths</summary>
+        <p class="panel-subtitle">Relative output paths use the project's work folder after saving.</p>
+        <pre id="projectEffectivePaths" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+      </details>
       <label class="field"><span>Render stability override (seconds; blank inherits global)</span><input id="projectRenderStability" type="number" min="1" max="60" step="1" placeholder="Global default"></label>
       <label class="field"><span>Render scan depth override (blank inherits global)</span><input id="projectRenderDepth" type="number" min="0" max="6" step="1" placeholder="Global default"></label>
       <label class="field"><span>VEGAS width override (blank inherits global)</span><input id="projectVegasWidth" type="number" min="320" max="7680" step="1" placeholder="Global default"></label>
@@ -683,6 +688,14 @@ function renderProjectInspector(){
   projectFileFilters.value = project.file_filters || ".mp4, .mkv";
   document.getElementById("projectVegasProject").value = project.vegas_project_path || "";
   document.getElementById("projectRenderDirs").value = project.render_dirs || "";
+  const paths = project.effective_paths || {};
+  document.getElementById("projectEffectivePaths").textContent = [
+    ["Work folder", paths.work_dir],
+    ["Export folder", paths.export_dir],
+    ["VEGAS JSON", paths.vegas_json],
+    ["Linked VEGAS project", paths.vegas_project_path],
+    ...(paths.render_dirs || []).map(path => ["Render folder", path]),
+  ].filter(([, path]) => path).map(([label, path]) => label + ": " + path).join("\n");
   document.getElementById("projectRenderStability").value = project.settings?.final_render_stability_seconds ?? "";
   document.getElementById("projectRenderStability").placeholder = `Global: ${appSettings.final_render_stability_seconds ?? 2}s`;
   document.getElementById("projectRenderDepth").value = project.settings?.final_render_max_depth ?? "";
@@ -743,7 +756,7 @@ async function saveGlobalSettings(refresh=true){
 function updateClipNamePatternPreview(){
   const field = document.getElementById("settingClipNamePattern"), output = document.getElementById("clipNamePatternPreview");
   if (!field || !output) return;
-  output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1");
+  output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1").replaceAll("{victim}", "");
 }
 async function refreshMatchSyncStatus(){
   const output = document.getElementById("matchSyncStatus"); if (!output || !matchAnalysisEnabled()) return;
@@ -1192,8 +1205,8 @@ function projectPayload(){
     name: projectName.value.trim() || "Untitled project",
     input_dir: projectInputFolders.value.trim(),
     work_dir: projectWorkFolder.value.trim(),
-    export_dir: projectExportFolder.value.trim() || "data",
-    vegas_json: projectVegasJson.value.trim() || "data/vegas_approved_highlights.json",
+    export_dir: projectExportFolder.value.trim(),
+    vegas_json: projectVegasJson.value.trim(),
     file_filters: projectFileFilters.value.trim() || ".mp4, .mkv, .mov, .m4v",
     vegas_project_path: document.getElementById("projectVegasProject").value.trim(),
     render_dirs: document.getElementById("projectRenderDirs").value.trim(),

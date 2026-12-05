@@ -26,7 +26,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from ..config import ROOT, project_path
+from ..config import (
+    PROJECT_OUTPUT_DEFAULTS, PROJECT_RELATIVE_OUTPUTS, ROOT, project_effective_paths,
+    project_export_paths, project_output_values_for_save, project_path,
+)
 from .export_assembly import AssemblyDraft, install_assembly_routes, manifest_signature, resolve_assembly, trim_assembly_clip
 from .local_agent import MCP_MOUNT, MCP_PATH, build_local_agent
 from .layout_presets import install_layout_routes
@@ -91,8 +94,8 @@ class ProjectUpdate(BaseModel):
     name: str
     input_dir: str = ""
     work_dir: str = ""
-    export_dir: str = "data"
-    vegas_json: str = "data/vegas_approved_highlights.json"
+    export_dir: str = PROJECT_OUTPUT_DEFAULTS["export_dir"]
+    vegas_json: str = PROJECT_OUTPUT_DEFAULTS["vegas_json"]
     file_filters: str = ".mp4, .mkv, .mov, .m4v"
     vegas_project_path: str = ""
     render_dirs: str = ""
@@ -427,11 +430,6 @@ def next_project_name(conn) -> str:
     return f"{base} {index}"
 
 
-def project_export_defaults(project_id: int) -> tuple[str, str]:
-    folder = f"project_{project_id}"
-    return (f"exports/{folder}", f"data/projects/{folder}/vegas_selected.json")
-
-
 def create_app(config: dict) -> FastAPI:
     app = FastAPI(title="PrecutTool")
     mcp_token = os.environ.get("PRECUTTOOL_MCP_TOKEN", "")
@@ -752,7 +750,9 @@ def create_app(config: dict) -> FastAPI:
                     "file_filters": row["file_filters"],
                     "vegas_project_path": row["vegas_project_path"],
                     "render_dirs": row["render_dirs"],
-                    "settings": json.loads(row["settings_json"] or "{}"),
+                    "effective_paths": project_effective_paths(config, row),
+                    "settings": {key: value for key, value in json.loads(row["settings_json"] or "{}").items()
+                                 if key != PROJECT_RELATIVE_OUTPUTS},
                     "video_count": row["video_count"],
                     "clip_count": row["clip_count"],
                     "selected_seconds": row["selected_seconds"],
@@ -1071,15 +1071,11 @@ def create_app(config: dict) -> FastAPI:
         try:
             name = next_project_name(db)
             cursor = db.execute(
-                "INSERT INTO projects(name, input_dir, work_dir) VALUES(?, '', '')",
-                (name,),
+                "INSERT INTO projects(name, export_dir, vegas_json, settings_json) VALUES(?, ?, ?, ?)",
+                (name, PROJECT_OUTPUT_DEFAULTS["export_dir"], PROJECT_OUTPUT_DEFAULTS["vegas_json"],
+                 json.dumps({PROJECT_RELATIVE_OUTPUTS: True})),
             )
             project_id = int(cursor.lastrowid)
-            export_dir, vegas_json = project_export_defaults(project_id)
-            db.execute(
-                "UPDATE projects SET export_dir = ?, vegas_json = ? WHERE id = ?",
-                (export_dir, vegas_json, project_id),
-            )
             db.commit()
             return JSONResponse({"ok": True, "id": project_id, "name": name})
         finally:
@@ -1092,33 +1088,41 @@ def create_app(config: dict) -> FastAPI:
             name = update.name.strip()
             if not name:
                 raise HTTPException(status_code=400, detail="Project name is required.")
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
+            if existing is None:
+                raise HTTPException(status_code=404, detail="Project not found")
+            updates = update.model_dump(exclude_unset=True)
+            paths = project_output_values_for_save(config, existing, {
+                field: updates[field] for field in PROJECT_OUTPUT_DEFAULTS if field in updates
+            })
             try:
-                settings_json = None
+                profiles = json.loads(existing["settings_json"] or "{}")
                 if update.settings is not None:
                     incoming = validate_project_settings(update.settings)
-                    existing = db.execute('SELECT settings_json FROM projects WHERE id=?', (project_id,)).fetchone()
-                    profiles = json.loads(existing[0] or '{}') if existing else {}
-                    for key in ('detector_profile', 'export_profile'):
+                    for key in ("detector_profile", "export_profile"):
                         if key in profiles and key not in incoming:
                             incoming[key] = profiles[key]
-                    settings_json = json.dumps(incoming)
+                    profiles = incoming
+                profiles[PROJECT_RELATIVE_OUTPUTS] = True
+                settings_json = json.dumps(profiles)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             cursor = db.execute(
                 """
                 UPDATE projects
-                SET name = ?, input_dir = ?, work_dir = ?, export_dir = ?, vegas_json = ?, file_filters = ?, vegas_project_path = ?, render_dirs = ?, settings_json = COALESCE(?, settings_json)
+                SET name = ?, input_dir = ?, work_dir = ?, export_dir = ?, vegas_json = ?, file_filters = ?, vegas_project_path = ?, render_dirs = ?, settings_json = ?
                 WHERE id = ?
                 """,
                 (
                     name,
-                    update.input_dir.strip(),
-                    update.work_dir.strip(),
-                    update.export_dir.strip() or "data",
-                    update.vegas_json.strip() or "data/vegas_approved_highlights.json",
-                    update.file_filters.strip() or ".mp4, .mkv, .mov, .m4v",
-                    update.vegas_project_path.strip(),
-                    update.render_dirs.strip(),
+                    updates.get("input_dir", existing["input_dir"]).strip(),
+                    updates.get("work_dir", existing["work_dir"]).strip(),
+                    paths["export_dir"],
+                    paths["vegas_json"],
+                    updates.get("file_filters", existing["file_filters"]).strip() or ".mp4, .mkv, .mov, .m4v",
+                    paths["vegas_project_path"],
+                    paths["render_dirs"],
                     settings_json,
                     project_id,
                 ),
@@ -1291,7 +1295,7 @@ def create_app(config: dict) -> FastAPI:
             raise HTTPException(status_code=400, detail="Select at least one clip to export.")
         db = conn()
         try:
-            project = db.execute("SELECT name, export_dir, settings_json FROM projects WHERE id=?", (project_id,)).fetchone()
+            project = db.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
             if not project:
                 raise HTTPException(status_code=404, detail="Project not found.")
             try:
@@ -1322,8 +1326,8 @@ def create_app(config: dict) -> FastAPI:
             if {int(row["id"]) for row in rows} != set(highlight_ids):
                 raise HTTPException(status_code=400, detail="One or more selected clips are not in this project.")
             next_job_id = int(db.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM vegas_export_jobs").fetchone()[0])
-            export_dir = project["export_dir"] or "exports"
-            base_target = default_veg_output_path(Path(config["_root"]), base_name, export_dir)
+            output_paths = project_export_paths(config, project)
+            base_target = default_veg_output_path(Path(config["_root"]), base_name, output_paths["export_dir"])
             veg_path = base_target.with_name(f"{base_target.stem}_export_{next_job_id}.veg")
             issues = []
             for row in rows:
@@ -1366,7 +1370,7 @@ def create_app(config: dict) -> FastAPI:
                 expired = [key for key, stage in staged_exports.items() if stage["expires_at"] <= time.time()]
                 for key in expired:
                     shutil.rmtree(staged_exports.pop(key)["directory"], ignore_errors=True)
-                staged_exports[token] = {"project_id": project_id, "clip_ids": highlight_ids, "directory": str(directory), "manifest_path": str(manifest_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "requested_settings": requested_settings, "effective_settings": effective_settings, "export_base_name": base_name, "vegas_executable": export_profile["vegas_executable"], "expires_at": time.time() + 1800}
+                staged_exports[token] = {"project_id": project_id, "clip_ids": highlight_ids, "directory": str(directory), "manifest_path": str(manifest_path), "prepared_path": str(prepared_path), "veg_path": str(veg_path), "output_paths": output_paths, "requested_settings": requested_settings, "effective_settings": effective_settings, "export_base_name": base_name, "vegas_executable": export_profile["vegas_executable"], "expires_at": time.time() + 1800}
             public_settings = {key: effective_settings[key] for key in ("vegas_width", "vegas_height", "vegas_fps", "slow_motion_high_fps")}
             return JSONResponse({"ok": True, "clip_ids": highlight_ids, "valid_ids": highlight_ids, "veg_path": str(veg_path), "preflight_token": token, "prepared_clips": count, "settings": public_settings, "export_profile": export_profile})
         finally:
@@ -1397,11 +1401,11 @@ def create_app(config: dict) -> FastAPI:
                     manifest = resolve_assembly(db, project_id, request.draft, include_manifest=True)
                     if manifest_signature(manifest) != request.plan_id:
                         raise HTTPException(409, "The assembly or its sources changed. Run Check timing again.")
-                    project = db.execute("SELECT name, export_dir FROM projects WHERE id=?", (project_id,)).fetchone()
+                    project = db.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
                     settings = effective_export(db, project_id)
                     base = default_veg_output_path(
                         Path(config["_root"]), export_base_name(settings, project["name"] or "Vegas_Project"),
-                        project["export_dir"] or "exports",
+                        project_export_paths(config, project)["export_dir"],
                     )
                     target = base.with_name(f"{base.stem}_assembly_{secrets.token_hex(8)}.veg")
                     job_id = create_vegas_export_job(
@@ -1475,8 +1479,13 @@ def create_app(config: dict) -> FastAPI:
             discard_staged_export(request.preflight_token)
             db.close()
             raise HTTPException(status_code=400, detail="One or more selected clips are not in this project.")
-        project = db.execute("SELECT name, export_dir, vegas_json FROM projects WHERE id = ?", (project_id,)).fetchone()
-        output_path = project_path(config, project["vegas_json"] if project and project["vegas_json"] else config["paths"]["vegas_json"])
+        project = db.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+        output_paths = project_export_paths(config, project) if project else None
+        if output_paths != staged["output_paths"]:
+            discard_staged_export(request.preflight_token)
+            db.close()
+            return JSONResponse({"ok": False, "error": "Project output paths changed after preflight. Run it again."}, status_code=409)
+        output_path = Path(output_paths["vegas_json"])
         count = export_vegas(db, output_path, project_id=project_id, highlight_ids=highlight_ids, project_settings=staged.get("effective_settings"))
         current_manifest = json.loads(output_path.read_text(encoding="utf-8"))
         staged_manifest = json.loads(Path(staged["manifest_path"]).read_text(encoding="utf-8"))
@@ -1485,8 +1494,7 @@ def create_app(config: dict) -> FastAPI:
             db.close()
             return JSONResponse({"ok": False, "error": "Clip details changed after preflight. Run it again before exporting."}, status_code=409)
         project_name = staged.get("export_base_name") or (project["name"] if project and project["name"] else "Vegas_Project")
-        export_dir = project["export_dir"] if project and project["export_dir"] else "exports"
-        veg_path = default_veg_output_path(Path(config["_root"]), project_name, export_dir)
+        veg_path = default_veg_output_path(Path(config["_root"]), project_name, output_paths["export_dir"])
         bridge = ROOT / "scripts" / "BuildBlockFrontProject.cs"
         launched = False
         command: list[str] = []
