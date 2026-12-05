@@ -246,3 +246,7 @@ The 0.13.3 packaged Electron main process contained escaped template delimiters 
 The local service now uses the established loopback port 58545 so existing Codex MCP connection settings remain valid after restarts and upgrades. If another process owns that port, startup reports the conflict instead of silently selecting a new address. The MCP bearer token remains encrypted in the existing user-data profile and only rotates through the explicit rotate action.
 
 The mapped-drive/UNC identity implementation and regression tests for #37 are present. Real SMB share rescans still need verification. #40 remains open pending VEGAS save/reopen and visual review.
+
+## 0.13.5 — VEGAS script-host compatibility
+
+The owner’s VEGAS Pro 21 test export failed while compiling `BuildBlockFrontProject.cs` because the script host could not resolve `HashSet<T>`. Assembly track-slot duplicate detection now uses `List<int>`, which is available in the host’s default references. A regression test prevents reintroducing the unsupported type.
