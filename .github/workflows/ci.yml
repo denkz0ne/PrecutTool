@@ -42,7 +42,9 @@ jobs:
           $headers = @{ Authorization = 'Bearer ' + $env:PRECUTTOOL_MCP_TOKEN; Accept = 'application/json, text/event-stream' }
           $body = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"packaged-precut-test","version":"1"}}}'
           $serverPath = (Resolve-Path 'dist/win-unpacked/resources/server/PrecutToolServer.exe').Path
-          $server = Start-Process -FilePath $serverPath -ArgumentList @('--config', ('"' + $config + '"'), 'review') -WindowStyle Hidden -PassThru
+          $stdoutLog = Join-Path $smoke 'backend.stdout.log'
+          $stderrLog = Join-Path $smoke 'backend.stderr.log'
+          $server = Start-Process -FilePath $serverPath -ArgumentList @('--config', ('"' + $config + '"'), 'review') -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
           try {
             $result = $null
             for ($attempt = 0; $attempt -lt 45; $attempt++) {
@@ -50,7 +52,12 @@ jobs:
                 $result = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/agent/mcp' -Headers $headers -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 3
                 break
               } catch {
-                if ($server.HasExited) { throw "Packaged backend exited with code $($server.ExitCode)" }
+                if ($server.HasExited) {
+                  $server.Refresh()
+                  $stdout = if (Test-Path -LiteralPath $stdoutLog) { Get-Content -Raw -LiteralPath $stdoutLog } else { '' }
+                  $stderr = if (Test-Path -LiteralPath $stderrLog) { Get-Content -Raw -LiteralPath $stderrLog } else { '' }
+                  throw "Packaged backend exited with code $($server.ExitCode). stdout: $stdout stderr: $stderr"
+                }
                 Start-Sleep -Seconds 1
               }
             }
@@ -59,7 +66,10 @@ jobs:
             $tools = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/agent/mcp' -Headers $headers -Method Post -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' -TimeoutSec 5
             if ($tools.result.tools.name -notcontains 'list_projects') { throw 'Packaged MCP did not expose a project reader' }
           } finally {
-            if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+            if (-not $server.HasExited) {
+              Stop-Process -Id $server.Id -Force
+              Wait-Process -Id $server.Id -Timeout 10 -ErrorAction SilentlyContinue
+            }
           }
 
       - name: Stage the test installer
