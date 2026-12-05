@@ -18,6 +18,15 @@ from .layout_presets import LayoutPreset, REVISION_PREFIX
 PositiveID = Annotated[int, Field(gt=0)]
 SourceTime = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 KEY = "export-assembly:"
+BUILTIN_PRESET_ID = "0" * 32
+BUILTIN_PRESET = LayoutPreset.model_validate({
+    "name": "Vertical square", "width": 1080, "height": 1920, "background": "main_blur",
+    "layers": [{
+        "id": "main", "name": "MAIN", "role": "main", "fit": "cover",
+        "source": {"x": 0, "y": 0, "width": 1, "height": 1},
+        "destination": {"x": 0, "y": 0.21875, "width": 1, "height": 0.5625},
+    }],
+})
 
 
 class AssemblyItem(BaseModel):
@@ -26,6 +35,7 @@ class AssemblyItem(BaseModel):
     preset_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     preset_revision: PositiveID
     preserve_frames: bool = False
+    inherits_layout: bool = False
 
 
 class AssemblyDraft(BaseModel):
@@ -34,6 +44,9 @@ class AssemblyDraft(BaseModel):
     items: list[AssemblyItem] = Field(default_factory=list, max_length=400)
     fps: str | None = Field(default=None, pattern=r"^\d{1,6}(?:/\d{1,6})?$")
     markers: bool = False
+    default_preset_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    project_name: str | None = Field(default=None, max_length=120, pattern=r"^[^\x00-\x1f]*$")
+    destination: str | None = Field(default=None, max_length=1024, pattern=r"^[^\x00-\x1f]*$")
     output_width: int | None = Field(default=None, ge=16, le=8192)
     output_height: int | None = Field(default=None, ge=16, le=8192)
 
@@ -80,6 +93,8 @@ def _sources_and_layouts(db, project_id, draft):
             raise HTTPException(409, f"Clip {item.clip_id} is no longer in this project")
         sources.append(row)
         key = f"{REVISION_PREFIX}{item.preset_id}:{item.preset_revision}"
+        if item.preset_id == BUILTIN_PRESET_ID and item.preset_revision == 1:
+            layouts[key] = BUILTIN_PRESET
         if key not in layouts:
             record = db.execute("SELECT value_json FROM app_settings WHERE key = ?", (key,)).fetchone()
             if record is None:
@@ -172,11 +187,13 @@ def resolve_assembly(db, project_id, draft, *, include_manifest=False):
                 "source_size": source_stat.st_size, "source_mtime_ns": source_stat.st_mtime_ns,
             })
     if include_manifest:
-        return {
-            "project": {"layout": "assembly", "width": canvas.width, "height": canvas.height,
-                        "fps": float(timing.fps), "fps_rational": str(timing.fps)},
-            "clips": manifest_clips,
-        }
+        project = {"layout": "assembly", "width": canvas.width, "height": canvas.height,
+                   "fps": float(timing.fps), "fps_rational": str(timing.fps)}
+        if draft.project_name:
+            project["name"] = draft.project_name
+        if draft.destination:
+            project["destination"] = draft.destination
+        return {"project": project, "clips": manifest_clips}
     return {"fps": str(timing.fps), "width": canvas.width, "height": canvas.height,
             "end_frame": timing.clips[-1].end_frame, "items": result}
 

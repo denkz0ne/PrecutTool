@@ -118,18 +118,10 @@ async function saveNamedPreset(){
     const result=await response.json();if(!response.ok)throw new Error(result.detail||'Could not save preset');document.getElementById('workflowPreferencesSection').dataset.category='';await refreshWorkflowPreferences();document.getElementById('workflowStatus').textContent='Preset saved';
   }catch(error){status.textContent=error.message;}
 }
-const exportWorkspaceBeforeWorkflow=renderExportWorkspace;
-renderExportWorkspace=function(){
-  exportWorkspaceBeforeWorkflow();
-  if(!workflowData || workflowProject!==activeProjectId){refreshWorkflowPreferences();return;}
-  let presets=document.getElementById('workspacePreset');
-  if(!presets){const label=document.createElement('label');label.className='field';label.innerHTML='<span>Named export preset</span><select id="workspacePreset"></select>';document.getElementById('exportOptions').prepend(label);presets=label.querySelector('select');presets.onchange=()=>{const value=workflowData.presets[presets.value];if(value){for(const [id,key] of [['batchVegasWidth','vegas_width'],['batchVegasHeight','vegas_height'],['batchVegasFps','vegas_fps']])document.getElementById(id).value=value[key];renderExportWorkspace();}};}
-  const previous=presets.value;presets.innerHTML='<option value="">Custom / inherited settings</option>'+Object.keys(workflowData.presets).map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');presets.value=previous;
-};
 shortcutCommands.push(
   ['workflowSave','Workflow settings','Save current workflow preferences','',()=>document.getElementById('saveWorkflow')?.click(),'settings'],
   ['workflowReset','Workflow settings','Reset current workflow scope','',()=>document.getElementById('resetWorkflow')?.click(),'settings'],
   ['presetSave','Workflow settings','Save named export preset','',()=>document.getElementById('saveNamedPreset')?.click(),'settings'],
   ['settingsSearch','Workflow settings','Search settings categories','',()=>settingsSearch.focus(),'settings'],
-  ['exportPreset','Workflow settings','Focus export preset selector','',()=>document.getElementById('workspacePreset')?.focus(),'export'],
+  ['exportPreset','Workflow settings','Focus export layout selector','',()=>document.getElementById('assemblyPreset')?.focus(),'export'],
 );

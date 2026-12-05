@@ -1195,10 +1195,9 @@ async function exportMarkedClips(){
   if (!highlightIds.length || exportMarkedClipsButton.disabled) return;
   await exportClipsToVegas(highlightIds, exportMarkedClipsButton);
 }
-async function exportSelectedClip(id, trigger){
-  const clip = activeItem();
-  if (!clip || clip.id !== Number(id)) return;
-  await exportClipsToVegas([clip.id], trigger);
+async function exportSelectedClip(id){
+  exportSelection.add(id);
+  setWorkspace("export");
 }
 function projectPayload(){
   return {
@@ -1382,7 +1381,7 @@ videoSearch.addEventListener("input", () => { videoList.scrollTop = 0; renderVid
 mediaModeVideos.onclick = () => { mediaMode = "videos"; videoSearch.placeholder = "Search videos..."; renderVideoList(); };
 mediaModeClips.onclick = () => { mediaMode = "clips"; videoSearch.placeholder = "Search clips..."; renderVideoList(); };
 clipStatusFiltersElement.addEventListener("click", event => { const button = event.target.closest("[data-clip-status-filter]"); if (button) toggleClipStatusFilter(button.dataset.clipStatusFilter); });
-clearExportSelection.onclick = clearMarkedClips; exportMarkedClipsButton.onclick = exportMarkedClips;
+clearExportSelection.onclick = clearMarkedClips; exportMarkedClipsButton.onclick = () => setWorkspace("export");
 document.getElementById("toggleVegasHistory").onclick = toggleVegasExportHistory;
 document.getElementById("detectionQueueToggle").onclick = toggleDetectionQueue;
 projectSelector.onchange = async () => { activeProjectId = Number(projectSelector.value); currentSource = ""; activeId = null; exportSelection.clear(); await fetch(`/api/projects/${activeProjectId}/activate`, {method:"POST"}); render(); loadData(); };
@@ -1442,6 +1441,64 @@ syncRailButtons();
 // Workspace initialization performs the initial data request.
 setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 </script>
+<section id="exportView" class="export-view" aria-label="Export workspace">
+  <div class="assembly-work">
+    <section class="assembly-library">
+      <header><h2>Clips</h2><span id="assemblyClipCount"></span></header>
+      <div class="assembly-filters">
+        <input id="assemblySearch" type="search" aria-label="Search clips" placeholder="Search names or tags">
+        <select id="assemblyEventFilter" aria-label="Filter by event"></select>
+        <select id="assemblySourceFilter" aria-label="Filter by source"></select>
+        <select id="assemblyStatusFilter" aria-label="Filter by status"></select>
+      </div>
+      <div id="assemblyLibraryRows" class="assembly-library-rows"></div>
+    </section>
+    <section id="assemblyPreview" class="assembly-player">
+      <h2>Layout preview</h2>
+      <div id="assemblyPreviewTitle" class="assembly-preview-title">Select a clip to preview</div>
+      <div class="assembly-stage"><canvas id="assemblyPreviewCanvas" hidden></canvas><span id="assemblyPreviewStatus"></span></div>
+      <input id="assemblyPreviewTime" type="range" min="0" max="1" step="0.001" aria-label="Seek clip" disabled>
+      <div class="assembly-transport">
+        <span id="assemblyClipTime">0:00</span>
+        <button id="assemblyPrevious" type="button" aria-label="Previous frame">⏮</button>
+        <button id="assemblyPlay" type="button" aria-label="Play clip">▶</button>
+        <button id="assemblyNext" type="button" aria-label="Next frame">⏭</button>
+        <span id="assemblyClipDuration">0:00</span>
+      </div>
+      <label>Clip layout<select id="assemblyClipLayout"></select></label>
+    </section>
+    <aside class="assembly-settings" aria-label="Project settings">
+      <h2>Project settings</h2>
+      <label>Default layout<select id="assemblyPreset"></select></label>
+      <label>Canvas<select id="assemblyCanvasSize" aria-label="Canvas size"></select></label>
+      <label>Frame rate<select id="assemblyFPS" aria-label="Frame rate"></select></label>
+      <hr>
+      <label>VEGAS project name<input id="assemblyName" type="text" maxlength="120"></label>
+      <label for="assemblyDestination">Destination</label>
+      <div class="assembly-destination"><input id="assemblyDestination" type="text" maxlength="1024"><button id="assemblyBrowse" type="button" aria-label="Browse for destination">…</button></div>
+      <label class="assembly-markers"><input id="assemblyMarkers" type="checkbox"> Export event markers</label>
+      <details id="exportHistoryDetails"><summary>Export history</summary></details>
+    </aside>
+  </div>
+  <section class="assembly-timeline" aria-label="Export timeline">
+    <header>
+      <h2>Timeline</h2>
+      <span id="assemblyTimelineTime">0:00 / 0:00</span>
+      <button id="assemblyZoomOut" type="button" aria-label="Zoom out timeline">−</button>
+      <input id="assemblyZoom" type="range" min="0.25" max="8" step="0.05" value="1" aria-label="Timeline zoom">
+      <button id="assemblyZoomIn" type="button" aria-label="Zoom in timeline">+</button>
+      <button id="assemblyZoomFit" type="button">Fit</button>
+    </header>
+    <div id="assemblyTrack" class="assembly-track">
+      <div id="assemblyTimelineContent">
+        <div id="assemblyRuler" class="assembly-ruler"></div>
+        <div id="assemblyItems" class="assembly-items"></div>
+        <div id="assemblyPlayhead" class="assembly-playhead" hidden></div>
+        <div id="assemblyInsertion" class="assembly-insertion" hidden></div>
+      </div>
+    </div>
+  </section>
+</section>
 <script src="/static/workspaces.js"></script>
 <script src="/static/review-tools.js"></script>
 <script src="/static/workflow-tools.js"></script>
@@ -1510,44 +1567,6 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
   <p id="layoutStatus" role="status"></p>
 </section>
 <script src="/static/layout-editor.js"></script>
-<section id="exportAssembly" aria-labelledby="assemblyTitle" hidden>
-  <header class="layout-toolbar"><h2 id="assemblyTitle">Export assembly</h2><button id="assemblyClose" type="button">Back</button></header>
-  <div class="assembly-body">
-    <div class="assembly-clips">
-      <ol id="assemblyItems" aria-label="Ordered clips"></ol>
-      <section id="assemblyPreview" aria-label="Composed clip preview" hidden>
-        <canvas id="assemblyPreviewCanvas"></canvas>
-        <label>Sample frame <input id="assemblyPreviewTime" type="range" min="0" max="1" step="0.01"></label>
-        <p id="assemblyPreviewStatus" role="status"></p>
-      </section>
-    </div>
-    <aside class="layout-fields" aria-label="Assembly settings">
-      <label>Layout for marked clips <select id="assemblyPreset"></select></label>
-      <button id="assemblyAdd" type="button">Add marked clips</button>
-      <fieldset>
-        <legend>VEGAS project size</legend>
-        <label>Scale (%) <input id="assemblyScale" type="number" min="0.01" step="any"></label>
-        <label>Width (px) <input id="assemblyWidth" type="number" min="16" max="8192" placeholder="Preset width"></label>
-        <label>Height (px) <input id="assemblyHeight" type="number" min="16" max="8192" placeholder="Preset height"></label>
-        <button id="assemblyResetSize" type="button">Use preset size</button>
-      </fieldset>
-      <label>Output FPS <input id="assemblyFPS" placeholder="Auto · lowest source FPS" inputmode="text"></label>
-      <label class="assembly-check"><input id="assemblyMarkers" type="checkbox"> Event markers</label>
-      <button id="assemblyPreflight" type="button">Check timing</button>
-      <button id="assemblySave" type="button">Save draft</button>
-      <button id="assemblyExport" class="primary" type="button" disabled>Create VEGAS project</button>
-      <fieldset id="assemblyTrim" hidden>
-        <legend>Clip range (seconds)</legend>
-        <p id="assemblyClipTitle"></p>
-        <label>In <input id="assemblyClipIn" type="number" step="any" min="0"></label>
-        <label>Out <input id="assemblyClipOut" type="number" step="any" min="0"></label>
-        <p>Saving updates the same clip in Review.</p>
-        <button id="assemblySaveTrim" type="button">Save clip range</button>
-      </fieldset>
-    </aside>
-  </div>
-  <p id="assemblyStatus" role="status"></p>
-</section>
 <script src="/static/export-assembly.js"></script>
 </body>
 </html>

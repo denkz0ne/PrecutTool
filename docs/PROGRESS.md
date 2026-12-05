@@ -214,3 +214,7 @@ Remaining work includes validating the full detector and packaged desktop on rep
 - #28 and #29 were cancelled. Removed advanced combat analysis from Review, Settings, backend routes, model setup and packaging. Older profiles retain their saved media, events, clips, and export history.
 - #36 uses the project work folder for relative outputs and shows saved absolute paths. Untouched legacy destinations are retained when project settings are saved.
 - #37 remains open for owner verification on mapped and UNC SMB paths.
+
+### Unified VEGAS export workspace
+
+The Export view includes clip selection, layout playback, and an autosaved hard-cut sequence. Trim stays in Review. Returning to Export restores the selected clip, time, filters, and zoom. The native VEGAS bridge still builds the edit-ready project from the assembly manifest.

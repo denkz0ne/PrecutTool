@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.13.2 — 2026-12-05
+
+- Combine VEGAS export and assembly into one workspace with a filterable clip library, composed playback, a zoomable hard-cut timeline and automatically saved project settings.
+
 - Update the Windows app icon to the BlockFront clapperboard design.
 - Run a read-only secret scan in GitHub CI.
 

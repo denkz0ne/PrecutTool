@@ -5,6 +5,7 @@ function contextEditable(target) {
   return Boolean(target.isContentEditable || target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]'));
 }
 function contextRecord(target, point) {
+  if(target.closest('#exportView'))return null;
   if(target.closest('[data-context-preview]'))return {kind:'preview',video:currentVideo(),element:player};
   const event = target.closest('[data-event-time]');
   if (event) return {kind:'event', time:Number(event.dataset.eventTime), eventType:event.dataset.eventType || '', video:currentVideo(), element:event};
@@ -91,8 +92,8 @@ function contextCommands(record) {
     for(const [state,label] of [['selected','Pick'],['rejected','Reject'],['draft','Clear flag'],['candidate','Maybe']])actions.push(contextAction(label,()=>contextFlag([clip],state),busy));
     actions.push(contextAction('Edit tags',()=>{selectClip(clip.id);setWorkspace('review');tagInput.focus();}));
     actions.push(contextAction('Duplicate clip',()=>contextAddRecord(`/api/highlights/${clip.id}/duplicate`),busy || (contextBusy(source)?'Wait for detection to finish':'')));
-    actions.push(contextAction('Export this clip to VEGAS',()=>exportClipsToVegas([clip.id],record.element),missing || (contextBusy(source)?'Detection is running for this source':'')));
-    actions.push(contextAction('View export history',()=>{setWorkspace('export');document.getElementById('vegasExportHistory')?.scrollIntoView({block:'nearest'});}));
+    actions.push(contextAction('Export this clip to VEGAS',()=>exportSelectedClip(clip.id),missing || (contextBusy(source)?'Detection is running for this source':'')));
+    actions.push(contextAction('View export history',()=>{setWorkspace('export');document.getElementById('exportHistoryDetails').open=true;}));
     actions.push(...contextFileActions('clip',clip,missing));
     actions.push(contextAction('Delete clip record',async()=>{
       if(!confirm(`Delete clip "${clip.category}" from PrecutTool? Original media remains available.`))return;

@@ -93,7 +93,7 @@ def test_workflow_frontend_has_no_publishing_actions_or_project_render_override(
     script = (Path(__file__).resolve().parents[1] / 'src/bf_highlight/review/static/workflow-tools.js').read_text(encoding='utf-8')
     for retired in ('Prepare publication', 'openPublishingPreparation', 'savePublishingDraft', 'publishingPreparation', "['publishing", '/publishing', 'renderProjectView=function'):
         assert retired not in script
-    for retained in ('saveWorkflowSection', 'saveNamedPreset', 'renderExportWorkspace=function', 'workspacePreset'):
+    for retained in ('saveWorkflowSection', 'saveNamedPreset', 'assemblyPreset'):
         assert retained in script
 
 

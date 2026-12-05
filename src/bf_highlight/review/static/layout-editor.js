@@ -514,6 +514,9 @@
   }
 
   element("showLayouts").addEventListener("click", async () => {
+    if (!dialog.hidden || busy) return;
+    busy = true;
+    presetList.disabled = true;
     player.pause();
     frame = null;
     if (player.readyState >= 2 && player.videoWidth && player.videoHeight)
@@ -525,7 +528,9 @@
     player.addEventListener("seeked", updateFrameFromPlayer);
     dialog.hidden = false;
     document.getElementById("app").classList.add("layout-mode");
-    try { await loadPresets(selected?.id); } catch (error) { status.textContent = error.message; }
+    try { await loadPresets(selected?.id); }
+    catch (error) { status.textContent = error.message; }
+    finally { busy = false; presetList.disabled = false; renderFields(); }
   });
   element("layoutClose").addEventListener("click", () => {
     if (!busy && discardEdits()) closeEditor();
@@ -851,6 +856,5 @@
   }
   bindCanvas(sourceCanvas, "source");
   bindCanvas(outputCanvas, "destination");
-  loadPresets().catch(error => { status.textContent = error.message; });
 })();
 

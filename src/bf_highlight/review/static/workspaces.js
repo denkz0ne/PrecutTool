@@ -43,6 +43,7 @@ let sourceStateFilter = "all",
   clipTableSort = "start",
   clipTableDescending = false;
 let desktopPreviewScale = null;
+let restoredExportSelection = new Set();
 function desktopScale() {
   return Number(
     document.documentElement.style.getPropertyValue("--ui-scale") ||
@@ -182,6 +183,7 @@ function restoreReviewContext() {
   }
   document.getElementById("sourceStateFilter").value = sourceStateFilter;
   document.getElementById("clipTableSearch").value = clipTableQuery;
+  restoredExportSelection = new Set(exportSelection);
   render();
   videoList.scrollTop = context?.sourceScroll || 0;
   clipList.scrollTop = context?.clipScroll || 0;
@@ -225,15 +227,11 @@ function setWorkspace(name) {
   document.getElementById("projectList").hidden = name !== "projects";
   document.getElementById("projectListHeader").hidden = name !== "projects";
   document.getElementById("settingsNav").hidden = name !== "settings";
-  document.getElementById("exportOptions").hidden = name !== "export";
   syncRailButtons();
   render();
   storeDesktopProfile();
   if (name === "projects") autoRefreshProjectRenders();
-  if (name === "export") {
-    renderExportWorkspace();
-    loadVegasExportHistory();
-  }
+  if (name === "export") renderExportWorkspace();
 }
 syncRailButtons = function () {
   showLeft.classList.toggle("active", desktopWorkspace === "review");
@@ -270,7 +268,7 @@ showEditor = function () {
     "compact-media-open",
     "compact-inspector-open",
   );
-  document.getElementById("exportOptions").hidden = true;
+  window.renderUnifiedExport?.();
   document.getElementById("projectList").hidden = true;
   document.getElementById("projectListHeader").hidden = true;
   document.getElementById("settingsNav").hidden = true;
@@ -438,61 +436,17 @@ function buildDesktopWorkspaces() {
   const exportToolbar = document.createElement("div");
   exportToolbar.id = "exportToolbar";
   exportToolbar.className = "toolbar-mode";
-  exportToolbar.innerHTML =
-    '<button id="exportOptionsToggle" class="pane-toggle">Options</button><span class="toolbar-heading">Export <span class="workspace-subtitle" id="exportWorkspaceHeading"></span></span><button id="showAssembly" type="button">Open assembly</button><button id="prepareWorkspaceExport" class="primary">Prepare VEGAS export</button>';
+  exportToolbar.innerHTML = '<span class="toolbar-heading">Export <span class="workspace-subtitle" id="exportWorkspaceHeading"></span></span><span id="assemblyStatus" role="status"></span><button id="assemblyExport" class="primary" type="button" disabled>Create VEGAS project</button>';
   document.querySelector(".toolbar").append(exportToolbar);
-  document.getElementById("exportOptionsToggle").onclick = () =>
-    toggleCompactDrawer("inspector");
-  document.getElementById("prepareWorkspaceExport").onclick = () =>
-    exportClipsToVegas(
-      [...exportSelection],
-      document.getElementById("prepareWorkspaceExport"),
-    );
-  const exportView = document.createElement("div");
-  exportView.id = "exportView";
-  exportView.className = "export-view";
-  exportView.innerHTML =
-    '<div class="export-filters"><label>Source video<select id="exportSourceFilter"></select></label><label>Map<select id="exportMapFilter"></select></label><label>Event<select id="exportEventFilter"></select></label><label>Search<input id="exportSearch" type="search" placeholder="Name, tags…"></label><button id="selectFilteredExport">Select filtered</button><button id="clearWorkspaceExport">Clear</button></div><div class="export-table-scroll" id="exportTable"><div></div></div><div class="export-history"><h3>Export history</h3></div>';
-  document.querySelector(".workarea").append(exportView);
-  document
-    .querySelector(".export-history")
-    .append(document.getElementById("vegasExportHistory"));
-  const exportOptions = document.createElement("div");
-  exportOptions.id = "exportOptions";
-  exportOptions.className = "export-options";
-  exportOptions.append(clipExportActions);
-  exportOptions.insertAdjacentHTML(
-    "beforeend",
-    '<div id="exportSummary" class="export-summary"></div><div id="exportPreflight" class="export-preflight" role="status">Select clips, then prepare the export. Preflight checks sources, ranges and markers before VEGAS starts.</div>',
-  );
-  document.querySelector(".inspector-panel").append(exportOptions);
-  document.getElementById("selectFilteredExport").onclick = () => {
-    filteredExportClips().forEach((clip) => exportSelection.add(clip.id));
-    renderExportWorkspace();
-    rememberReview();
+  document.querySelector(".workarea").append(document.getElementById("exportView"));
+  document.getElementById("exportHistoryDetails").append(document.getElementById("vegasExportHistory"));
+  document.getElementById("exportHistoryDetails").ontoggle = (event) => {
+    if (event.currentTarget.open) loadVegasExportHistory();
   };
-  document.getElementById("clearWorkspaceExport").onclick = () => {
-    exportSelection.clear();
-    renderExportWorkspace();
-    rememberReview();
+  document.getElementById("assemblyBrowse").onclick = async () => {
+    await browseFolder("assemblyDestination", false);
+    document.getElementById("assemblyDestination").dispatchEvent(new Event("change"));
   };
-  for (const [id, key] of [
-    ["exportSourceFilter", "source"],
-    ["exportMapFilter", "map"],
-    ["exportEventFilter", "event"],
-    ["exportSearch", "search"],
-  ])
-    document
-      .getElementById(id)
-      .addEventListener(id === "exportSearch" ? "input" : "change", (event) => {
-        exportFilters[key] = event.target.value;
-        document.getElementById("exportTable").scrollTop = 0;
-        renderExportWorkspace();
-        rememberReview();
-      });
-  document
-    .getElementById("exportTable")
-    .addEventListener("scroll", renderExportTable);
   const projectToolbar = document.getElementById("projectToolbar");
   projectToolbar.insertAdjacentHTML(
     "afterbegin",
@@ -557,9 +511,6 @@ function buildDesktopWorkspaces() {
       if (node.textContent) {
         desktopMessage = node.textContent;
         renderDesktopStatus();
-        if (desktopWorkspace === "export")
-          document.getElementById("exportPreflight").textContent =
-            node.textContent;
       }
     }).observe(node, { childList: true, subtree: true, characterData: true });
   for (const [panel, variable, min, max] of [
@@ -1377,180 +1328,9 @@ renderSettingsView = function () {
       ),
     );
 };
-function filteredExportClips() {
-  return projectItems().filter((clip) => {
-    if (clip.status === "rejected") return false;
-    const source = videos.find((video) => video.source === clip.source),
-      map = source?.match_snapshot?.map || "";
-    return (
-      (clipStatusFilters.has(clip.status) || (clipStatusFilters.has("used") && clip.export_count > 0)) &&
-      (!exportFilters.source || clip.source === exportFilters.source) &&
-      (!matchAnalysisEnabled() || !exportFilters.map || map === exportFilters.map) &&
-      (!exportFilters.event ||
-        (clip.kills || []).some(
-          (event) => event.type === exportFilters.event,
-        ) ||
-        splitTags(clip.tags).includes(exportFilters.event)) &&
-      (!exportFilters.search ||
-        `${clip.category} ${clip.tags} ${fileName(clip.source)}`
-          .toLowerCase()
-          .includes(exportFilters.search.toLowerCase()))
-    );
-  });
-}
-function renderExportTable() {
-  const table = document.getElementById("exportTable"),
-    clips = filteredExportClips();
-  const header = document.createElement("div");
-  header.className = "export-header";
-  const showMap = matchAnalysisEnabled();
-  table.classList.toggle("match-disabled", !showMap);
-  header.innerHTML =
-    `<span></span><span>Preview</span><span>Name / tags</span><span>Source video</span>${showMap ? "<span>Map</span>" : ""}<span>Events</span><span>Source range</span><span>Duration</span><span>State</span><span></span>`;
-  if (!clips.length) {
-    table.replaceChildren(header);
-    table.insertAdjacentHTML(
-      "beforeend",
-      '<div class="empty-state"><strong>No clips match these filters</strong><span>Review a video and select clips, or widen the filters.</span></div>',
-    );
-    return;
-  }
-  renderVirtualRows(
-    table,
-    clips,
-    48 * desktopScale(),
-    (clip) => {
-      const row = document.createElement("div");
-      row.className = `export-row${exportSelection.has(clip.id) ? " marked" : ""}`;
-      const source = videos.find((video) => video.source === clip.source);
-      row.innerHTML = `<input type="checkbox" aria-label="Export ${escapeHtml(clip.category)}" ${exportSelection.has(clip.id) ? "checked" : ""}><img class="export-clip-thumb" loading="lazy" src="/api/videos/${source?.id}/thumbnail?time=${clip.kills?.[0]?.time??clip.start}" alt="Clip preview"><span title="${escapeHtml(clip.category)}"><span>${escapeHtml(clip.category)}</span><small class="export-tags" title="${escapeHtml(clip.tags||'')}">${escapeHtml(clip.tags||'')}</small></span><span title="${escapeHtml(fileName(clip.source))}">${escapeHtml(fileName(clip.source))}</span>${showMap ? `<span>${escapeHtml(source?.match_snapshot?.map || "—")}</span>` : ""}<span class="event-chips">${eventSummary(clip)}</span><span class="numeric">${formatClipTime(clip.start)} – ${formatClipTime(clip.end)}</span><span class="numeric">${(clip.end - clip.start).toFixed(1)}s</span><span class="pill ${statusClass(clip.status)}">${escapeHtml(clip.status)}</span><button title="Review this clip">↗</button>`;
-      row.querySelector('img').onerror=event=>{event.target.removeAttribute('src');};
-      row.querySelector("input").onchange = () => {
-        if (exportSelection.has(clip.id)) exportSelection.delete(clip.id);
-        else exportSelection.add(clip.id);
-        renderExportWorkspace();
-        rememberReview();
-      };
-      row.querySelector("button").onclick = () => selectClip(clip.id, true);
-      return row;
-    },
-    header,
-  );
-}
 function renderExportWorkspace() {
-  if (desktopWorkspace !== "export") return;
-  document.getElementById("exportMapFilter").closest("label").hidden = !matchAnalysisEnabled();
-  for (const [id, values, chosen, label] of [
-    [
-      "exportSourceFilter",
-      projectVideos().map((video) => [video.source, fileName(video.source)]),
-      exportFilters.source,
-      "All videos",
-    ],
-    [
-      "exportMapFilter",
-      [
-        ...new Set(
-          projectVideos()
-            .map((video) => video.match_snapshot?.map)
-            .filter(Boolean),
-        ),
-      ].map((map) => [map, map]),
-      exportFilters.map,
-      "All maps",
-    ],
-    [
-      "exportEventFilter",
-      [
-        ...new Set(
-          projectItems().flatMap((clip) =>
-            (clip.kills || []).map((event) => event.type),
-          ),
-        ),
-      ].map((event) => [event, event]),
-      exportFilters.event,
-      "All events",
-    ],
-  ]) {
-    const select = document.getElementById(id);
-    select.innerHTML =
-      `<option value="">${label}</option>` +
-      values
-        .map(
-          ([value, text]) =>
-            `<option value="${escapeHtml(value)}">${escapeHtml(text)}</option>`,
-        )
-        .join("");
-    select.value = chosen;
-  }
-  document.getElementById("exportSearch").value = exportFilters.search;
-  renderExportTable();
-  renderClipExportActions();
-  const selected = projectItems().filter((clip) =>
-      exportSelection.has(clip.id),
-    ),
-    duration = selected.reduce(
-      (total, clip) => total + Number(clip.end) - Number(clip.start),
-      0,
-    ),
-    missing = selected.filter(
-      (clip) => videos.find((video) => video.source === clip.source)?.missing,
-    ).length;
-  const settings = batchVegasSettings(),
-    fps =
-      settings.vegas_fps ||
-      activeProject()?.settings?.vegas_fps ||
-      appSettings.vegas_fps ||
-      60;
-  const sourceRates = [
-    ...new Set(
-      selected
-        .map((clip) =>
-          Number(
-            videos.find((video) => video.source === clip.source)?.fps || 0,
-          ),
-        )
-        .filter(Boolean),
-    ),
-  ].sort((a, b) => b - a);
-  const rateSummary = sourceRates
-    .map((sourceFps) =>
-      appSettings.slow_motion_high_fps !== false && sourceFps > fps
-        ? `${sourceFps} → ${fps} FPS · ${(fps / sourceFps).toFixed(2)}×`
-        : `${sourceFps} FPS source · 1×`,
-    )
-    .join("<br>");
-  document.getElementById("exportWorkspaceHeading").textContent =
-    `${activeProject()?.name || ""} · ${selected.length} marked · ${formatClipTime(duration)} source`;
-  document.getElementById("exportSummary").innerHTML =
-    `<strong>${selected.length} clips marked</strong><br>${formatClipTime(duration)} source duration<br>${missing ? `${missing} missing source(s) — relink before export` : "Sources available"}<br>${selected.filter((clip) => clip.status === "used").length} previously used<br>${settings.vegas_width || activeProject()?.settings?.vegas_width || appSettings.vegas_width || 1080} × ${settings.vegas_height || activeProject()?.settings?.vegas_height || appSettings.vegas_height || 1920} canvas<br>${fps} FPS project<br>${rateSummary}<br><span class="panel-subtitle">Individual event markers are retained. Used changes only after a verified saved VEGAS project.</span>`;
-  document.getElementById("prepareWorkspaceExport").disabled = !selected.length;
+  window.renderUnifiedExport?.();
 }
-renderClipExportActions = function () {
-  desktopBase.renderClipExportActions();
-  clipExportActions.hidden = desktopWorkspace !== "export";
-  if (desktopWorkspace === "export") {
-    const overrides = activeProject()?.settings || {};
-    for (const [id, key] of [
-      ["batchVegasWidth", "vegas_width"],
-      ["batchVegasHeight", "vegas_height"],
-      ["batchVegasFps", "vegas_fps"],
-    ])
-      document.getElementById(id).placeholder = String(
-        overrides[key] ?? appSettings[key],
-      );
-    for (const button of clipStatusFiltersElement.querySelectorAll(
-      "[data-clip-status-filter]",
-    ))
-      button.classList.toggle(
-        "active",
-        clipStatusFilters.has(button.dataset.clipStatusFilter),
-      );
-    exportSelectionCount.textContent = `${exportSelection.size} marked for VEGAS`;
-    clearExportSelection.disabled = !exportSelection.size;
-    exportMarkedClipsButton.disabled = !exportSelection.size;
-  }
-};
 const originalToggleExportSelection = toggleExportSelection;
 toggleExportSelection = function (id) {
   originalToggleExportSelection(id);
@@ -1783,6 +1563,7 @@ applyDesktopScale();
 })();
 window.flushDesktopContext = async function () {
   if (!desktopContextReady) return { ok: true };
+  await window.flushUnifiedExport?.();
   const end = Date.now() + 2000;
   while (desktopPendingWrites && Date.now() < end)
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1790,9 +1571,6 @@ window.flushDesktopContext = async function () {
   clearTimeout(desktopContextTimer);
   return pushDesktopContext();
 };
-for (const id of ["batchVegasWidth", "batchVegasHeight", "batchVegasFps"])
-  document.getElementById(id).addEventListener("input", renderExportWorkspace);
-
 window.adjustInterfaceScale = async function (step) {
   const value =
     step === 0
@@ -1858,8 +1636,8 @@ function showClipActions(clip, trigger) {
     [
       "Export this clip to VEGAS",
       () => {
-        selectClip(clip.id);
-        exportSelectedClip(clip.id, trigger);
+        exportSelection.add(clip.id);
+        setWorkspace("export");
       },
     ],
     [
@@ -1936,27 +1714,6 @@ loadVegasExportHistory = async function () {
       loadVegasExportHistory;
   }
 };
-const desktopExportPresentation = renderExportWorkspace;
-renderExportWorkspace = function () {
-  desktopExportPresentation();
-  if (desktopWorkspace !== "export") return;
-  let target = document.getElementById("exportDestination");
-  if (!target) {
-    target = document.createElement("div");
-    target.id = "exportDestination";
-    target.className = "export-summary";
-    document.getElementById("exportSummary").before(target);
-  }
-  const project = activeProject();
-  target.innerHTML = `<strong>VEGAS output</strong><br>${escapeHtml(project.effective_paths?.export_dir || project.export_dir || "exports")}<br><span class="panel-subtitle">A unique project filename is created for each export.</span><br><button id="changeExportProjectSettings">Change project defaults</button>`;
-  target.querySelector("button").onclick = () => {
-    setWorkspace("projects");
-    app.classList.add("project-details-open");
-    if (app.classList.contains("compact-layout"))
-      toggleCompactDrawer("inspector");
-  };
-};
-
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     document.getElementById("clipActionMenu")?.remove();
