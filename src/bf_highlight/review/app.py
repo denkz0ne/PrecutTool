@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from ..config import (
     PROJECT_OUTPUT_DEFAULTS, PROJECT_RELATIVE_OUTPUTS, ROOT, project_effective_paths,
-    project_export_paths, project_output_values_for_save, project_path,
+    project_export_paths, project_output_values_for_save, project_path, resolve_project_output,
 )
 from .export_assembly import AssemblyDraft, install_assembly_routes, manifest_signature, resolve_assembly, trim_assembly_clip
 from .local_agent import MCP_MOUNT, MCP_PATH, build_local_agent
@@ -1403,10 +1403,13 @@ def create_app(config: dict) -> FastAPI:
                         raise HTTPException(409, "The assembly or its sources changed. Run Check timing again.")
                     project = db.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
                     settings = effective_export(db, project_id)
-                    base = default_veg_output_path(
-                        Path(config["_root"]), export_base_name(settings, project["name"] or "Vegas_Project"),
-                        project_export_paths(config, project)["export_dir"],
-                    )
+                    output_dir = project_export_paths(config, project)["export_dir"]
+                    if request.draft.destination:
+                        output_dir = str(resolve_project_output(
+                            config, project, "export_dir", request.draft.destination,
+                        ))
+                    name = request.draft.project_name or export_base_name(settings, project["name"] or "Vegas_Project")
+                    base = default_veg_output_path(Path(config["_root"]), name, output_dir)
                     target = base.with_name(f"{base.stem}_assembly_{secrets.token_hex(8)}.veg")
                     job_id = create_vegas_export_job(
                         db, project_id, [clip["id"] for clip in manifest["clips"]], manifest, str(target),

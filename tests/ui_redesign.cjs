@@ -340,44 +340,57 @@ async function api(url) {
         await page.evaluate(() => currentVideo().review_status),
         "in_progress",
       );
-    // Cross-video export selection and real preflight cancellation.
-    await page.evaluate(() => {
-      exportSelection = new Set(
-        projectItems()
-          .filter((clip) => clip.status === "selected")
-          .slice(0, 4)
-          .map((clip) => clip.id),
-      );
+    // The ordered export uses the actual assembly preflight with the native launch mocked.
+    const expected = await page.evaluate(() => {
+      const ids = projectItems().filter(clip => clip.status === "selected").slice(0, 4).map(clip => clip.id);
+      exportSelection = new Set(ids);
       setWorkspace("export");
+      return ids;
     });
-    assert.equal(
-      await page.locator("#exportTable .export-row input:checked").count(),
-      4,
-    );
-    await page.locator("#batchVegasFps").fill("60");
-    await page.waitForFunction(
-      () =>
-        document
-          .getElementById("exportSummary")
-          .textContent.includes("60 FPS project") &&
-        document
-          .getElementById("exportSummary")
-          .textContent.includes("120 → 60 FPS · 0.50×"),
-    );
-    await page.locator("#batchVegasFps").fill("");
+    const blocks = page.locator("#assemblyItems button");
+    await page.waitForFunction(() => document.querySelectorAll("#assemblyItems button").length === 4);
+    assert.equal(await page.locator("#assemblyLibraryRows input:checked").count(), 4);
+    assert.equal(await page.locator("#showAssembly").count(), 0);
+    await blocks.nth(1).press("Alt+ArrowLeft");
+    [expected[0], expected[1]] = [expected[1], expected[0]];
+    const order = () => blocks.evaluateAll(nodes => nodes.map(node => Number(node.dataset.id)));
+    assert.deepEqual(await order(), expected);
+    const boxes = await blocks.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    for (let i = 1; i < boxes.length; i++) {
+      assert(Math.abs(boxes[i].left - boxes[i - 1].right) < 1, "Consecutive clips share a cut");
+    }
+    await page.locator("#assemblyZoomIn").click();
+    const zoom = await page.locator("#assemblyZoom").inputValue();
+    await page.locator("#assemblySearch").fill("remember this");
+    await blocks.first().dblclick();
+    await page.waitForFunction(id => activeId === id && desktopWorkspace === "review", expected[0]);
+    await page.locator("#showExport").click();
+    await page.waitForFunction(id => Number(document.querySelector("#assemblyItems .selected")?.dataset.id) === id, expected[0]);
+    assert.equal(await page.locator("#assemblySearch").inputValue(), "remember this");
+    assert.equal(await page.locator("#assemblyZoom").inputValue(), zoom);
+    await page.locator("#assemblySearch").clear();
+    await page.locator("#assemblyZoomFit").click();
+    await page.locator("#assemblyName").fill("Acceptance export");
+    await page.locator("#assemblyFPS").selectOption("60");
+    await page.waitForFunction(() => document.getElementById("assemblyStatus").textContent === "Saved");
+    await page.reload();
+    await page.locator("#showExport").click();
+    await page.waitForFunction(() => document.querySelectorAll("#assemblyItems button").length === 4);
+    assert.deepEqual(await order(), expected);
+    assert.equal(await page.locator("#assemblyName").inputValue(), "Acceptance export");
+    assert.equal(await page.locator("#assemblyFPS").inputValue(), "60");
     await screenshot("export-desktop");
-    page.once("dialog", (dialog) => dialog.dismiss());
-    await page.locator("#prepareWorkspaceExport").click();
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector("#exportPreflight")
-          .textContent.match(/cancelled|failed|problem/i),
-      null,
-      { timeout: 180000 },
-    );
-    assert.match(await page.locator('#exportPreflight').innerText(), /cancelled/i, 'Real preflight must complete and be cancelled without launching VEGAS');
-    assert.equal(await page.evaluate(() => exportSelection.size), 4);
+    let requested;
+    await page.route("**/api/projects/*/assembly/export", async route => {
+      requested = route.request().postDataJSON();
+      await route.fulfill({json: {ok: true, veg_path: "Acceptance export.veg"}});
+    });
+    await page.locator("#assemblyExport").click();
+    await page.waitForFunction(() => document.getElementById("assemblyStatus").textContent.includes("Acceptance export.veg"));
+    assert.deepEqual(requested.draft.items.map(item => item.clip_id), expected);
+    assert.equal(requested.draft.project_name, "Acceptance export");
+    assert.equal(requested.draft.markers, false);
+    assert.match(requested.plan_id, /^[0-9a-f]{64}$/);
     await page.locator("#showSettings").click();
     for (const section of ['detector', 'exportprofiles']) {
       await page.locator(`[data-settings-category="${section}"]`).click();
