@@ -132,5 +132,15 @@ class VegasBridgeTests(unittest.TestCase):
             self.assertEqual("headshot", base64.b64decode(marker_parts[4]).decode("utf-8"))
 
 
+    def test_vegas_script_avoids_hashset_unavailable_to_script_host(self):
+        script_path = Path(__file__).parents[1] / "scripts" / "BuildBlockFrontProject.cs"
+        script = script_path.read_text(encoding="utf-8")
+
+        self.assertIn("using System.Collections.Generic;", script)
+        self.assertNotIn("HashSet<", script)
+        self.assertIn("var usedSlots = new List<int>();", script)
+        self.assertIn("usedSlots.Contains(slot)", script)
+
+
 if __name__ == "__main__":
     unittest.main()
