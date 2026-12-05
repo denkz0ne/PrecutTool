@@ -182,3 +182,29 @@ The desktop inventories supported paths before opening new media. Known paths ar
 The Review toolbar shows source-relative frame timecode driven by the playhead and displayed frames. Integer rates above 100 FPS use three frame digits, and 29.97/59.94 FPS use drop-frame numbering.
 
 Preview zoom uses a clipped display transform. The drawn rectangle follows the pointer; the applied crop fits that rectangle at the source aspect ratio up to 8×, and pan stays inside the frame. Right-click and source changes restore the full view. Mouse stepping in the picture is replaced by these gestures; keyboard and transport frame controls remain available.
+
+## Layout, MCP and performance foundation (#40–#42)
+
+The [verification record](EPICS_40_42_BASELINE.md) covers the initial VEGAS API audit, normalized layout geometry and tests, an isolated MCP SDK transport probe, and synthetic CPU/D3D11VA decode measurements. Native VEGAS roundtrip, MCP application integration, and end-to-end OCR benchmark parity are still open.
+
+The optional development MCP endpoint now mounts on the existing review backend at `/agent/mcp`. Its initial tools list projects and clips and report detection queue status using the same readers as the desktop API. A separate token enables it on loopback. Windows CI checks routing, authentication and live data against an isolated SQLite fixture.
+
+The Layouts dialog can edit and preview source and output rectangles from a Review frame. SQLite stores immutable preset revisions and the active revision, with stale-write protection and archive support. Assembly-to-VEGAS export remains separate from preset editing.
+
+The diagnostic `benchmark SOURCE` CLI runs the existing OCR and highlight assembly over an isolated excerpt. It validates D3D11VA decode, checks event and highlight parity, and compares repeatable results against the tuned CPU path. It emits a recommendation without changing production settings or writing project data.
+
+## Issues #40–#42: December assembly checkpoint
+
+Work on #40 is still in draft PR #43. The Assembly workspace stores ordered clip and layout revision references, supports keyboard and pointer reorder, trims the original Review clip with an expected-bounds check, and renders a composed sample frame using resolved geometry. Canvas dimensions are saved with the draft; changing aspect requires a matching layout. The assembly preflight hashes the ordered manifest, geometry and source file stat data; changed inputs require a new preflight. The native bridge receives source crop and destination geometry, emits grouped editable Vegas events/tracks, and checks saved timing, layer geometry and markers on reopen. The legacy export remains a separate entry point. The Layout Editor has locked output sizing through its percent input, four selectable source aspect locks, and bounded undo/redo.
+
+Validation so far: the native assembly C# script compiled with .NET Framework 4 csc against the installed VEGAS Pro 21 ScriptPortal.Vegas.dll. A Python smoke exercise emitted layer rows and an explicitly enabled Kill marker. Assembly Python and JavaScript syntax checks passed. Starting the installed VEGAS executable against a synthetic source from this environment produced no .veg, screenshot or result file; native save, reopen and rendered placement remain unverified. No existing project or recordings were modified. Exact-head full Windows CI is required; new pushes cancel superseded runs.
+
+Remaining release gates: native assembly render parity and save/reopen, the rest of the documented #40 checklist, MCP workflow and permission coverage (#41), automatic machine/GPU calibration and MCP control plus physical workload validation (#42). No issue has been closed or merged and no final installer has been published.
+
+### Local MCP and calibrated processing checkpoint
+
+The disabled-by-default desktop MCP setting controls a loopback endpoint. Credentials are stored with Electron safeStorage on Windows. The desktop can rotate the token, change editor/image/developer grants, and copy a Streamable HTTP URL and Authorization header; settings apply on restart. The reader can list projects, sources, clips, events, layout revisions and assembly drafts. Explicit editor access adds Review trim/flags, queue/cancel, validated layout edits and revisioned assembly writes. Preview access adds bounded source JPEGs. Developer access adds redacted diagnostics and per-workload processing overrides, limited to measured, equivalent candidates; overrides do not change benchmark evidence.
+
+Performance settings show installed display adapter names and driver versions. The opt-in GPU preference lets the queue run a bounded calibration on an eligible local excerpt when the queue is empty, with repeat measurement and detector event/clip parity. A matching verified recommendation is applied at the next job start; the detector retries the entire failed hardware scan on CPU. CPU/GPU recommendations, revisioned overrides, and driver/FFmpeg/workload invalidation are covered by isolated profile regressions. Real six-second H.264 synthetic decode at 1080p60 using FFmpeg 9.0.2 measured medians 0.168 s (CPU 8 threads), 0.992 s (D3D11VA index 0), 2.979 s (D3D11VA index 1). Both GPU paths decoded the expected frame count but did not match raw CPU pixel hashes. This decode-only sample is not evidence that either GPU is faster or that actual gameplay matches the CPU detector.
+
+Remaining work includes validating the full detector and packaged desktop on representative media/hardware, the remaining #41 workflow and high-risk operation plan coverage, and a real #40 VEGAS save/reopen with visual parity. Work remains in draft PR #43. No final release or installer published.

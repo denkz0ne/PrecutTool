@@ -14,8 +14,93 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-package:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - name: Build Windows installer and portable executable
+        run: npm run build:win -- --publish never
+      - name: Check packaged backend and MCP initialization
+        shell: pwsh
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP 'precut-package-smoke'
+          $configRoot = New-Item -ItemType Directory -Force -Path (Join-Path $smoke 'config')
+          $config = Join-Path $configRoot.FullName 'pipeline.yaml'
+          Copy-Item config/pipeline.example.yaml -Destination $config
+          $env:PRECUTTOOL_AUTH_TOKEN = [guid]::NewGuid().ToString('N')
+          $env:PRECUTTOOL_MCP_TOKEN = [guid]::NewGuid().ToString('N')
+          $headers = @{ Authorization = 'Bearer ' + $env:PRECUTTOOL_MCP_TOKEN; Accept = 'application/json, text/event-stream' }
+          $body = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"packaged-precut-test","version":"1"}}}'
+          $serverPath = (Resolve-Path 'dist/win-unpacked/resources/server/PrecutToolServer.exe').Path
+          $server = Start-Process -FilePath $serverPath -ArgumentList @('--config', ('"' + $config + '"'), 'review') -WindowStyle Hidden -PassThru
+          try {
+            $result = $null
+            for ($attempt = 0; $attempt -lt 45; $attempt++) {
+              try {
+                $result = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/agent/mcp' -Headers $headers -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 3
+                break
+              } catch {
+                if ($server.HasExited) { throw "Packaged backend exited with code $($server.ExitCode)" }
+                Start-Sleep -Seconds 1
+              }
+            }
+            if (-not $result.result.protocolVersion) { throw 'Packaged MCP did not complete initialization' }
+            $headers['MCP-Protocol-Version'] = $result.result.protocolVersion
+            $tools = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/agent/mcp' -Headers $headers -Method Post -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' -TimeoutSec 5
+            if ($tools.result.tools.name -notcontains 'list_projects') { throw 'Packaged MCP did not expose a project reader' }
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
+
+      - name: Stage the test installer
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          $setups = @(Get-ChildItem -LiteralPath 'dist' -Filter 'PrecutTool-*-Setup-x64.exe' -File)
+          if ($setups.Count -ne 1 -or $setups[0].Length -le 0) { throw 'Expected a single nonempty 64-bit NSIS installer' }
+          $staging = New-Item -ItemType Directory -Force -Path 'dist/test-installer'
+          $name = $setups[0].Name.Replace('-Setup-x64.exe', "-PR$env:TEST_PR-Setup-x64.exe")
+          $target = Join-Path $staging.FullName $name
+          Copy-Item -LiteralPath $setups[0].FullName -Destination $target
+          $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath (Join-Path $staging.FullName 'SHA256SUMS.txt') -Value "$hash  $name" -Encoding ascii
+        env:
+          TEST_PR: ${{ github.event.pull_request.number }}
+      - name: Upload the test installer
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrecutTool-PR${{ github.event.pull_request.number }}-Setup-x64
+          path: dist/test-installer/
+          if-no-files-found: error
+          retention-days: 14
+
+  mcp-transport-probe:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install transport probe dependencies
+        run: python -m pip install -e ".[dev,mcp,ocr]"
+      - name: Verify the SDK handshake and image payload
+        run: python scripts/probe_mcp_transport.py
+      - name: Verify the authenticated application endpoint
+        run: python -m pytest -q tests/test_local_agent.py
+
   tests:
     runs-on: windows-2025
+    env:
+      PRECUT_TEST_H264_ENCODER: libx264
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,8 +113,18 @@ jobs:
       - run: npm ci
       - name: Install Python test dependencies
         run: py -3.12 -m pip install -e ".[dev,ocr]"
-      - name: Prepare bundled media tools
-        run: npm run prepare:ffmpeg
+      - name: Prepare FFmpeg for the synthetic test suite
+        shell: pwsh
+        run: |
+          choco install ffmpeg --version=9.0.2 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'CI FFmpeg installation failed' }
+          $tools = Join-Path $env:ChocolateyInstall 'lib/ffmpeg/tools'
+          $ffmpeg = Get-ChildItem -LiteralPath $tools -Recurse -File -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $ffmpeg) { throw 'CI FFmpeg executable was not found' }
+          $ffprobe = Join-Path $ffmpeg.DirectoryName 'ffprobe.exe'
+          if (-not (Test-Path -LiteralPath $ffprobe -PathType Leaf)) { throw 'CI FFprobe executable was not found' }
+          $destination = New-Item -ItemType Directory -Force -Path dist/ffmpeg
+          Copy-Item -LiteralPath $ffmpeg.FullName, $ffprobe -Destination $destination.FullName
       - name: Run Python suite
         run: py -3.12 -m pytest -q
       - name: Run desktop checks
@@ -41,7 +136,7 @@ jobs:
         shell: pwsh
         run: |
           $uiProfile = Join-Path $env:RUNNER_TEMP 'precut-ui-acceptance'
-          py -3.12 scripts/create_ui_fixture.py --root $uiProfile --ffmpeg dist/ffmpeg/ffmpeg.exe
+          py -3.12 scripts/create_ui_fixture.py --root $uiProfile --ffmpeg dist/ffmpeg/ffmpeg.exe --encoder $env:PRECUT_TEST_H264_ENCODER
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic fixture creation failed' }
           $env:PYTHONPATH = Join-Path $PWD 'src'
           $env:PRECUTTOOL_TEST_BROWSER = 'chromium'
@@ -63,8 +158,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Navigation settings acceptance failed' }
             node tests/ui_panel_layout.cjs http://127.0.0.1:58720/
             if ($LASTEXITCODE -ne 0) { throw 'Panel layout acceptance failed' }
-            node tests/ui_combat.cjs http://127.0.0.1:58720/
-            if ($LASTEXITCODE -ne 0) { throw 'Combat opt-in acceptance failed' }
+            node tests/ui_layout_editor.cjs http://127.0.0.1:58720/
+            if ($LASTEXITCODE -ne 0) { throw 'Layout preset acceptance failed' }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

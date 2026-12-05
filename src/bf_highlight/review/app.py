@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any, Callable
 from pathlib import Path
@@ -23,9 +24,12 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..config import ROOT, project_path
+from .export_assembly import AssemblyDraft, install_assembly_routes, manifest_signature, resolve_assembly, trim_assembly_clip
+from .local_agent import MCP_MOUNT, MCP_PATH, build_local_agent
+from .layout_presets import install_layout_routes
 from .. import __version__
 from ..blockfront_matches import fetch_vuis_matches, find_match_candidates, unique_trusted_match_candidate
 from ..clip_naming import format_clip_name
@@ -42,6 +46,11 @@ from ..ingest import backfill_recording_times, file_hash, media_info
 from ..media_delete import assert_video_delete_allowed, send_to_recycle_bin
 from ..vegas_prepare import prepare_vegas_media
 from ..vegas_bridge import default_veg_output_path, launch_vegas_bridge
+
+
+class AssemblyExportRequest(BaseModel):
+    draft: AssemblyDraft
+    plan_id: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class ReviewUpdate(BaseModel):
@@ -360,6 +369,7 @@ def detect_video_events(conn, config: dict, video_id: int, cancelled=None, proce
     if not video:
         raise ValueError("Video not found")
     config = detection_config(conn, config, int(video["project_id"]))
+    config = {**config, "_gpu_requested": get_app_settings(conn)["processing_gpu"]}
     events = scan_video(
         Path(video["path"]),
         int(video["id"]),
@@ -424,16 +434,23 @@ def project_export_defaults(project_id: int) -> tuple[str, str]:
 
 def create_app(config: dict) -> FastAPI:
     app = FastAPI(title="PrecutTool")
+    mcp_token = os.environ.get("PRECUTTOOL_MCP_TOKEN", "")
+    desktop_token = os.environ.get("PRECUTTOOL_AUTH_TOKEN", "")
+    if mcp_token:
+        if config.get("review", {}).get("host") not in {"127.0.0.1", "::1", "localhost"}:
+            raise ValueError("MCP requires a loopback review host")
+        if not desktop_token or mcp_token == desktop_token or len(mcp_token) < 32 or not mcp_token.isascii() or not mcp_token.isprintable():
+            raise ValueError("MCP requires a separate printable token with at least 32 characters and desktop authentication")
     templates = Jinja2Templates(directory=str(ROOT / "src" / "bf_highlight" / "review" / "templates"))
     app.mount("/static", StaticFiles(directory=str(ROOT / "src" / "bf_highlight" / "review" / "static")), name="static")
     db_path = project_path(config, config["paths"]["database"])
-    desktop_token = os.environ.get("PRECUTTOOL_AUTH_TOKEN", "")
     staged_exports: dict[str, dict[str, Any]] = {}
     staged_export_lock = threading.Lock()
 
     @app.middleware("http")
     async def local_desktop_auth(request: Request, call_next):
-        if desktop_token and not secrets.compare_digest(request.headers.get("authorization", ""), "Bearer " + desktop_token):
+        token = mcp_token if mcp_token and request.url.path == MCP_PATH else desktop_token
+        if token and not secrets.compare_digest(request.headers.get("authorization", "").encode(), ("Bearer " + token).encode()):
             return JSONResponse({"detail": "Unauthorized"}, status_code=401)
         response = await call_next(request)
         if desktop_token:
@@ -443,6 +460,9 @@ def create_app(config: dict) -> FastAPI:
 
     def conn():
         return connect(db_path)
+
+    layouts = install_layout_routes(app, conn)
+    assemblies = install_assembly_routes(app, conn, lambda db: export_master(db, project_path(config, config['paths']['export_json'])))
 
     match_sync_lock = threading.Lock()
 
@@ -549,6 +569,55 @@ def create_app(config: dict) -> FastAPI:
             if video_id in detection_cancellations and process.poll() is None:
                 process.terminate()
 
+    calibration_attempts: dict[str, float] = {}
+    processing_state: dict[str, Any] = {"state": "idle", "reason": "No workload calibrated in this session."}
+
+    @app.get("/api/processing/status")
+    def processing_status():
+        from ..processing_profile import display_adapter_inventory
+        return {**processing_state, "display_adapters": display_adapter_inventory()}
+
+    def calibrate_after_detection(db, video_id: int) -> None:
+        if os.name != "nt" or not detection_jobs.empty() or not detection_queue_running.is_set():
+            return
+        from ..processing_profile import _workload_key, gpu_fingerprint, load_processing_profile, persist_cpu_calibration
+        from ..processing_benchmark import benchmark_processing
+        from ..workflow_preferences import detection_config
+
+        if not get_app_settings(db)["processing_gpu"]:
+            return
+        video = db.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+        event = db.execute("SELECT timestamp FROM events WHERE video_id=? ORDER BY timestamp LIMIT 1", (video_id,)).fetchone()
+        if not video or not event or (video["duration"] or 0) < 8:
+            return
+        cfg = detection_config(db, config, int(video["project_id"]))
+        codec, width, height = video["video_codec"], video["width"], video["height"]
+        key = _workload_key(cfg, codec, width, height)
+        existing = load_processing_profile(cfg, codec, width, height)
+        if existing and existing.get("gpu_checked") and existing.get("gpu_fingerprint") == gpu_fingerprint():
+            return
+        previous = calibration_attempts.get(key)
+        if previous is not None and time.monotonic() - previous < 1800:
+            return
+        calibration_attempts[key] = time.monotonic()
+        seconds = min(12, float(video["duration"]))
+        start = min(max(0, float(event["timestamp"]) - seconds / 2), float(video["duration"]) - seconds)
+        processing_state.update(state="calibrating", reason="Comparing verified decode candidates.")
+        try:
+            report = benchmark_processing(
+                cfg, Path(video["path"]), start=start, seconds=seconds,
+                cancelled=lambda: not detection_jobs.empty() or not detection_queue_running.is_set(),
+            )
+            saved = persist_cpu_calibration(cfg, report, include_gpu=True)
+            reason = report["recommendation"]["reason"] if saved else "No repeatable event-equivalent benchmark result."
+            processing_state.update(state="ready" if saved else "inconclusive", reason=reason)
+        except DetectionCancelled:
+            calibration_attempts.pop(key, None)
+            processing_state.update(state="idle", reason="Calibration yielded to pending detection.")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            processing_state.update(state="inconclusive", reason=f"Calibration unavailable ({type(error).__name__}).")
+            detection_logger.warning("optional decoder calibration failed: %s", type(error).__name__)
+
     def run_detection_queue() -> None:
         nonlocal detection_paused_video
         while True:
@@ -622,12 +691,11 @@ def create_app(config: dict) -> FastAPI:
                 suffix = " proposal" if result.get("proposal_only") else " draft clips"
                 log_detection(f"Detection complete: {name} | {result['events']} events, {result['clips']}{suffix}")
                 detection_logger.info("scan complete video_id=%s events=%s clips=%s", video_id, result["events"], result["clips"])
-                if not result.get("proposal_only"):
+                if result["events"] and mode == "detect":
                     try:
-                        app.state.combat_service.after_basic(video_id)
-                    except Exception:
-                        # Optional analysis failure must never turn a successful basic scan into failure.
-                        detection_logger.warning("optional combat scheduling unavailable video_id=%s; retry from combat analysis", video_id)
+                        calibrate_after_detection(db, video_id)
+                    except (OSError, ValueError, RuntimeError, KeyError) as error:
+                        detection_logger.warning("optional decoder calibration unavailable: %s", type(error).__name__)
             except DetectionCancelled:
                 with detection_state_lock:
                     detection_cancellations.discard(video_id)
@@ -1313,6 +1381,52 @@ def create_app(config: dict) -> FastAPI:
         discard_staged_export(preflight_token)
         return JSONResponse({"ok": True, "cancelled": True})
 
+    assembly_export_lock = threading.Lock()
+
+    @app.post("/api/projects/{project_id}/assembly/export")
+    def export_assembly_to_vegas(project_id: int, request: AssemblyExportRequest):
+        if not assembly_export_lock.acquire(blocking=False):
+            raise HTTPException(409, "An assembly export is already running.")
+        try:
+            from ..workflow_preferences import effective_export, export_base_name
+
+            db = conn()
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    manifest = resolve_assembly(db, project_id, request.draft, include_manifest=True)
+                    if manifest_signature(manifest) != request.plan_id:
+                        raise HTTPException(409, "The assembly or its sources changed. Run Check timing again.")
+                    project = db.execute("SELECT name, export_dir FROM projects WHERE id=?", (project_id,)).fetchone()
+                    settings = effective_export(db, project_id)
+                    base = default_veg_output_path(
+                        Path(config["_root"]), export_base_name(settings, project["name"] or "Vegas_Project"),
+                        project["export_dir"] or "exports",
+                    )
+                    target = base.with_name(f"{base.stem}_assembly_{secrets.token_hex(8)}.veg")
+                    job_id = create_vegas_export_job(
+                        db, project_id, [clip["id"] for clip in manifest["clips"]], manifest, str(target),
+                    )
+                try:
+                    with tempfile.TemporaryDirectory(prefix="precut-assembly-") as directory:
+                        manifest_path = Path(directory) / "assembly.json"
+                        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+                        launch_vegas_bridge(
+                            manifest_path, target, ROOT / "scripts" / "BuildBlockFrontProject.cs", wait=True,
+                            executable=settings["vegas_executable"] or None,
+                        )
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                    finish_vegas_export(db, job_id, success=False, error=str(error))
+                    raise HTTPException(502, str(error)) from error
+                count = finish_vegas_export(db, job_id, success=True)
+                export_master(db, project_path(config, config["paths"]["export_json"]))
+                add_activity_log(db, f"Exported assembly to VEGAS for project {project['name']}.")
+                return {"ok": True, "job_id": job_id, "veg_path": str(target), "marked_used": count}
+            finally:
+                db.close()
+        finally:
+            assembly_export_lock.release()
+
     @app.post("/api/projects/{project_id}/export/vegas")
     def export_project_for_vegas(project_id: int, request: VegasExportRequest):
         db = conn()
@@ -1886,18 +2000,13 @@ def create_app(config: dict) -> FastAPI:
 
     @app.post('/api/highlights/{highlight_id}/apply-name')
     def apply_clip_name(highlight_id: int):
-        """Explicit naming action; accepted victim evidence never renames on its own."""
+        """Apply the configured naming pattern using basic event and clip data."""
         db = conn()
         try:
             clip = db.execute('SELECT * FROM highlights WHERE id=?', (highlight_id,)).fetchone()
             if not clip:
                 raise HTTPException(404, 'Highlight not found')
             video = db.execute('SELECT * FROM videos WHERE id=?', (clip['video_id'],)).fetchone()
-            victims = []
-            for event in db.execute('SELECT id,timestamp FROM events WHERE video_id=? AND lower(event_type)=? AND timestamp>=? AND timestamp<=? ORDER BY timestamp', (video['id'], 'kill', clip['start'], clip['end'])):
-                name = app.state.combat_service.accepted_victim(video['id'], event['id'], event['timestamp'])
-                if name and name not in victims:
-                    victims.append(name)
             settings = get_app_settings(db)
             match = json.loads(video['match_snapshot_json'] or '{}') if settings['blockfront_match_enabled'] else {}
             recording = video['recording_time_utc']
@@ -1909,12 +2018,12 @@ def create_app(config: dict) -> FastAPI:
                 'map': match.get('map', ''), 'game': match.get('game', ''), 'result': match.get('result', ''),
                 'event_type': ' + '.join(types) or 'highlight', 'event_tags': clip['tags'],
                 'date': local.strftime('%Y-%m-%d') if local else '', 'time': local.strftime('%H-%M-%S') if local else '',
-                'video': Path(video['path']).stem, 'clip_number': number, 'victim': ' + '.join(victims),
+                'video': Path(video['path']).stem, 'clip_number': number,
             })
             db.execute('UPDATE highlights SET category=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', (name, highlight_id))
             db.commit()
             export_master(db, project_path(config, config['paths']['export_json']))
-            return {'category': name, 'victim': ' + '.join(victims)}
+            return {'category': name}
         finally:
             db.close()
 
@@ -1922,6 +2031,93 @@ def create_app(config: dict) -> FastAPI:
     install_workflow_routes(app, db_path, config)
     from .navigation_preferences import attach_navigation_routes
     attach_navigation_routes(app, config)
-    from .combat_analysis import attach_combat_routes
-    attach_combat_routes(app, config)
+    if mcp_token:
+        permissions = set(os.environ.get("PRECUTTOOL_MCP_PERMISSIONS", "").split(","))
+        if permissions - {"", "editor", "preview", "developer"}:
+            raise ValueError("Invalid MCP permission. Expected editor, preview or developer.")
+
+        def agent_trim(project_id, clip_id, bounds):
+            db = conn()
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    result = trim_assembly_clip(db, project_id, clip_id, bounds)
+                export_master(db, project_path(config, config["paths"]["export_json"]))
+                add_activity_log(db, f"Local agent trimmed clip {clip_id} in project {project_id}.")
+                return result
+            finally:
+                db.close()
+
+        preview_limit = threading.BoundedSemaphore(2)
+
+        def agent_thumbnail(video_id, seconds):
+            if not preview_limit.acquire(blocking=False):
+                raise HTTPException(429, "Too many active source previews.")
+            try:
+                image = thumbnail(video_id, seconds)
+                with Path(image.path).open("rb") as handle:
+                    data = handle.read(1_048_577)
+                if len(data) > 1_048_576 or not data.startswith(bytes((255, 216))):
+                    raise HTTPException(422, "Unexpected source preview size or type.")
+                return data
+            except OSError as error:
+                raise HTTPException(422, "Source preview unavailable.") from error
+            finally:
+                preview_limit.release()
+
+        def agent_diagnostics():
+            ffmpeg = config["paths"].get("ffmpeg", "ffmpeg")
+            return {
+                "version": __version__, "platform": platform.system(),
+                "detector_version": DETECTOR_VERSION,
+                "ffmpeg_found": bool(shutil.which(str(ffmpeg)) or Path(ffmpeg).is_file()),
+                "logical_processors": os.cpu_count(),
+                "processing": processing_status(),
+                "detection_queue": detection_queue_status(),
+            }
+
+        def agent_processing_scope(video_id):
+            from ..workflow_preferences import detection_config
+            db = conn()
+            try:
+                video = db.execute("SELECT project_id, video_codec, width, height FROM videos WHERE id=?", (video_id,)).fetchone()
+                if not video:
+                    raise HTTPException(404, "Video not found.")
+                cfg = detection_config(db, config, video["project_id"])
+                return cfg, video["video_codec"], video["width"], video["height"]
+            finally:
+                db.close()
+
+        def agent_read_processing(video_id):
+            from ..processing_profile import processing_profile_summary
+            return processing_profile_summary(*agent_processing_scope(video_id))
+
+        def agent_update_processing(video_id, revision, options):
+            from ..processing_policy import DecodeOptions
+            from ..processing_profile import set_processing_override
+            result = set_processing_override(*agent_processing_scope(video_id), revision,
+                                             DecodeOptions(**options.model_dump()) if options else None)
+            db = conn()
+            try:
+                add_activity_log(db, f"Local agent updated the processing profile for video {video_id}.")
+            finally:
+                db.close()
+            return result
+
+        agent_app, lifespan = build_local_agent(
+            projects, highlights, detection_queue_status, videos, source_events, layouts, assemblies,
+            editor={"trim": agent_trim, "detect": detect, "cancel": cancel_detect, "flag": flag_highlight} if "editor" in permissions else None,
+            thumbnail=agent_thumbnail if "preview" in permissions else None,
+            doctor=agent_diagnostics if "developer" in permissions else None,
+            performance={"read": agent_read_processing, "update": agent_update_processing} if "developer" in permissions else None,
+        )
+        review_lifespan = app.router.lifespan_context
+
+        @asynccontextmanager
+        async def combined_lifespan(application):
+            async with review_lifespan(application), lifespan(application):
+                yield
+
+        app.router.lifespan_context = combined_lifespan
+        app.mount(MCP_MOUNT, agent_app, name="local-agent")
     return app

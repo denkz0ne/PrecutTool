@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Remove the experimental combat-analysis and SAM2 components, their settings, UI, setup scripts and bundled payloads; basic Kill, Death, Headshot and other event detection remains.
+- Replace the small layout dialog with a full workspace editor. Source/output aspect locking, 100% output size, orientation swap, alignment, optional snapping and local frame preview are available; dragging redraws locally without a preview request per pointer event.
+- Add footer shortcuts to the existing saved interface-scale setting.
+
+
+- Add a layout preset editor with independent source and output rectangles, live geometry preview from a Review frame, versioned storage and archiving.
+- Add an isolated detector calibration command with CPU/GPU comparison and event/clip parity checks.
+
+- Add an optional local MCP development endpoint for project and clip reads and detection queue status.
+
+- Add developer probes for FFmpeg decode performance and local MCP transport, and unit-tested layout coordinate mapping for future preview and export work.
+
 - Desktop folder scans inventory paths first, reuse verified duplicate paths while their file metadata matches, and queue event detection as each new video is registered. SHA-256 is streamed directly from new source files and retained for exact relinking.
 - Review shows the source playhead timecode in the top toolbar with frame numbering at the source rate.
 - Drag a rectangle in the video preview for up to 8× zoom, drag again to pan, or right-click to restore the full view. Clip ranges and exports use the original source.

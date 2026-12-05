@@ -43,6 +43,15 @@ public class VegasClip
     public int AudioChannels { get; set; }
     public string Layout { get; set; }
     public List<VegasMarker> EventMarkers { get; set; }
+    public List<VegasLayer> Layers { get; set; }
+}
+
+public class VegasLayer
+{
+    public string Name;
+    public double Opacity;
+    public bool Blur;
+    public double[] Geometry;
 }
 
 public class VegasMarker
@@ -95,13 +104,20 @@ public class EntryPoint
             throw new ApplicationException("No selected clips found in VEGAS manifest.");
         }
 
-        string logPath = Path.Combine(Path.GetDirectoryName(outputPath), "BlockFront_Highlights_vegas_bridge.log");
+        string logPath = payload.Project.Layout == "assembly" ? Path.ChangeExtension(outputPath, ".bridge.log") :
+            Path.Combine(Path.GetDirectoryName(outputPath), "BlockFront_Highlights_vegas_bridge.log");
         using (StreamWriter log = new StreamWriter(logPath, false))
         {
             log.AutoFlush = true;
             vegas.NewProject(false, false);
 
             ConfigureVerticalProject(vegas, payload.Project);
+
+            if (payload.Project.Layout == "assembly")
+            {
+                BuildAssembly(vegas, payload, outputPath, log);
+                return;
+            }
 
             VideoTrack foregroundTrack = new VideoTrack(vegas.Project, 0, "BF Foreground Square");
             vegas.Project.Tracks.Add(foregroundTrack);
@@ -196,6 +212,126 @@ public class EntryPoint
             VerifySavedClipTiming(vegas, payload, projectFps, log);
             log.WriteLine("tracks={0} groups={1} regions={2}", vegas.Project.Tracks.Count, vegas.Project.TrackEventGroups.Count, vegas.Project.Regions.Count);
         }
+    }
+
+    private static void BuildAssembly(Vegas vegas, VegasPayload payload, string outputPath, StreamWriter log)
+    {
+        int trackIndex = 0;
+        var layerTracks = new List<List<VideoTrack>>();
+        var trackNames = new List<List<string>>();
+        for (int i = 0; i < payload.Clips.Count; i++)
+        {
+            VegasClip clip = payload.Clips[i];
+            if (clip.Layers.Count == 0) throw new ApplicationException("Assembly clip has no layers.");
+            var tracks = new List<VideoTrack>();
+            var names = new List<string>();
+            for (int j = clip.Layers.Count - 1; j >= 0; j--)
+            {
+                string name = (i + 1) + "." + (j + 1) + " " + clip.Layers[j].Name;
+                var track = new VideoTrack(vegas.Project, trackIndex++, name);
+                vegas.Project.Tracks.Add(track);
+                tracks.Insert(0, track);
+                names.Insert(0, name);
+            }
+            layerTracks.Add(tracks);
+            trackNames.Add(names);
+        }
+        var audioTrack = new AudioTrack(vegas.Project, trackIndex, "Game audio");
+        vegas.Project.Tracks.Add(audioTrack);
+        var gaussianBlur = FindVideoFx(vegas, "Gaussian Blur", "{Svfx:com.vegascreativesoftware:gaussianblur}");
+        for (int i = 0; i < payload.Clips.Count; i++)
+        {
+            VegasClip clip = payload.Clips[i];
+            if (!File.Exists(clip.Source)) throw new FileNotFoundException("Missing assembly source.", clip.Source);
+            Media media = vegas.Project.MediaPool.Find(clip.Source) ?? vegas.Project.MediaPool.AddMedia(clip.Source);
+            VideoStream video = media.GetVideoStreamByIndex(0);
+            if (video == null) throw new ApplicationException("Assembly source has no video stream.");
+            Timecode start = Timecode.FromSeconds(clip.TimelineStart);
+            Timecode length = Timecode.FromSeconds(clip.TimelineEnd - clip.TimelineStart);
+            Timecode offset = Timecode.FromSeconds(clip.SourceIn);
+            var group = new TrackEventGroup(vegas.Project);
+            vegas.Project.TrackEventGroups.Add(group);
+            for (int j = 0; j < clip.Layers.Count; j++)
+            {
+                VegasLayer layer = clip.Layers[j];
+                double[] g = layer.Geometry;
+                VideoTrack track = layerTracks[i][j];
+                VideoEvent ev = CreateVideoEvent(track, media, video, start, length, offset, clip.Category, Path.GetFileName(clip.Source));
+                ev.PlaybackRate = clip.PlaybackRate;
+                ev.MaintainAspectRatio = false;
+                ev.ResampleMode = VideoResampleMode.Disable;
+                ev.VideoMotion.ScaleToFill = true;
+                var crop = ev.VideoMotion.Keyframes[0];
+                crop.Bounds = new VideoMotionBounds((float)g[0], (float)g[1], (float)(g[0] + g[2]), (float)g[1],
+                    (float)(g[0] + g[2]), (float)(g[1] + g[3]), (float)g[0], (float)(g[1] + g[3]));
+                crop.Center = new VideoMotionVertex((float)(g[0] + g[2] / 2), (float)(g[1] + g[3] / 2));
+                TrackMotionKeyframe pose = track.TrackMotion.MotionKeyframes.Count > 0
+                    ? track.TrackMotion.MotionKeyframes[0] : track.TrackMotion.InsertMotionKeyframe(Timecode.FromSeconds(0));
+                pose.Width = g[6];
+                pose.Height = g[7];
+                pose.PositionX = g[4] + g[6] / 2 - payload.Project.Width / 2.0;
+                pose.PositionY = payload.Project.Height / 2.0 - g[5] - g[7] / 2;
+                track.CompositeLevel = (float)layer.Opacity;
+                if (layer.Blur)
+                {
+                    if (gaussianBlur == null) throw new ApplicationException("VEGAS Gaussian Blur is unavailable.");
+                    ApplyGaussianBlur(ev, gaussianBlur, log);
+                    if (ev.Effects.Count == 0) throw new ApplicationException("Could not apply VEGAS Gaussian Blur.");
+                }
+                group.Add(ev);
+            }
+            AudioStream audio = media.GetAudioStreamByIndex(0);
+            if (audio != null && !clip.MuteSlowMotionAudio)
+            {
+                var ev = new AudioEvent(vegas.Project, start, length, clip.Category);
+                audioTrack.Events.Add(ev);
+                ev.AddTake(audio, true, Path.GetFileName(clip.Source)).Offset = offset;
+                group.Add(ev);
+            }
+            vegas.Project.Regions.Add(new Region(start, length, clip.Category));
+            foreach (VegasMarker marker in clip.EventMarkers)
+                vegas.Project.Markers.Add(new Marker(Timecode.FromSeconds(marker.TimelineTime), MarkerLabel(marker)));
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
+        if (File.Exists(outputPath)) throw new IOException("VEGAS output already exists.");
+        if (!vegas.Project.SaveProject(outputPath)) throw new IOException("VEGAS did not save the assembly.");
+        VerifySavedMarkers(vegas, outputPath, payload, payload.Project.Fps, log);
+        if (vegas.Project.Video.Width != payload.Project.Width || vegas.Project.Video.Height != payload.Project.Height ||
+            Math.Abs(vegas.Project.Video.FrameRate - payload.Project.Fps) > 0.001)
+            throw new ApplicationException("Saved assembly has unexpected project settings.");
+        double tolerance = 0.5 / payload.Project.Fps + 0.000001;
+        for (int i = 0; i < payload.Clips.Count; i++)
+        {
+            VegasClip clip = payload.Clips[i];
+            for (int j = 0; j < trackNames[i].Count; j++)
+            {
+                string name = trackNames[i][j];
+                VegasLayer layer = clip.Layers[j];
+                double[] g = layer.Geometry;
+                Track matching = null;
+                foreach (Track candidate in vegas.Project.Tracks)
+                    if (candidate.Name == name) { matching = candidate; break; }
+                if (matching == null || matching.Events.Count != 1)
+                    throw new ApplicationException("Saved assembly did not retain layer " + name);
+                var track = (VideoTrack)matching;
+                var ev = (VideoEvent)track.Events[0];
+                if (Math.Abs(ev.Start.Nanos / 10000000.0 - clip.TimelineStart) > tolerance ||
+                    Math.Abs(ev.Length.Nanos / 10000000.0 - (clip.TimelineEnd - clip.TimelineStart)) > tolerance ||
+                    Math.Abs(ev.PlaybackRate - clip.PlaybackRate) > 0.0001 ||
+                    Math.Abs(ev.ActiveTake.Offset.Nanos / 10000000.0 - clip.SourceIn) > tolerance)
+                    throw new ApplicationException("Saved assembly has incorrect timing on " + name);
+                var crop = ev.VideoMotion.Keyframes[0].Bounds;
+                var pose = track.TrackMotion.MotionKeyframes[0];
+                if (Math.Abs(crop.TopLeft.X - g[0]) > 1 || Math.Abs(crop.TopLeft.Y - g[1]) > 1 ||
+                    Math.Abs(crop.BottomRight.X - g[0] - g[2]) > 1 || Math.Abs(crop.BottomRight.Y - g[1] - g[3]) > 1 ||
+                    Math.Abs(pose.Width - g[6]) > 1 || Math.Abs(pose.Height - g[7]) > 1 ||
+                    Math.Abs(pose.PositionX - (g[4] + g[6] / 2 - payload.Project.Width / 2.0)) > 1 ||
+                    Math.Abs(pose.PositionY - (payload.Project.Height / 2.0 - g[5] - g[7] / 2)) > 1 ||
+                    Math.Abs(track.CompositeLevel - layer.Opacity) > 0.01 || (layer.Blur && ev.Effects.Count == 0))
+                    throw new ApplicationException("Saved assembly did not retain the geometry or effect on " + name);
+            }
+        }
+        log.WriteLine("Verified assembly clips={0} layers={1}", payload.Clips.Count, trackIndex);
     }
 
     private static void VerifySavedClipTiming(Vegas vegas, VegasPayload payload, double projectFps, StreamWriter log)
@@ -457,7 +593,27 @@ public class EntryPoint
                     Layout = Decode(parts[14]),
                     PlaybackRate = ParseDouble(parts[15], 1.0),
                     MuteSlowMotionAudio = parts[16] == "1",
-                    EventMarkers = new List<VegasMarker>()
+                    EventMarkers = new List<VegasMarker>(),
+                    Layers = new List<VegasLayer>()
+                });
+            }
+            else if (parts[0] == "LAYER")
+            {
+                int clipIndex = parts.Length == 13 ? ParseInt(parts[1], -1) : -1;
+                if (clipIndex < 0 || clipIndex >= payload.Clips.Count)
+                    throw new FormatException("Invalid assembly layer record.");
+                var geometry = new double[8];
+                for (int i = 0; i < geometry.Length; i++)
+                {
+                    geometry[i] = Double.Parse(parts[i + 5], CultureInfo.InvariantCulture);
+                    if (Double.IsNaN(geometry[i]) || Double.IsInfinity(geometry[i]) || (i != 4 && i != 5 && geometry[i] < 0))
+                        throw new FormatException("Invalid assembly layer geometry.");
+                }
+                if (geometry[2] <= 0 || geometry[3] <= 0 || geometry[6] <= 0 || geometry[7] <= 0)
+                    throw new FormatException("Invalid assembly layer size.");
+                payload.Clips[clipIndex].Layers.Add(new VegasLayer {
+                    Name = Decode(parts[2]), Opacity = Double.Parse(parts[3], CultureInfo.InvariantCulture),
+                    Blur = parts[4] == "1", Geometry = geometry
                 });
             }
             else if (parts[0] == "MARKER" && parts.Length >= 6)

@@ -203,6 +203,7 @@
       <button class="rail-button active" id="showLeft"><span class="rail-icon">M</span><span>Media</span></button>
       <button class="rail-button" id="showProject"><span class="rail-icon">P</span><span>Project</span></button>
       <button class="rail-button" id="showSettings"><span class="rail-icon">S</span><span>Settings</span></button>
+      <button class="rail-button" id="showLayouts"><span class="rail-icon" aria-hidden="true">▧</span><span>Layouts</span></button>
       <button class="rail-button" id="showRight"><span class="rail-icon">I</span><span>Inspector</span></button>
     </div>
   </nav>
@@ -698,9 +699,10 @@ function renderSettingsView(){
   const s = appSettings;
   settingsView.innerHTML = `<h2 class="panel-title">Settings</h2>
     <section class="settings-section"><h3>Scan & detection</h3><label class="settings-row"><input id="settingAutoDetect" type="checkbox" ${s.auto_detect_on_scan ? "checked" : ""}> Detect new videos after I start a folder scan</label><p class="panel-subtitle">Folder scans remain manual. This toggle only controls whether newly discovered videos enter the detector queue.</p></section>
-    <section class="settings-section"><h3>BlockFront match analysis</h3><label class="settings-row"><input id="settingMatchEnabled" type="checkbox" ${s.blockfront_match_enabled ? "checked" : ""}> Enable match analysis</label><div id="matchSettingsFields" ${s.blockfront_match_enabled ? "" : "hidden"}><label class="field"><span>BlockFront Stats player matches URL</span><input id="settingMatchSource" type="url" maxlength="150" value="${escapeHtml(s.blockfront_match_source_url || "")}"></label><label class="field"><span>Recording padding before match (seconds)</span><input id="settingMatchPaddingBefore" type="number" min="0" max="86400" value="${Number(s.match_padding_before_seconds ?? 120)}"></label><label class="field"><span>Recording padding after match (seconds)</span><input id="settingMatchPaddingAfter" type="number" min="0" max="86400" value="${Number(s.match_padding_after_seconds ?? 120)}"></label><p class="panel-subtitle">Sync imports recent matches. Matches without a verified duration can be associated manually.</p><div class="actions"><button id="syncMatches">Sync matches</button><span id="matchSyncStatus" class="statusline"></span></div></div></section>
-    <section class="settings-section"><h3>Clip title pattern</h3><label class="field"><span>Pattern</span><input id="settingClipNamePattern" type="text" maxlength="500" value="${escapeHtml(s.clip_name_pattern || "{map} - {event_type} - {date} {time}")}"></label><p class="panel-subtitle">Fields: {map}, {game}, {event_type}, {event_tags}, {date}, {time}, {result}, {video}, {clip_number}, {victim} (confirmed victim; empty when unknown). Example: {map} - {event_tags} - {date} {time}</p><p class="panel-subtitle">Preview: <span id="clipNamePatternPreview"></span></p></section>
+    <section class="settings-section"><h3>BlockFront match linking</h3><label class="settings-row"><input id="settingMatchEnabled" type="checkbox" ${s.blockfront_match_enabled ? "checked" : ""}> Enable match linking and sync</label><div id="matchSettingsFields" ${s.blockfront_match_enabled ? "" : "hidden"}><label class="field"><span>BlockFront Stats player matches URL</span><input id="settingMatchSource" type="url" maxlength="150" value="${escapeHtml(s.blockfront_match_source_url || "")}"></label><label class="field"><span>Recording padding before match (seconds)</span><input id="settingMatchPaddingBefore" type="number" min="0" max="86400" value="${Number(s.match_padding_before_seconds ?? 120)}"></label><label class="field"><span>Recording padding after match (seconds)</span><input id="settingMatchPaddingAfter" type="number" min="0" max="86400" value="${Number(s.match_padding_after_seconds ?? 120)}"></label><p class="panel-subtitle">Sync imports recent matches. Matches without a verified duration can be associated manually.</p><div class="actions"><button id="syncMatches">Sync matches</button><span id="matchSyncStatus" class="statusline"></span></div></div></section>
+    <section class="settings-section"><h3>Clip title pattern</h3><label class="field"><span>Pattern</span><input id="settingClipNamePattern" type="text" maxlength="500" value="${escapeHtml(s.clip_name_pattern || "{map} - {event_type} - {date} {time}")}"></label><p class="panel-subtitle">Fields: {map}, {game}, {event_type}, {event_tags}, {date}, {time}, {result}, {video}, {clip_number}. Example: {map} - {event_tags} - {date} {time}</p><p class="panel-subtitle">Preview: <span id="clipNamePatternPreview"></span></p></section>
     <section class="settings-section"><h3>Final renders</h3><label class="field"><span>File stability wait (seconds)</span><input id="settingRenderStability" type="number" min="1" max="60" step="1" value="${Number(s.final_render_stability_seconds ?? 2)}"></label><label class="field"><span>Maximum folder depth</span><input id="settingRenderDepth" type="number" min="0" max="6" step="1" value="${Number(s.final_render_max_depth ?? 2)}"></label></section>
+    <section class="settings-section"><h3>Processing acceleration</h3><label class="settings-row"><input id="settingProcessingGpu" type="checkbox" ${s.processing_gpu ? "checked" : ""}> Allow calibrated GPU decoding</label><p class="panel-subtitle">PrecutTool uses CPU decoding until it has verified a matching GPU profile. If hardware decoding fails, it retries the whole job on CPU.</p><p id="processingAdapterInventory"></p><p id="processingBenchmarkStatus" role="status"></p></section>
     <section class="settings-section"><h3>VEGAS project defaults</h3><label class="field"><span>Canvas width</span><input id="settingVegasWidth" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_width ?? 1080)}"></label><label class="field"><span>Canvas height</span><input id="settingVegasHeight" type="number" min="320" max="7680" step="1" value="${Number(s.vegas_height ?? 1920)}"></label><label class="field"><span>Frame rate</span><input id="settingVegasFps" type="number" min="1" max="240" step="0.001" value="${Number(s.vegas_fps ?? 60)}"></label><label class="settings-row"><input id="settingSlowMotionHfr" type="checkbox" ${s.slow_motion_high_fps !== false ? "checked" : ""}> Use all high-frame-rate footage for slow motion</label><p class="panel-subtitle">A 120 FPS source plays at 0.25× in a 30 FPS project or 0.5× in a 60 FPS project. Sound is muted on slowed clips.</p></section>
     <section class="settings-section"><h3>Playback & display</h3><label class="field"><span>Preview volume</span><input id="settingPreviewVolume" type="range" min="0" max="1" step="0.05" value="${Number(s.preview_volume ?? 1)}"></label><label class="field"><span>Interface scale</span><input id="settingUiScale" type="number" min="0.8" max="1.5" step="0.05" value="${Number(s.ui_scale ?? 1)}"></label></section>
     <div class="actions"><button id="saveGlobalSettings" class="primary">Save settings</button><span id="settingsStatus" class="statusline"></span></div>
@@ -724,7 +726,7 @@ function renderSettingsView(){
   settingsView.querySelector("#diagnosticsText").textContent = JSON.stringify(diagnostics, null, 2);
 }
 async function saveGlobalSettings(refresh=true){
-  const values = {auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), vegas_width:Number(document.getElementById("settingVegasWidth").value), vegas_height:Number(document.getElementById("settingVegasHeight").value), vegas_fps:Number(document.getElementById("settingVegasFps").value), slow_motion_high_fps:document.getElementById("settingSlowMotionHfr").checked, preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value), clip_name_pattern:document.getElementById("settingClipNamePattern").value, blockfront_match_enabled:document.getElementById("settingMatchEnabled").checked};
+  const values = {processing_gpu:document.getElementById("settingProcessingGpu").checked, auto_detect_on_scan:document.getElementById("settingAutoDetect").checked, final_render_stability_seconds:Number(document.getElementById("settingRenderStability").value), final_render_max_depth:Number(document.getElementById("settingRenderDepth").value), vegas_width:Number(document.getElementById("settingVegasWidth").value), vegas_height:Number(document.getElementById("settingVegasHeight").value), vegas_fps:Number(document.getElementById("settingVegasFps").value), slow_motion_high_fps:document.getElementById("settingSlowMotionHfr").checked, preview_volume:Number(document.getElementById("settingPreviewVolume").value), ui_scale:Number(document.getElementById("settingUiScale").value), clip_name_pattern:document.getElementById("settingClipNamePattern").value, blockfront_match_enabled:document.getElementById("settingMatchEnabled").checked};
   if (values.blockfront_match_enabled) Object.assign(values, {
     blockfront_match_source_url: document.getElementById("settingMatchSource").value,
     match_padding_before_seconds: Number(document.getElementById("settingMatchPaddingBefore").value),
@@ -741,7 +743,7 @@ async function saveGlobalSettings(refresh=true){
 function updateClipNamePatternPreview(){
   const field = document.getElementById("settingClipNamePattern"), output = document.getElementById("clipNamePatternPreview");
   if (!field || !output) return;
-  output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1").replaceAll("{victim}", "ExampleEnemy");
+  output.textContent = field.value.replaceAll("{map}", "Ardennes").replaceAll("{game}", "Frontlines").replaceAll("{event_type}", "kill + headshot").replaceAll("{event_tags}", "kill, headshot").replaceAll("{date}", "2026-10-10").replaceAll("{time}", "21-05-09").replaceAll("{result}", "win").replaceAll("{video}", "recording").replaceAll("{clip_number}", "1");
 }
 async function refreshMatchSyncStatus(){
   const output = document.getElementById("matchSyncStatus"); if (!output || !matchAnalysisEnabled()) return;
@@ -1437,6 +1439,102 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
 <script src="/static/preview-tools.js"></script>
 <script src="/static/navigation-tools.js"></script>
 <script src="/static/panel-layout.js"></script>
-<script src="/static/combat-tools.js"></script>
+
+<section id="layoutEditor" class="layout-editor-view" aria-labelledby="layoutTitle" hidden>
+  <header class="layout-toolbar"><h2 id="layoutTitle">Layout editor</h2><div class="layout-bar"><select id="layoutPresetList" aria-label="Layout preset"></select><button id="layoutNew" type="button">New</button><button id="layoutUndo" type="button" disabled>Undo</button><button id="layoutRedo" type="button" disabled>Redo</button><button id="layoutSave" class="primary" type="button">Save</button><button id="layoutArchive" type="button">Archive</button><button id="layoutClose" type="button">Close</button></div></header>
+  <div class="layout-work">
+    <div class="layout-previews">
+      <section><h3>Source crop</h3><canvas id="layoutSource" width="640" height="360"></canvas><label class="layout-frame-control">Sample frame <input id="layoutFrameSeek" type="range" min="0" max="1000" value="0"><output id="layoutFrameTime">00:00</output></label>
+        <fieldset id="layoutSourceControls">
+          <legend>Source crop</legend>
+          <button id="layoutDrawCrop" type="button" aria-pressed="false">Draw crop</button>
+          <div class="layout-bar">
+            <label>Width (px) <input id="layoutSourceWidth" type="number" min="1" step="any"></label>
+            <label>Height (px) <input id="layoutSourceHeight" type="number" min="1" step="any"></label>
+          </div>
+          <div class="layout-bar">
+            <label>X Center (px) <input id="layoutSourceCenterX" type="number" min="0" step="any"></label>
+            <label>Y Center (px) <input id="layoutSourceCenterY" type="number" min="0" step="any"></label>
+          </div>
+          <fieldset><legend>Source aspect</legend><div class="layout-aspect-buttons"><button type="button" data-layout-aspect="1:1" aria-pressed="false">1:1</button><button type="button" data-layout-aspect="4:3" aria-pressed="false">4:3</button><button type="button" data-layout-aspect="16:9" aria-pressed="false">16:9</button><button type="button" data-layout-aspect="2:3" aria-pressed="false">2:3</button></div></fieldset>
+          <div class="layout-bar" role="group" aria-label="Align source crop">
+            <button id="layoutSourceLeft" type="button">Left</button>
+            <button id="layoutSourceCenter" type="button">Center</button>
+            <button id="layoutSourceRight" type="button">Right</button>
+          </div>
+        </fieldset>
+      </section>
+      <section><h3>Output</h3><canvas id="layoutOutput" width="240" height="426"></canvas></section>
+    </div>
+    <section class="layout-fields">
+      <label>Name <input id="layoutName" maxlength="80"></label>
+      <div class="layout-bar"><label>Width <input id="layoutWidth" type="number" min="16" max="8192"></label><label>Height <input id="layoutHeight" type="number" min="16" max="8192"></label></div>
+      <div class="layout-orientation" role="group" aria-label="Canvas orientation"><button id="layoutPortrait" type="button" aria-pressed="false">▯ Portrait</button><button id="layoutLandscape" type="button" aria-pressed="false">▭ Landscape</button></div>
+      <label>Background <select id="layoutBackground"><option value="black">Black</option><option value="main_fill">MAIN fill</option><option value="main_blur">MAIN blur</option></select></label>
+      <section class="layout-layer-panel" aria-label="Layers">
+        <div class="layout-layer-header"><h3>Layers</h3><button id="layoutAdd" type="button">+ Add layer</button></div>
+        <ul id="layoutLayerList" class="layout-layer-list" aria-label="Layers, top to bottom"></ul>
+        <div class="layout-bar"><button id="layoutFront" type="button" title="Move selected layer up">↑ Move up</button><button id="layoutBack" type="button" title="Move selected layer down">↓ Move down</button></div>
+      </section>
+      <fieldset id="layoutLayerControls"><legend>Selected layer</legend>
+      <label>Fit <select id="layoutFit"><option value="contain">Contain</option><option value="cover">Cover</option><option value="stretch">Stretch to canvas</option></select></label>
+      <label>Opacity <input id="layoutOpacity" type="range" min="0" max="1" step="0.01"></label>
+      <fieldset>
+        <legend>Layer output size</legend>
+        <label>Scale <span class="layout-scale-row"><input id="layoutScale" type="number" min="0.01" max="400" step="any">%</span></label>
+        <div class="layout-bar">
+          <label>Width (px) <input id="layoutLayerWidth" type="number" min="0.01" step="any"></label>
+          <label>Height (px) <input id="layoutLayerHeight" type="number" min="0.01" step="any"></label>
+          <button id="layoutFitWidth" type="button">Fit output width</button>
+        </div>
+        <p id="layoutSizeBasis" class="panel-subtitle"></p>
+      </fieldset>
+      <label class="layout-snap"><input id="layoutSnap" type="checkbox"> Snap to nearest layer</label>
+      <div class="layout-bar"><span>Align selected layer</span><button id="layoutAlignLeft" type="button">Left</button><button id="layoutAlignCenter" type="button">Center</button><button id="layoutAlignRight" type="button">Right</button></div>
+      </fieldset>
+    </section>
+  </div>
+  <p id="layoutStatus" role="status"></p>
+</section>
+<script src="/static/layout-editor.js"></script>
+<section id="exportAssembly" aria-labelledby="assemblyTitle" hidden>
+  <header class="layout-toolbar"><h2 id="assemblyTitle">Export assembly</h2><button id="assemblyClose" type="button">Back</button></header>
+  <div class="assembly-body">
+    <div class="assembly-clips">
+      <ol id="assemblyItems" aria-label="Ordered clips"></ol>
+      <section id="assemblyPreview" aria-label="Composed clip preview" hidden>
+        <canvas id="assemblyPreviewCanvas"></canvas>
+        <label>Sample frame <input id="assemblyPreviewTime" type="range" min="0" max="1" step="0.01"></label>
+        <p id="assemblyPreviewStatus" role="status"></p>
+      </section>
+    </div>
+    <aside class="layout-fields" aria-label="Assembly settings">
+      <label>Layout for marked clips <select id="assemblyPreset"></select></label>
+      <button id="assemblyAdd" type="button">Add marked clips</button>
+      <fieldset>
+        <legend>VEGAS project size</legend>
+        <label>Scale (%) <input id="assemblyScale" type="number" min="0.01" step="any"></label>
+        <label>Width (px) <input id="assemblyWidth" type="number" min="16" max="8192" placeholder="Preset width"></label>
+        <label>Height (px) <input id="assemblyHeight" type="number" min="16" max="8192" placeholder="Preset height"></label>
+        <button id="assemblyResetSize" type="button">Use preset size</button>
+      </fieldset>
+      <label>Output FPS <input id="assemblyFPS" placeholder="Auto · lowest source FPS" inputmode="text"></label>
+      <label class="assembly-check"><input id="assemblyMarkers" type="checkbox"> Event markers</label>
+      <button id="assemblyPreflight" type="button">Check timing</button>
+      <button id="assemblySave" type="button">Save draft</button>
+      <button id="assemblyExport" class="primary" type="button" disabled>Create VEGAS project</button>
+      <fieldset id="assemblyTrim" hidden>
+        <legend>Clip range (seconds)</legend>
+        <p id="assemblyClipTitle"></p>
+        <label>In <input id="assemblyClipIn" type="number" step="any" min="0"></label>
+        <label>Out <input id="assemblyClipOut" type="number" step="any" min="0"></label>
+        <p>Saving updates the same clip in Review.</p>
+        <button id="assemblySaveTrim" type="button">Save clip range</button>
+      </fieldset>
+    </aside>
+  </div>
+  <p id="assemblyStatus" role="status"></p>
+</section>
+<script src="/static/export-assembly.js"></script>
 </body>
 </html>

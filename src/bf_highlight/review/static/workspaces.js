@@ -198,6 +198,8 @@ function applyDesktopScale() {
   );
   document.documentElement.style.removeProperty("zoom");
   document.documentElement.style.setProperty("--ui-scale", String(scale));
+  const scaleLabel = document.getElementById("statusScaleValue");
+  if (scaleLabel) scaleLabel.textContent = `${Math.round(scale * 100)}%`;
   app.classList.toggle("compact-layout", innerWidth / scale <= 1278);
   app.classList.toggle("short-layout", innerHeight / scale <= 760);
   app.classList.toggle("narrow-layout", innerWidth / scale <= 1050);
@@ -293,7 +295,8 @@ function buildDesktopWorkspaces() {
   exportNav.id = "showExport";
   exportNav.className = "rail-button";
   exportNav.innerHTML = `<span class="rail-icon">${desktopIcon("export")}</span><span>Export</span>`;
-  navigation.replaceChildren(showProject, showLeft, exportNav, showSettings);
+  const layoutNav = document.getElementById("showLayouts");
+  navigation.replaceChildren(showProject, showLeft, exportNav, layoutNav, showSettings);
   showProject.onclick = () => setWorkspace("projects");
   showLeft.onclick = () => setWorkspace("review");
   showSettings.onclick = () => setWorkspace("settings");
@@ -436,7 +439,7 @@ function buildDesktopWorkspaces() {
   exportToolbar.id = "exportToolbar";
   exportToolbar.className = "toolbar-mode";
   exportToolbar.innerHTML =
-    '<button id="exportOptionsToggle" class="pane-toggle">Options</button><span class="toolbar-heading">Export <span class="workspace-subtitle" id="exportWorkspaceHeading"></span></span><button id="prepareWorkspaceExport" class="primary">Prepare VEGAS export</button>';
+    '<button id="exportOptionsToggle" class="pane-toggle">Options</button><span class="toolbar-heading">Export <span class="workspace-subtitle" id="exportWorkspaceHeading"></span></span><button id="showAssembly" type="button">Open assembly</button><button id="prepareWorkspaceExport" class="primary">Prepare VEGAS export</button>';
   document.querySelector(".toolbar").append(exportToolbar);
   document.getElementById("exportOptionsToggle").onclick = () =>
     toggleCompactDrawer("inspector");
@@ -541,6 +544,14 @@ function buildDesktopWorkspaces() {
     '<i id="globalStatusDot" class="status-indicator"></i><span id="appMessage" role="status" aria-live="polite">Loading project…</span><span class="status-project" id="statusProject"></span><span id="statusQueue"></span><button id="statusPause">Pause</button>';
   document.body.append(status);
   document.getElementById("statusPause").onclick = toggleDetectionQueue;
+  const scaleShortcut = document.createElement("div");
+  scaleShortcut.className = "status-scale";
+  scaleShortcut.setAttribute("aria-label", "Interface scale");
+  scaleShortcut.innerHTML = '<button id="statusScaleDown" type="button" title="Decrease text size" aria-label="Decrease text size">−</button><span id="statusScaleValue">100%</span><button id="statusScaleUp" type="button" title="Increase text size" aria-label="Increase text size">+</button><button id="statusScaleReset" type="button" title="Reset text size" aria-label="Reset text size">0</button>';
+  status.insertBefore(scaleShortcut, document.getElementById("statusPause"));
+  document.getElementById("statusScaleDown").onclick = () => window.adjustInterfaceScale(-0.05);
+  document.getElementById("statusScaleUp").onclick = () => window.adjustInterfaceScale(0.05);
+  document.getElementById("statusScaleReset").onclick = () => window.adjustInterfaceScale(0);
   for (const node of [statusLine, projectStatusLine])
     new MutationObserver(() => {
       if (node.textContent) {
@@ -1179,14 +1190,69 @@ renderProjectView = function () {
   );
 };
 
+function addMcpSettings() {
+  const desktop = window.precutToolDesktop;
+  if (!desktop?.mcpState) return;
+  const section = document.createElement("section");
+  section.className = "settings-section";
+  section.dataset.category = "mcp";
+  section.innerHTML = `
+    <h3>AI &amp; MCP Integration</h3>
+    <p class="panel-subtitle">Accept connections from local MCP clients. Disabled by default.</p>
+    <label class="settings-row"><input type="checkbox" id="mcpEnabled"> Enable local MCP</label>
+    <label class="settings-row"><input type="checkbox" id="mcpEditor"> Allow clip trimming and detection queue control</label>
+    <label class="settings-row"><input type="checkbox" id="mcpPreview"> Allow image access to registered video sources</label>
+    <label class="settings-row"><input type="checkbox" id="mcpDeveloper"> Allow access to processing diagnostics</label>
+    <div class="actions">
+      <button type="button" id="saveMcp" disabled>Save MCP preferences</button>
+      <button type="button" id="rotateMcp" disabled>Rotate token</button>
+      <button type="button" id="copyMcp" disabled>Copy connection with token</button>
+    </div>
+    <p role="status" id="mcpStatus">Reading local MCP state…</p>`;
+  settingsView.querySelector(".settings-section")?.before(section);
+  const el = (id) => section.querySelector("#" + id);
+  const inputs = ["mcpEnabled", "mcpEditor", "mcpPreview", "mcpDeveloper"].map(el);
+  function paint(state) {
+    inputs.forEach((input, index) => {
+      input.checked = [state.enabled, state.editor, state.preview, state.developer][index];
+      input.disabled = state.externallyConfigured;
+    });
+    el("saveMcp").disabled = state.externallyConfigured;
+    el("rotateMcp").disabled = state.externallyConfigured || !state.enabled;
+    el("copyMcp").disabled = !state.running || state.pending;
+    el("mcpStatus").textContent = state.pending
+      ? "Restart PrecutTool to apply the change."
+      : state.problem && state.enabled ? "MCP could not load its credential. Rotate the token and restart."
+        : state.running ? "Running at " + state.endpoint : "Local MCP is disabled.";
+  }
+  const fail = (error) => { el("mcpStatus").textContent = error.message; };
+  async function save(rotate) {
+    try {
+      const [enabled, editor, preview, developer] = inputs.map(input => input.checked);
+      paint(await desktop.saveMcpPreferences({ enabled, editor, preview, developer, rotate }));
+    } catch (error) { fail(error); }
+  }
+  el("saveMcp").onclick = () => save(false);
+  el("rotateMcp").onclick = () => save(true);
+  el("copyMcp").onclick = async () => {
+    try {
+      await desktop.copyMcpConnection();
+      el("mcpStatus").textContent = "Connection copied. It includes the private MCP token.";
+    } catch (error) { fail(error); }
+  };
+  desktop.mcpState().then(paint, fail);
+}
+
 const settingsCategories = [
   ["scan", "Scan & detection"],
+  ["processing", "Performance"],
   ["matches", "BlockFront matches"],
   ["naming", "Clip naming"],
   ["vegas", "VEGAS"],
   ["appearance", "Playback & appearance"],
   ["safety", "Backups & diagnostics"],
   ["shortcuts", "Keyboard shortcuts"],
+  ...(window.precutToolDesktop?.mcpState ? [["mcp", "AI & MCP Integration"]] : []),
 ];
 renderSettingsView = function () {
   if (desktopWorkspace !== "settings" || !projects.length || !activeProjectId)
@@ -1199,7 +1265,7 @@ renderSettingsView = function () {
     settingsView.dataset.built = "1";
     settingsView.querySelectorAll(".settings-section").forEach((section) => {
       const title = section.querySelector("h3")?.textContent || "";
-      section.dataset.category = title.includes("BlockFront")
+      section.dataset.category = title === "Processing acceleration" ? "processing" : title.includes("BlockFront")
         ? "matches"
         : title.includes("title pattern")
           ? "naming"
@@ -1213,6 +1279,7 @@ renderSettingsView = function () {
                   ? "safety"
                   : "scan";
     });
+    addMcpSettings();
     const tokens = document.createElement("div");
     tokens.className = "naming-tokens";
     tokens.innerHTML = [
@@ -1269,6 +1336,19 @@ renderSettingsView = function () {
           applyDesktopScale();
         }
       });
+  }
+  if (settingsCategory === "processing") {
+    const adapters = settingsView.querySelector("#processingAdapterInventory");
+    const status = settingsView.querySelector("#processingBenchmarkStatus");
+    if (adapters && status) fetch("/api/processing/status").then(r => {
+      if (!r.ok) throw new Error("Processing status is unavailable.");
+      return r.json();
+    }).then(data => {
+      adapters.textContent = data.display_adapters.length
+        ? data.display_adapters.map(item => item.name + " (" + item.driver + ")").join(" · ")
+        : "No graphics driver information was found.";
+      status.textContent = data.reason;
+    }).catch(error => { status.textContent = error.message; });
   }
   settingsView.querySelectorAll('[data-naming-token="map"], [data-naming-token="game"], [data-naming-token="result"]').forEach(button => { button.hidden = !matchAnalysisEnabled(); });
   document.getElementById("settingsNav").innerHTML = settingsCategories
@@ -1732,6 +1812,8 @@ window.adjustInterfaceScale = async function (step) {
   if (response.ok) {
     appSettings = await response.json();
     desktopPreviewScale = null;
+    const scaleLabel = document.getElementById("statusScaleValue");
+    if (scaleLabel) scaleLabel.textContent = `${Math.round(value * 100)}%`;
     const input = document.getElementById("settingUiScale");
     if (input) input.value = value;
     render();
