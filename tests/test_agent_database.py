@@ -3,7 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from bf_highlight.review.agent_database import execute_database_sql, list_database_files, query_database
+from bf_highlight.review.agent_database import (
+    execute_database_batch,
+    execute_database_sql,
+    list_database_files,
+    query_database,
+)
 
 
 def make_database(tmp_path: Path) -> tuple[Path, Path]:
@@ -23,15 +28,15 @@ def test_query_returns_rows_and_rejects_writes(tmp_path):
         query_database(database, backups, "DELETE FROM clips", [], None, 10)
 
 
-def test_query_can_read_only_managed_backup(tmp_path):
+def test_query_can_read_any_explicit_local_database(tmp_path):
     database, backups = make_database(tmp_path)
-    backups.mkdir()
-    backup = backups / "manual.sqlite"
-    backup.write_bytes(database.read_bytes())
-    result = query_database(database, backups, "SELECT COUNT(*) AS count FROM clips", [], str(backup), 10)
-    assert result["rows"] == [{"count": 1}]
-    with pytest.raises(ValueError, match="application-managed backup"):
-        query_database(database, backups, "SELECT 1", [], str(tmp_path / "other.sqlite"), 10)
+    external = tmp_path / "external.sqlite"
+    with sqlite3.connect(external) as connection:
+        connection.execute("CREATE TABLE notes (value TEXT)")
+        connection.execute("INSERT INTO notes VALUES ('external')")
+    result = query_database(database, backups, "SELECT value FROM notes", [], str(external), 10)
+    assert result["database_path"] == str(external.resolve())
+    assert result["rows"] == [{"value": "external"}]
 
 
 def test_mutation_creates_backup_and_commits(tmp_path):
@@ -40,6 +45,44 @@ def test_mutation_creates_backup_and_commits(tmp_path):
     assert Path(result["backup_path"]).is_file()
     assert result["rows_affected"] == 1
     assert query_database(database, backups, "SELECT name FROM clips", [], None, 10)["rows"] == [{"name": "updated"}]
+
+
+def test_database_batch_is_atomic_and_supports_arbitrary_database(tmp_path):
+    database, backups = make_database(tmp_path)
+    external = tmp_path / "external.sqlite"
+    with sqlite3.connect(external) as connection:
+        connection.execute("CREATE TABLE values_table (value INTEGER)")
+    result = execute_database_batch(
+        database,
+        backups,
+        [
+            {"sql": "INSERT INTO values_table VALUES (?)", "parameters": [1]},
+            {"sql": "INSERT INTO values_table VALUES (?)", "parameters": [2]},
+        ],
+        str(external),
+    )
+    assert Path(result["backup_path"]).is_file()
+    assert result["database_path"] == str(external.resolve())
+    assert len(result["statements"]) == 2
+    assert query_database(database, backups, "SELECT value FROM values_table ORDER BY value", [], str(external), 10)["rows"] == [
+        {"value": 1},
+        {"value": 2},
+    ]
+
+    with pytest.raises(ValueError, match="failed and was rolled back"):
+        execute_database_batch(
+            database,
+            backups,
+            [
+                {"sql": "INSERT INTO values_table VALUES (?)", "parameters": [3]},
+                {"sql": "INSERT INTO missing_table VALUES (?)", "parameters": [4]},
+            ],
+            str(external),
+        )
+    assert query_database(database, backups, "SELECT value FROM values_table ORDER BY value", [], str(external), 10)["rows"] == [
+        {"value": 1},
+        {"value": 2},
+    ]
 
 
 def test_mutation_rolls_back_invalid_sql_and_prevents_multi_statement(tmp_path):
