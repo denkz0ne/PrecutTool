@@ -34,7 +34,6 @@ BLOCKED_SQL_PREFIXES = {
     "ROLLBACK", "SAVEPOINT", "RELEASE",
 }
 BLOCKED_SQL_FUNCTIONS = {"load_extension", "readfile", "writefile"}
-MAX_BATCH_STATEMENTS = 100
 
 
 def _resolve_database(active_database: Path, selected_path: str | None) -> Path:
@@ -144,8 +143,8 @@ def execute_database_batch(active_database: Path, backup_directory: Path,
                            statements: list[dict[str, Any]],
                            selected_path: str | None = None) -> dict[str, Any]:
     path = _resolve_database(active_database, selected_path)
-    if not isinstance(statements, list) or not 1 <= len(statements) <= MAX_BATCH_STATEMENTS:
-        raise ValueError(f"Provide between 1 and {MAX_BATCH_STATEMENTS} database statements.")
+    if not isinstance(statements, list) or not statements:
+        raise ValueError("Provide at least one database statement.")
 
     normalized = []
     for statement in statements:
