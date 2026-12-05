@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Update the Windows app icon to the BlockFront clapperboard design.
+- Run a read-only secret scan in GitHub CI.
+
 - Remove the experimental combat-analysis and SAM2 components, their settings, UI, setup scripts and bundled payloads; basic Kill, Death, Headshot and other event detection remains.
 - Replace the small layout dialog with a full workspace editor. Source/output aspect locking, 100% output size, orientation swap, alignment, optional snapping and local frame preview are available; dragging redraws locally without a preview request per pointer event.
 - Add footer shortcuts to the existing saved interface-scale setting.
@@ -13,6 +16,8 @@
 - Add an optional local MCP development endpoint for project and clip reads and detection queue status.
 
 - Add developer probes for FFmpeg decode performance and local MCP transport, and unit-tested layout coordinate mapping for future preview and export work.
+
+- Resolve relative export, VEGAS JSON, linked project and render paths from the project work folder, with saved absolute destinations visible in Project settings. Preserve unchanged legacy destinations.
 
 - Desktop folder scans inventory paths first, reuse verified duplicate paths while their file metadata matches, and queue event detection as each new video is registered. SHA-256 is streamed directly from new source files and retained for exact relinking.
 - Review shows the source playhead timecode in the top toolbar with frame numbering at the source rate.

@@ -6,7 +6,7 @@
 
 ## Spustenie vo Windows
 
-Od verzie 0.12.2 sa FFmpeg a FFprobe používajú zo zvoleného priečinka alebo zo systémovej cesty. Ak chýbajú, PrecutTool ponúkne odkaz na stiahnutie Windows zostavy a výber jej priečinka `bin`. Potrebuje ich na skenovanie, náhľady a detekciu. Pokročilý SAM2 sa inštaluje samostatne v **Settings → Combat analysis**.
+Od verzie 0.12.2 sa FFmpeg a FFprobe používajú zo zvoleného priečinka alebo zo systémovej cesty. Ak chýbajú, PrecutTool ponúkne odkaz na stiahnutie Windows zostavy a výber jej priečinka `bin`. Potrebuje ich na skenovanie, náhľady a detekciu.
 
 ## Cieľový workflow
 

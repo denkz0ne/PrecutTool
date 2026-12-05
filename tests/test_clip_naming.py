@@ -28,6 +28,5 @@ def test_result_is_safe_for_windows_and_empty_values_are_removed():
 def test_default_pattern_is_valid():
     assert validate_clip_name_pattern(DEFAULT_CLIP_NAME_PATTERN) == DEFAULT_CLIP_NAME_PATTERN
 
-def test_victim_placeholder_is_optional_and_filename_safe():
-    assert format_clip_name('{map} {event_type} {victim}', {'map':'Map','event_type':'kill','victim':'Enemy:Name'}) == 'Map kill Enemy Name'
-    assert format_clip_name('{map} {victim}', {'map':'Map'}) == 'Map'
+def test_legacy_victim_placeholder_expands_to_empty():
+    assert format_clip_name('{map} {event_type} {victim}', {'map': 'Map', 'event_type': 'kill', 'victim': 'Enemy'}) == 'Map kill'

@@ -135,7 +135,7 @@ CI compatibility correction: the first exact-head GitHub run installed FastAPI0.
 
 ## Issue 28 automatic analysis follow-up (in progress)
 
-Added explicit isolated SAM2 setup, runtime protocol/cancellation, automatic candidate tracking, reverse/forward evidence, calibrated HUD analysis, native-frame refinement, optional pixel-font evidence, batch/after-basic scheduling and proposal review integration. Details and current release gates: [COMBAT_ANALYSIS.md](COMBAT_ANALYSIS.md).
+Added explicit isolated SAM2 setup, runtime protocol/cancellation, automatic candidate tracking, reverse/forward evidence, calibrated HUD analysis, native-frame refinement, optional pixel-font evidence, batch/after-basic scheduling and proposal review integration. This was subsequently retired by the owner.
 
 Actual standalone installation passed GPU image inference after supplying matching standard-library sources required by TorchScript. A real end-to-end encounter completed, conservatively leaving identity and response intervals unknown. Native 120 FPS refinement initially dropped jittered timestamps; it now retains every original frame and carries a verified object mask into each detail pass. Regression coverage protects against attaching reacquired masks or earlier disconnected visibility to a later target. The exact-shot diagnostic is positive; full real identity/interval and packaged release gates remain pending. No new release or issue closure is claimed.
 
@@ -207,4 +207,10 @@ The disabled-by-default desktop MCP setting controls a loopback endpoint. Creden
 
 Performance settings show installed display adapter names and driver versions. The opt-in GPU preference lets the queue run a bounded calibration on an eligible local excerpt when the queue is empty, with repeat measurement and detector event/clip parity. A matching verified recommendation is applied at the next job start; the detector retries the entire failed hardware scan on CPU. CPU/GPU recommendations, revisioned overrides, and driver/FFmpeg/workload invalidation are covered by isolated profile regressions. Real six-second H.264 synthetic decode at 1080p60 using FFmpeg 9.0.2 measured medians 0.168 s (CPU 8 threads), 0.992 s (D3D11VA index 0), 2.979 s (D3D11VA index 1). Both GPU paths decoded the expected frame count but did not match raw CPU pixel hashes. This decode-only sample is not evidence that either GPU is faster or that actual gameplay matches the CPU detector.
 
-Remaining work includes validating the full detector and packaged desktop on representative media/hardware, the remaining #41 workflow and high-risk operation plan coverage, and a real #40 VEGAS save/reopen with visual parity. Work remains in draft PR #43. No final release or installer published.
+Remaining work includes validating the full detector and packaged desktop on representative media/hardware, the remaining #41 workflow and high-risk operation plan coverage, and a real #40 VEGAS save/reopen with visual parity. The foundation was merged through PR #43. No final release or installer published.
+
+### Project paths and basic detection
+
+- #28 and #29 were cancelled. Removed advanced combat analysis from Review, Settings, backend routes, model setup and packaging. Older profiles retain their saved media, events, clips, and export history.
+- #36 uses the project work folder for relative outputs and shows saved absolute paths. Untouched legacy destinations are retained when project settings are saved.
+- #37 remains open for owner verification on mapped and UNC SMB paths.

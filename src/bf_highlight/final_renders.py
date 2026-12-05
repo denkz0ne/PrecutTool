@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from .config import resolve_project_output
 from .ffmpeg import VIDEO_EXTENSIONS, probe_media
 from .export_assets import is_managed_export_asset
 
@@ -14,9 +15,10 @@ def _folder_lines(value: str | None) -> list[str]:
     return [line.strip() for line in str(value or "").splitlines() if line.strip()]
 
 
-def render_search_roots(project) -> list[Path]:
-    roots = [Path(value) for value in _folder_lines(project["render_dirs"])]
-    vegas_path = Path(project["vegas_project_path"]) if project["vegas_project_path"] else None
+def render_search_roots(config, project) -> list[Path]:
+    roots = [resolve_project_output(config, project, "render_dirs", value) for value in _folder_lines(project["render_dirs"])]
+    vegas_path = (resolve_project_output(config, project, "vegas_project_path", project["vegas_project_path"])
+                  if project["vegas_project_path"] else None)
     if vegas_path:
         roots.append(vegas_path if vegas_path.is_dir() else vegas_path.parent)
     result, seen = [], set()
@@ -29,7 +31,7 @@ def render_search_roots(project) -> list[Path]:
 
 
 def scan_final_renders(conn, config: dict[str, Any], project_id: int, *, now: float | None = None, stable_seconds: float | None = None, max_depth: int | None = None) -> dict[str, int]:
-    project = conn.execute("SELECT vegas_project_path, render_dirs FROM projects WHERE id = ?", (project_id,)).fetchone()
+    project = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     if project is None:
         raise ValueError("Project not found")
     raw_sources = {str(Path(row[0]).resolve()).casefold() for row in conn.execute("SELECT path FROM videos").fetchall()}
@@ -39,7 +41,7 @@ def scan_final_renders(conn, config: dict[str, Any], project_id: int, *, now: fl
     stable_seconds = float(final_settings.get("stability_seconds", 2.0) if stable_seconds is None else stable_seconds)
     max_depth = int(final_settings.get("max_depth", 2) if max_depth is None else max_depth)
     result = {"seen": 0, "checking": 0, "ready": 0, "failed": 0}
-    for root in render_search_roots(project):
+    for root in render_search_roots(config, project):
         matches: list[Path] = []
         for directory, subdirectories, filenames in os.walk(root):
             current = Path(directory)

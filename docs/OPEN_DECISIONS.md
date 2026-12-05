@@ -61,7 +61,7 @@ Owner requests activate timeline zoom from the earlier exploratory list. Left sh
 
 #26/#27 use additive preferences with existing schema3. Kill/Death occurrence markers are retired from new VEGAS export by direct owner request; existing D-06 historical marker validation remains evidence, not a requirement to re-enable them. Other occurrence marker types and clip regions remain.
 
-#28 is experimental and remains open: only manual-seed tracking and user-confirmed anchors/identity are implemented. Unknown response times must remain absent, never random/zero. Accepted unambiguous current identity may populate `{victim}` only on explicit naming action. Automatic identity/action anchors/SAM2/gameplay accuracy are unverified gates. #29 Export dialog is deferred by owner; do not implement it in this release.
+#28 advanced combat analysis and #29 unified export are cancelled. Basic event detection and the existing VEGAS export remain supported.
 
 ## BlockFront match API update (2026-10-20)
 

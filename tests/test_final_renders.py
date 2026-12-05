@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 import logging
@@ -5,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 
+from bf_highlight.config import PROJECT_RELATIVE_OUTPUTS
 from bf_highlight.db import connect, upsert_video
 from bf_highlight.final_renders import list_final_renders, scan_final_renders
 from bf_highlight.review.app import create_app
@@ -64,6 +66,29 @@ class FinalRenderTests(unittest.TestCase):
                 candidates = list_final_renders(db, 1)
                 self.assertEqual({str(first.resolve()), str(second.resolve()), str(third.resolve())}, {row["path"] for row in candidates})
                 self.assertTrue(all(row["state"] == "candidate" and row["duration"] == 12 for row in candidates))
+            finally:
+                db.close()
+
+    def test_scan_resolves_project_relative_render_and_linked_vegas_folders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = [root / "work" / folder / "out.mp4" for folder in ("renders", "edit")]
+            for media in files:
+                media.parent.mkdir(parents=True)
+                media.write_bytes(b"fixture")
+            db = connect(root / "test.sqlite")
+            try:
+                db.execute(
+                    "UPDATE projects SET work_dir=?, render_dirs=?, vegas_project_path=?, settings_json=? WHERE id=1",
+                    ("work", "renders", "edit/project.veg", json.dumps({PROJECT_RELATIVE_OUTPUTS: True})),
+                )
+                db.commit()
+                config = {"_root": str(root), "paths": {"ffprobe": "ffprobe"}}
+                result = scan_final_renders(db, config, 1, now=10)
+                self.assertEqual(2, result["checking"])
+                self.assertEqual({str(media.resolve()) for media in files}, {
+                    row["path"] for row in list_final_renders(db, 1)
+                })
             finally:
                 db.close()
 
