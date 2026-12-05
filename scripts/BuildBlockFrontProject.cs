@@ -227,12 +227,14 @@ public class EntryPoint
             if (mainIndex < 0)
                 mainIndex = clip.Layers[0].Name == "Layout background" ? 1 : 0;
 
-            var usedSlots = new HashSet<int>();
+            // Keep this check within the collection types exposed by the VEGAS script host.
+            var usedSlots = new List<int>();
             for (int j = 0; j < clip.Layers.Count; j++)
             {
                 VegasLayer layer = clip.Layers[j];
                 int slot = layer.TrackSlot ?? (layer.Name == "Layout background" ? backgroundSlot : j - mainIndex);
-                if (!usedSlots.Add(slot)) throw new FormatException("Duplicate track slot in assembly clip.");
+                if (usedSlots.Contains(slot)) throw new FormatException("Duplicate track slot in assembly clip.");
+                usedSlots.Add(slot);
                 layer.TrackSlot = slot;
                 string name = layer.Name;
                 if (laneNames.ContainsKey(slot))
