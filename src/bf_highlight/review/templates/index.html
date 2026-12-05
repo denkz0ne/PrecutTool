@@ -1444,17 +1444,34 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
   <header class="layout-toolbar"><h2 id="layoutTitle">Layout editor</h2><div class="layout-bar"><select id="layoutPresetList" aria-label="Layout preset"></select><button id="layoutNew" type="button">New</button><button id="layoutUndo" type="button" disabled>Undo</button><button id="layoutRedo" type="button" disabled>Redo</button><button id="layoutSave" class="primary" type="button">Save</button><button id="layoutArchive" type="button">Archive</button><button id="layoutClose" type="button">Close</button></div></header>
   <div class="layout-work">
     <div class="layout-previews">
-      <section><h3>Source crop</h3><canvas id="layoutSource" width="640" height="360"></canvas><label class="layout-frame-control">Sample frame <input id="layoutFrameSeek" type="range" min="0" max="1000" value="0"><output id="layoutFrameTime">00:00</output></label></section>
+      <section><h3>Source crop</h3><canvas id="layoutSource" width="640" height="360"></canvas><label class="layout-frame-control">Sample frame <input id="layoutFrameSeek" type="range" min="0" max="1000" value="0"><output id="layoutFrameTime">00:00</output></label>
+        <fieldset id="layoutSourceControls">
+          <legend>Source crop</legend>
+          <div class="layout-bar">
+            <label>Width (px) <input id="layoutSourceWidth" type="number" min="1" step="any"></label>
+            <label>Height (px) <input id="layoutSourceHeight" type="number" min="1" step="any"></label>
+          </div>
+          <fieldset><legend>Source aspect</legend><div class="layout-aspect-buttons"><button type="button" data-layout-aspect="1:1" aria-pressed="false">1:1</button><button type="button" data-layout-aspect="4:3" aria-pressed="false">4:3</button><button type="button" data-layout-aspect="16:9" aria-pressed="false">16:9</button><button type="button" data-layout-aspect="2:3" aria-pressed="false">2:3</button></div></fieldset>
+          <div class="layout-bar" role="group" aria-label="Align source crop">
+            <button id="layoutSourceLeft" type="button">Left</button>
+            <button id="layoutSourceCenter" type="button">Center</button>
+            <button id="layoutSourceRight" type="button">Right</button>
+          </div>
+        </fieldset>
+      </section>
       <section><h3>Output</h3><canvas id="layoutOutput" width="240" height="426"></canvas></section>
     </div>
     <section class="layout-fields">
       <label>Name <input id="layoutName" maxlength="80"></label>
-      <div class="layout-bar"><label>Width <input id="layoutWidth" type="number" min="16" max="8192"></label><label>Height <input id="layoutHeight" type="number" min="16" max="8192"></label><button id="layoutOrientation" type="button">Portrait</button></div>
+      <div class="layout-bar"><label>Width <input id="layoutWidth" type="number" min="16" max="8192"></label><label>Height <input id="layoutHeight" type="number" min="16" max="8192"></label></div>
+      <div class="layout-orientation" role="group" aria-label="Canvas orientation"><button id="layoutPortrait" type="button" aria-pressed="false">▯ Portrait</button><button id="layoutLandscape" type="button" aria-pressed="false">▭ Landscape</button></div>
       <label>Background <select id="layoutBackground"><option value="black">Black</option><option value="main_fill">MAIN fill</option><option value="main_blur">MAIN blur</option></select></label>
-      <label>Layer <select id="layoutLayerList"></select></label>
-      <div class="layout-bar"><button id="layoutAdd" type="button">Add overlay</button><button id="layoutRemove" type="button">Remove</button></div>
-      <label>Layer name <input id="layoutLayerName" maxlength="80"></label>
-      <fieldset><legend>Source aspect</legend><div class="layout-aspect-buttons"><button type="button" data-layout-aspect="1:1" aria-pressed="false">1:1</button><button type="button" data-layout-aspect="4:3" aria-pressed="false">4:3</button><button type="button" data-layout-aspect="16:9" aria-pressed="false">16:9</button><button type="button" data-layout-aspect="2:3" aria-pressed="false">2:3</button></div></fieldset>
+      <section class="layout-layer-panel" aria-label="Layers">
+        <div class="layout-layer-header"><h3>Layers</h3><button id="layoutAdd" type="button">+ Add layer</button></div>
+        <ul id="layoutLayerList" class="layout-layer-list" aria-label="Layers, top to bottom"></ul>
+        <div class="layout-bar"><button id="layoutFront" type="button" title="Move selected layer up">↑ Move up</button><button id="layoutBack" type="button" title="Move selected layer down">↓ Move down</button></div>
+      </section>
+      <fieldset id="layoutLayerControls"><legend>Selected layer</legend>
       <label>Fit <select id="layoutFit"><option value="contain">Contain</option><option value="cover">Cover</option><option value="stretch">Stretch to canvas</option></select></label>
       <label>Opacity <input id="layoutOpacity" type="range" min="0" max="1" step="0.01"></label>
       <fieldset>
@@ -1469,7 +1486,7 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
       </fieldset>
       <label class="layout-snap"><input id="layoutSnap" type="checkbox"> Snap to nearest layer</label>
       <div class="layout-bar"><span>Align selected layer</span><button id="layoutAlignLeft" type="button">Left</button><button id="layoutAlignCenter" type="button">Center</button><button id="layoutAlignRight" type="button">Right</button></div>
-      <div class="layout-bar"><button id="layoutBack" type="button">Send back</button><button id="layoutFront" type="button">Bring forward</button></div>
+      </fieldset>
     </section>
   </div>
   <p id="layoutStatus" role="status"></p>
