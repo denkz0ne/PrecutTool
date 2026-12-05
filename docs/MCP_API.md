@@ -48,7 +48,7 @@ MCP listens on loopback. The server does not upload media or project data. A sep
 | Inspect active database and managed backups | `list_database_files` |
 | Query the active database, a managed backup or an explicit local SQLite file | `query_database` |
 | Execute one write or schema statement against an explicit local SQLite file | `execute_database_sql` |
-| Apply a transaction containing up to 100 parameterized statements | `execute_database_batch` |
+| Apply a transaction containing multiple parameterized statements | `execute_database_batch` |
 | Restore a backup, clear temporary cache, reveal an item or restart the app | `restore_database_backup`, `clear_temporary_cache`, `reveal_library_item`, `restart_application` |
 | Read bounded application-log ranges | `list_application_logs`, `read_application_log` |
 
