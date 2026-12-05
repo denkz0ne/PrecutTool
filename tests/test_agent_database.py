@@ -60,6 +60,20 @@ def test_mutation_rejects_transaction_controls(tmp_path):
         execute_database_sql(database, backups, "PRAGMA writable_schema=ON", [])
 
 
+def test_write_authorizer_blocks_attached_databases_even_after_comments(tmp_path):
+    database, backups = make_database(tmp_path)
+    external = tmp_path / "external.sqlite"
+    with pytest.raises(ValueError, match="failed and was rolled back"):
+        execute_database_sql(
+            database,
+            backups,
+            "-- a comment must not bypass SQLite's write authorizer\nATTACH DATABASE ? AS external",
+            [str(external)],
+        )
+    assert not external.exists()
+    assert query_database(database, backups, "SELECT COUNT(*) AS count FROM clips", [], None, 10)["rows"] == [{"count": 1}]
+
+
 def test_database_file_listing_reports_integrity(tmp_path):
     database, backups = make_database(tmp_path)
     result = list_database_files(database, backups)
