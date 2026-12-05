@@ -238,16 +238,25 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
             database_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
             limit: Annotated[int, Field(ge=1, le=10000)] = 1000,
         ) -> dict[str, Any]:
-            """Run one read-only SQLite query against the active database or an application backup."""
+            """Run one read-only query on the active database or an explicitly supplied local SQLite file."""
             return _invoke(database["query"], sql, parameters or [], database_path, limit)
 
         @server.tool()
         def execute_database_sql(
             sql: Annotated[str, Field(min_length=1, max_length=20000)],
             parameters: list[Any] | None = None,
+            database_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
         ) -> dict[str, Any]:
-            """Execute one explicit SQLite write/schema statement on the active database after creating a verified backup. Transactions and unsafe PRAGMAs are rejected."""
-            return _invoke(database["execute"], sql, parameters or [])
+            """Execute one SQLite write or schema statement after backing up the selected database."""
+            return _invoke(database["execute"], sql, parameters or [], database_path)
+
+        @server.tool()
+        def execute_database_batch(
+            statements: list[dict[str, Any]],
+            database_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
+        ) -> dict[str, Any]:
+            """Execute up to 100 parameterized SQLite statements atomically after backing up the selected database."""
+            return _invoke(database["execute_batch"], statements, database_path)
 
     if host:
         @server.tool()
