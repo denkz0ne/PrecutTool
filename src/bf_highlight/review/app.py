@@ -32,6 +32,8 @@ from ..config import (
 )
 from .export_assembly import AssemblyDraft, install_assembly_routes, manifest_signature, resolve_assembly, trim_assembly_clip
 from .local_agent import MCP_MOUNT, MCP_PATH, build_local_agent
+from .project_sources import move_sources
+from .agent_operations import app_operation_dispatcher
 from .layout_presets import install_layout_routes
 from .. import __version__
 from ..blockfront_matches import fetch_vuis_matches, find_match_candidates, unique_trusted_match_candidate
@@ -1591,7 +1593,7 @@ def create_app(config: dict) -> FastAPI:
                 FROM videos v
                 LEFT JOIN highlights h ON h.video_id = v.id
                 GROUP BY v.id
-                ORDER BY v.path
+                ORDER BY (julianday(v.recording_time_utc) IS NULL), julianday(v.recording_time_utc), v.path, v.id
                 """
             ).fetchall()
             result = [
@@ -2044,8 +2046,8 @@ def create_app(config: dict) -> FastAPI:
     attach_navigation_routes(app, config)
     if mcp_token:
         permissions = set(os.environ.get("PRECUTTOOL_MCP_PERMISSIONS", "").split(","))
-        if permissions - {"", "editor", "preview", "developer"}:
-            raise ValueError("Invalid MCP permission. Expected editor, preview or developer.")
+        if permissions - {"", "editor", "preview", "developer", "management"}:
+            raise ValueError("Invalid MCP permission. Expected editor, preview, developer or management.")
 
         def agent_trim(project_id, clip_id, bounds):
             db = conn()
@@ -2055,6 +2057,15 @@ def create_app(config: dict) -> FastAPI:
                     result = trim_assembly_clip(db, project_id, clip_id, bounds)
                 export_master(db, project_path(config, config["paths"]["export_json"]))
                 add_activity_log(db, f"Local agent trimmed clip {clip_id} in project {project_id}.")
+                return result
+            finally:
+                db.close()
+
+        def agent_move_sources(target_project_id, request):
+            db = conn()
+            try:
+                result = move_sources(db, target_project_id, request)
+                add_activity_log(db, f"Local agent moved {len(result['items'])} videos to project {target_project_id}.")
                 return result
             finally:
                 db.close()
@@ -2117,7 +2128,14 @@ def create_app(config: dict) -> FastAPI:
 
         agent_app, lifespan = build_local_agent(
             projects, highlights, detection_queue_status, videos, source_events, layouts, assemblies,
-            editor={"trim": agent_trim, "detect": detect, "cancel": cancel_detect, "flag": flag_highlight} if "editor" in permissions else None,
+            editor={
+                "trim": agent_trim, "detect": detect, "cancel": cancel_detect, "flag": flag_highlight,
+            } if "editor" in permissions else None,
+            management={
+                "move_sources": agent_move_sources,
+                "relink": lambda video_id, path: relink_video(video_id, RelinkVideoRequest(path=path)),
+                "dispatch": app_operation_dispatcher(app, desktop_token),
+            } if "management" in permissions else None,
             thumbnail=agent_thumbnail if "preview" in permissions else None,
             doctor=agent_diagnostics if "developer" in permissions else None,
             performance={"read": agent_read_processing, "update": agent_update_processing} if "developer" in permissions else None,
