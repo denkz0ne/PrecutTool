@@ -3,6 +3,7 @@ const desktopIcons = {
   projects: "M3 6h6l2 2h10v12H3z",
   review: "M7 4l13 8-13 8z",
   export: "M12 15V3m-5 5 5-5 5 5M4 14v7h16v-7",
+  layouts: "M3 4h18v16H3z M8 4v16 M8 10h13",
   settings:
     "M9 3h6l1 4 4 1v6l-4 1-1 5H9l-1-5-4-1V8l4-1z M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
 };
@@ -24,12 +25,13 @@ if (
 )
   desktopProfile = {};
 desktopProfile.projects ||= {};
-let desktopWorkspace = ["review", "projects", "export", "settings"].includes(
+let desktopWorkspace = ["review", "projects", "export", "settings", "layouts"].includes(
     desktopProfile.workspace,
   )
     ? desktopProfile.workspace
     : "review",
   settingsCategory = desktopProfile.settingsCategory || "matches";
+let layoutReturnWorkspace = "review";
 let desktopContextReady = false;
 let desktopRestoredProject = null,
   desktopRestoring = false,
@@ -212,17 +214,24 @@ function applyDesktopScale() {
   app.style.setProperty("--clip-pane-height", `${tableHeight / 12}rem`);
 }
 function setWorkspace(name) {
+  if (!["review", "projects", "export", "settings", "layouts"].includes(name)) return;
   rememberReview();
   player.pause();
+  if (name === "layouts" && desktopWorkspace !== "layouts")
+    layoutReturnWorkspace = desktopWorkspace;
+  if (desktopWorkspace === "layouts" && name !== "layouts")
+    window.deactivateLayoutWorkspace?.();
   desktopWorkspace = name;
   app.classList.remove(
     "project-mode",
     "settings-mode",
     "export-mode",
+    "layout-mode",
     "compact-media-open",
     "compact-inspector-open",
   );
-  if (name !== "review")
+  if (name === "layouts") app.classList.add("layout-mode");
+  else if (name !== "review")
     app.classList.add(`${name === "projects" ? "project" : name}-mode`);
   document.getElementById("projectList").hidden = name !== "projects";
   document.getElementById("projectListHeader").hidden = name !== "projects";
@@ -230,6 +239,7 @@ function setWorkspace(name) {
   syncRailButtons();
   render();
   storeDesktopProfile();
+  if (name === "layouts") window.activateLayoutWorkspace?.();
   if (name === "projects") autoRefreshProjectRenders();
   if (name === "export") renderExportWorkspace();
 }
@@ -237,6 +247,7 @@ syncRailButtons = function () {
   showLeft.classList.toggle("active", desktopWorkspace === "review");
   showProject.classList.toggle("active", desktopWorkspace === "projects");
   showSettings.classList.toggle("active", desktopWorkspace === "settings");
+  document.getElementById("showLayouts").classList.toggle("active", desktopWorkspace === "layouts");
   document
     .getElementById("showExport")
     .classList.toggle("active", desktopWorkspace === "export");
@@ -245,6 +256,7 @@ syncRailButtons = function () {
     showProject,
     showSettings,
     document.getElementById("showExport"),
+    document.getElementById("showLayouts"),
   ].forEach((button) =>
     button.setAttribute(
       "aria-current",
@@ -294,11 +306,15 @@ function buildDesktopWorkspaces() {
   exportNav.className = "rail-button";
   exportNav.innerHTML = `<span class="rail-icon">${desktopIcon("export")}</span><span>Export</span>`;
   const layoutNav = document.getElementById("showLayouts");
+  layoutNav.type = "button";
+  layoutNav.className = "rail-button";
+  layoutNav.innerHTML = `<span class="rail-icon">${desktopIcon("layouts")}</span><span>Layouts</span>`;
   navigation.replaceChildren(showProject, showLeft, exportNav, layoutNav, showSettings);
   showProject.onclick = () => setWorkspace("projects");
   showLeft.onclick = () => setWorkspace("review");
   showSettings.onclick = () => setWorkspace("settings");
   exportNav.onclick = () => setWorkspace("export");
+  layoutNav.onclick = () => setWorkspace("layouts");
   showRight.className = "pane-toggle";
   showRight.innerHTML = "Inspector";
   showRight.onclick = () => toggleCompactDrawer("inspector");
@@ -1525,6 +1541,9 @@ manageDetections.onclick = async () => {
   await refreshDetectionState();
 };
 
+window.setDesktopWorkspace = setWorkspace;
+window.leaveLayoutWorkspace = () =>
+  setWorkspace(layoutReturnWorkspace === "layouts" ? "review" : layoutReturnWorkspace);
 setWorkspace(desktopWorkspace);
 applyDesktopScale();
 (async () => {
