@@ -2045,10 +2045,6 @@ def create_app(config: dict) -> FastAPI:
     from .navigation_preferences import attach_navigation_routes
     attach_navigation_routes(app, config)
     if mcp_token:
-        permissions = set(os.environ.get("PRECUTTOOL_MCP_PERMISSIONS", "").split(","))
-        if permissions - {"", "editor", "preview", "developer", "management"}:
-            raise ValueError("Invalid MCP permission. Expected editor, preview, developer or management.")
-
         def agent_trim(project_id, clip_id, bounds):
             db = conn()
             try:
@@ -2088,21 +2084,67 @@ def create_app(config: dict) -> FastAPI:
                 preview_limit.release()
 
         def agent_diagnostics():
-            ffmpeg = config["paths"].get("ffmpeg", "ffmpeg")
+            from .. import __version__ as package_version
+            database_path = Path(db_path).resolve()
+            try:
+                db = conn()
+                try:
+                    integrity = db.execute("PRAGMA quick_check").fetchone()[0]
+                    project_count = db.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+                    source_count = db.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
+                    clip_count = db.execute("SELECT COUNT(*) FROM highlights").fetchone()[0]
+                    active_exports = db.execute(
+                        "SELECT COUNT(*) FROM vegas_export_jobs WHERE state='started'"
+                    ).fetchone()[0]
+                finally:
+                    db.close()
+                database_error = None
+            except sqlite3.DatabaseError as error:
+                integrity = "error"
+                project_count = source_count = clip_count = active_exports = None
+                database_error = str(error)
+            try:
+                free_bytes = shutil.disk_usage(database_path.parent).free
+            except OSError:
+                free_bytes = None
+            ffmpeg = config.get("paths", {}).get("ffmpeg", "ffmpeg")
+            queue = detection_snapshot()
             return {
-                "version": __version__, "platform": platform.system(),
+                "version": package_version,
+                "python": platform.python_version(),
+                "platform": platform.platform(),
+                "application_root": str(ROOT),
+                "data_root": str(database_path.parent),
+                "database": {
+                    "path": str(database_path),
+                    "integrity": integrity,
+                    "error": database_error,
+                    "project_count": project_count,
+                    "source_count": source_count,
+                    "clip_count": clip_count,
+                    "active_exports": active_exports,
+                    "disk_free_bytes": free_bytes,
+                },
                 "detector_version": DETECTOR_VERSION,
-                "ffmpeg_found": bool(shutil.which(str(ffmpeg)) or Path(ffmpeg).is_file()),
+                "ffmpeg": {
+                    "configured_path": str(ffmpeg),
+                    "resolved_path": shutil.which(str(ffmpeg)) or (str(Path(ffmpeg).resolve()) if Path(ffmpeg).is_file() else None),
+                    "available": bool(shutil.which(str(ffmpeg)) or Path(ffmpeg).is_file()),
+                },
                 "logical_processors": os.cpu_count(),
                 "processing": processing_status(),
                 "detection_queue": detection_queue_status(),
+                "detection_jobs": list(queue.values()),
             }
 
         def agent_processing_scope(video_id):
             from ..workflow_preferences import detection_config
             db = conn()
             try:
-                video = db.execute("SELECT project_id, video_codec, width, height FROM videos WHERE id=?", (video_id,)).fetchone()
+                video = db.execute(
+                    "SELECT project_id, video_codec, width, height FROM videos WHERE id=?",
+                    (video_id,),
+                ).fetchone()
                 if not video:
                     raise HTTPException(404, "Video not found.")
                 cfg = detection_config(db, config, video["project_id"])
@@ -2117,8 +2159,11 @@ def create_app(config: dict) -> FastAPI:
         def agent_update_processing(video_id, revision, options):
             from ..processing_policy import DecodeOptions
             from ..processing_profile import set_processing_override
-            result = set_processing_override(*agent_processing_scope(video_id), revision,
-                                             DecodeOptions(**options.model_dump()) if options else None)
+            result = set_processing_override(
+                *agent_processing_scope(video_id),
+                revision,
+                DecodeOptions(**options.model_dump()) if options else None,
+            )
             db = conn()
             try:
                 add_activity_log(db, f"Local agent updated the processing profile for video {video_id}.")
@@ -2126,19 +2171,82 @@ def create_app(config: dict) -> FastAPI:
                 db.close()
             return result
 
+        def agent_list_logs():
+            db = conn()
+            try:
+                count = db.execute("SELECT COUNT(*) FROM activity_logs").fetchone()[0]
+            finally:
+                db.close()
+            return {"items": [{"name": "activity", "kind": "database", "records": count}]}
+
+        def agent_read_log(name, offset, limit):
+            if name != "activity":
+                raise ValueError("Unknown application log name. Call list_application_logs first.")
+            db = conn()
+            try:
+                rows = db.execute(
+                    "SELECT id, created_at, message FROM activity_logs ORDER BY id DESC LIMIT ? OFFSET ?",
+                    (limit, offset),
+                ).fetchall()
+                return {"name": name, "offset": offset, "items": [dict(row) for row in rows]}
+            finally:
+                db.close()
+
+        from .agent_database import execute_database_sql, list_database_files, query_database
+
+        backup_path = db_path.parent / "backups"
+        database_tools = {
+            "list_files": lambda: list_database_files(db_path, backup_path),
+            "query": lambda sql, parameters, selected_path, limit: query_database(
+                db_path, backup_path, sql, parameters, selected_path, limit
+            ),
+            "execute": lambda sql, parameters: execute_database_sql(
+                db_path, backup_path, sql, parameters
+            ),
+        }
+
+        async def agent_host(action, arguments):
+            bridge_url = os.environ.get("PRECUTTOOL_HOST_BRIDGE_URL", "")
+            bridge_token = os.environ.get("PRECUTTOOL_HOST_BRIDGE_TOKEN", "")
+            if not bridge_url or not bridge_token:
+                raise ValueError("The desktop host bridge is unavailable in this session.")
+            import httpx
+            async with httpx.AsyncClient(timeout=180) as client:
+                response = await client.post(
+                    bridge_url,
+                    json={"action": action, "arguments": arguments},
+                    headers={"Authorization": f"Bearer {bridge_token}"},
+                )
+            try:
+                result = response.json()
+            except ValueError:
+                result = {"detail": response.text[:1000]}
+            if not response.is_success:
+                raise ValueError(result.get("detail", "Desktop host operation failed."))
+            return result
+
+        agent_dispatch = app_operation_dispatcher(app, desktop_token)
         agent_app, lifespan = build_local_agent(
             projects, highlights, detection_queue_status, videos, source_events, layouts, assemblies,
             editor={
-                "trim": agent_trim, "detect": detect, "cancel": cancel_detect, "flag": flag_highlight,
-            } if "editor" in permissions else None,
+                "trim": agent_trim,
+                "detect": detect,
+                "cancel": cancel_detect,
+                "flag": flag_highlight,
+            },
             management={
                 "move_sources": agent_move_sources,
-                "relink": lambda video_id, path: relink_video(video_id, RelinkVideoRequest(path=path)),
-                "dispatch": app_operation_dispatcher(app, desktop_token),
-            } if "management" in permissions else None,
-            thumbnail=agent_thumbnail if "preview" in permissions else None,
-            doctor=agent_diagnostics if "developer" in permissions else None,
-            performance={"read": agent_read_processing, "update": agent_update_processing} if "developer" in permissions else None,
+                "relink": lambda video_id, path: relink_video(
+                    video_id, RelinkVideoRequest(path=path)
+                ),
+                **agent_dispatch,
+            },
+            thumbnail=agent_thumbnail,
+            doctor=agent_diagnostics,
+            performance={"read": agent_read_processing, "update": agent_update_processing},
+            database=database_tools,
+            host=agent_host,
+            logs={"list": agent_list_logs, "read": agent_read_log},
         )
         review_lifespan = app.router.lifespan_context
 
