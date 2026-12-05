@@ -79,6 +79,14 @@ def test_assembly_manifest_uses_verified_order_and_exact_geometry(tmp_path):
         box = {"x": 0, "y": 0, "width": 1, "height": 1}
         preset = {"name": "Portrait", "width": 1080, "height": 1920, "layers": [
             {"id": "m", "name": "MAIN", "role": "main", "source": box, "destination": box},
+            {"id": "hud", "name": "HUD", "role": "overlay", "fit": "stretch",
+             "source": {"x": 0.25, "y": 0, "width": 0.25, "height": 0.25},
+             "destination": {"x": -0.1, "y": 0.1, "width": 0.5, "height": 0.2}},
+            {"id": "detail", "name": "Detail", "role": "overlay", "fit": "contain",
+             "source": {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.25},
+             "destination": {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.2}},
+            {"id": "hidden", "name": "Hidden", "role": "overlay", "enabled": False,
+             "locked": True, "source": box, "destination": box},
         ]}
         with TestClient(app) as client:
             response = client.post("/api/layouts", json=preset)
@@ -93,12 +101,18 @@ def test_assembly_manifest_uses_verified_order_and_exact_geometry(tmp_path):
             assert preview.json()["plan_id"] == manifest_signature(manifest)
             clip = manifest["clips"][0]
             assert clip["timeline_start"] == 0 and clip["timeline_end"] == 4
-            assert clip["layers"][-1]["source"]["width"] == 1920
-            assert clip["layers"][-1]["destination"]["width"] == 1080
+            assert clip["source"] == str(source)
+            assert [layer["id"] for layer in clip["layers"]] == ["m", "hud", "detail"]
+            assert clip["layers"][0]["source"]["width"] == 1920
+            assert clip["layers"][0]["destination"]["width"] == 1080
+            assert clip["layers"][1]["source"] == {"x": 480, "y": 0, "width": 480, "height": 270}
+            assert clip["layers"][1]["destination"]["x"] == -108
+            assert preview.json()["items"][0]["layers"][1]["destination"]["x"] == 0
             path = tmp_path / "native.json"
             path.write_text(json.dumps(manifest), encoding="utf-8")
             rows = write_vegas_manifest(path).read_text(encoding="utf-8").splitlines()
-            assert any(row.startswith("LAYER\t0\t") for row in rows)
+            assert sum(row.startswith("CLIP\t") for row in rows) == 1
+            assert sum(row.startswith("LAYER\t0\t") for row in rows) == 3
             assert any(row.startswith("MARKER\t0\t1.0\t9.0\t") for row in rows)
             source.write_bytes(b"replaced fixture")
             assert manifest_signature(resolve_assembly(db, 1, draft, include_manifest=True)) != preview.json()["plan_id"]
