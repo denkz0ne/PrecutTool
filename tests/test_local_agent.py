@@ -87,7 +87,7 @@ def test_authenticated_tools_expose_full_application_control(config, monkeypatch
             "get_processing_diagnostics", "move_project_sources", "relink_source",
             "list_app_operations", "run_app_operation", "call_application_api",
             "get_processing_profile", "update_processing_profile", "list_database_files",
-            "query_database", "execute_database_sql", "restore_database_backup",
+            "query_database", "execute_database_sql", "execute_database_batch", "restore_database_backup",
             "clear_temporary_cache", "reveal_library_item", "restart_application",
             "list_application_logs", "read_application_log",
         }
@@ -177,6 +177,24 @@ def test_authenticated_tools_expose_full_application_control(config, monkeypatch
             "sql": "UPDATE highlights SET notes=? WHERE id=?", "parameters": ["edited by MCP", first],
         }})
         assert Path(changed["structuredContent"]["backup_path"]).is_file()
+
+        external_database = Path(config["_root"]) / "external.sqlite"
+        with sqlite3.connect(external_database) as external:
+            external.execute("CREATE TABLE notes (value TEXT)")
+        batch = rpc("tools/call", {"name": "execute_database_batch", "arguments": {
+            "database_path": str(external_database),
+            "statements": [
+                {"sql": "INSERT INTO notes VALUES (?)", "parameters": ["one"]},
+                {"sql": "INSERT INTO notes VALUES (?)", "parameters": ["two"]},
+            ],
+        }})
+        assert Path(batch["structuredContent"]["backup_path"]).is_file()
+        assert len(batch["structuredContent"]["statements"]) == 2
+        external_query = rpc("tools/call", {"name": "query_database", "arguments": {
+            "database_path": str(external_database),
+            "sql": "SELECT value FROM notes ORDER BY value",
+        }})
+        assert [row["value"] for row in external_query["structuredContent"]["rows"]] == ["one", "two"]
         assert rpc("tools/call", {"name": "list_application_logs", "arguments": {}})["structuredContent"]["items"][0]["name"] == "activity"
         diagnostics = rpc("tools/call", {"name": "get_processing_diagnostics", "arguments": {}})
         assert diagnostics["structuredContent"]["database"]["integrity"] == "ok"
