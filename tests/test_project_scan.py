@@ -1,10 +1,11 @@
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from bf_highlight.db import connect
-from bf_highlight.review.app import enqueue_detection_job, project_scan_sources, scan_project_media, video_source_roots
+from bf_highlight.review.app import enqueue_detection_job, project_scan_sources, scan_path_key, scan_project_media, video_source_roots
 import queue
 import threading
 
@@ -45,6 +46,25 @@ class ProjectScanTests(unittest.TestCase):
                 self.assertEqual([minecraft], video_source_roots(db, {"paths": {"sources": [str(root / "legacy")]}} , video_id))
             finally:
                 db.close()
+
+    @unittest.skipUnless(os.name == "nt", "mapped-drive path resolution is Windows-specific")
+    def test_mapped_drive_and_unc_path_share_one_scan_identity(self):
+        mapped = Path(r"Z:\captures\round1.mp4")
+        unc = Path(r"\\nas\videos\captures\round1.mp4")
+        path_class = type(mapped)
+        original_resolve = path_class.resolve
+
+        def resolve_mapped_anchor(path, *args, **kwargs):
+            if path.drive.upper() == "Z:":
+                return path_class(r"\\nas\videos")
+            return original_resolve(path, *args, **kwargs)
+
+        with patch.object(path_class, "resolve", resolve_mapped_anchor):
+            resolved_anchors = {}
+            self.assertEqual(
+                scan_path_key(mapped, resolved_anchors),
+                scan_path_key(unc, resolved_anchors),
+            )
 
     def test_scan_project_media_adds_new_videos_from_folder(self):
         with TemporaryDirectory() as tmp:
