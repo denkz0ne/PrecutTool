@@ -243,7 +243,7 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
 
         @server.tool()
         def execute_database_sql(
-            sql: Annotated[str, Field(min_length=1, max_length=20000)],
+            sql: Annotated[str, Field(min_length=1)],
             parameters: list[Any] | None = None,
             database_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
         ) -> dict[str, Any]:
