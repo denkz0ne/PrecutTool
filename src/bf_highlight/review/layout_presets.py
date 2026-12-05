@@ -61,6 +61,7 @@ class LayoutLayer(BaseModel):
     anchor: tuple[Unit, Unit] = (0.5, 0.5)
     opacity: Unit = 1
     enabled: bool = True
+    locked: bool = False
     source_aspect: Literal["free", "1:1", "4:3", "16:9", "2:3"] = Field(default="free", alias="sourceAspect")
     scale_basis: Literal["source_pixels"] | None = Field(default=None, alias="scaleBasis")
     destination_scale: Annotated[float, Field(ge=0.01, le=400, allow_inf_nan=False)] = Field(default=100, alias="destinationScale")
