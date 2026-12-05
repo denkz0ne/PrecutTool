@@ -1452,6 +1452,10 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
             <label>Width (px) <input id="layoutSourceWidth" type="number" min="1" step="any"></label>
             <label>Height (px) <input id="layoutSourceHeight" type="number" min="1" step="any"></label>
           </div>
+          <div class="layout-bar">
+            <label>X Center (px) <input id="layoutSourceCenterX" type="number" min="0" step="any"></label>
+            <label>Y Center (px) <input id="layoutSourceCenterY" type="number" min="0" step="any"></label>
+          </div>
           <fieldset><legend>Source aspect</legend><div class="layout-aspect-buttons"><button type="button" data-layout-aspect="1:1" aria-pressed="false">1:1</button><button type="button" data-layout-aspect="4:3" aria-pressed="false">4:3</button><button type="button" data-layout-aspect="16:9" aria-pressed="false">16:9</button><button type="button" data-layout-aspect="2:3" aria-pressed="false">2:3</button></div></fieldset>
           <div class="layout-bar" role="group" aria-label="Align source crop">
             <button id="layoutSourceLeft" type="button">Left</button>
