@@ -1154,6 +1154,7 @@ function addMcpSettings() {
     <label class="settings-row"><input type="checkbox" id="mcpEditor"> Allow clip trimming and detection queue control</label>
     <label class="settings-row"><input type="checkbox" id="mcpPreview"> Allow image access to registered video sources</label>
     <label class="settings-row"><input type="checkbox" id="mcpDeveloper"> Allow access to processing diagnostics</label>
+    <label class="settings-row"><input type="checkbox" id="mcpManagement"> Allow project management, relinking and VEGAS export</label>
     <div class="actions">
       <button type="button" id="saveMcp" disabled>Save MCP preferences</button>
       <button type="button" id="rotateMcp" disabled>Rotate token</button>
@@ -1162,10 +1163,10 @@ function addMcpSettings() {
     <p role="status" id="mcpStatus">Reading local MCP state…</p>`;
   settingsView.querySelector(".settings-section")?.before(section);
   const el = (id) => section.querySelector("#" + id);
-  const inputs = ["mcpEnabled", "mcpEditor", "mcpPreview", "mcpDeveloper"].map(el);
+  const inputs = ["mcpEnabled", "mcpEditor", "mcpPreview", "mcpDeveloper", "mcpManagement"].map(el);
   function paint(state) {
     inputs.forEach((input, index) => {
-      input.checked = [state.enabled, state.editor, state.preview, state.developer][index];
+      input.checked = [state.enabled, state.editor, state.preview, state.developer, state.management][index];
       input.disabled = state.externallyConfigured;
     });
     el("saveMcp").disabled = state.externallyConfigured;
@@ -1179,8 +1180,8 @@ function addMcpSettings() {
   const fail = (error) => { el("mcpStatus").textContent = error.message; };
   async function save(rotate) {
     try {
-      const [enabled, editor, preview, developer] = inputs.map(input => input.checked);
-      paint(await desktop.saveMcpPreferences({ enabled, editor, preview, developer, rotate }));
+      const [enabled, editor, preview, developer, management] = inputs.map(input => input.checked);
+      paint(await desktop.saveMcpPreferences({ enabled, editor, preview, developer, management, rotate }));
     } catch (error) { fail(error); }
   }
   el("saveMcp").onclick = () => save(false);

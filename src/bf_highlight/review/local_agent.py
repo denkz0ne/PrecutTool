@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .export_assembly import AssemblyDraft, AssemblyTrim
 from .layout_presets import LayoutPreset, PresetEdit
+from .project_sources import ProjectSourceMove
+from .agent_operations import operation_catalog
 
 from .. import __version__
 
@@ -42,13 +44,15 @@ class DecodeOverride(BaseModel):
     adapter: Annotated[int, Field(ge=0, le=31, strict=True)] | None = None
 
 
-def build_local_agent(projects, highlights, queue_status, videos, source_events, layouts, assemblies, *, editor=None, thumbnail=None, doctor=None, performance=None):
+def build_local_agent(projects, highlights, queue_status, videos, source_events, layouts, assemblies, *, editor=None, management=None, thumbnail=None, doctor=None, performance=None):
     from mcp.server import MCPServer
 
     server = MCPServer("PrecutTool")
     permissions = ["projects:read", "sources:read", "clips:read", "events:read", "detection:read", "layouts:read", "assemblies:read"]
     if editor:
         permissions.extend(("clips:trim", "detection:queue", "layouts:edit", "assemblies:edit"))
+    if management:
+        permissions.extend(("sources:relink", "projects:move_sources", "app:manage"))
     if performance:
         permissions.extend(("processing:read", "processing:override"))
     if doctor:
@@ -71,7 +75,7 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
     def list_sources(project_id: PositiveID, after_id: Cursor = 0, limit: PageSize = 25) -> Page:
         """List registered sources by ID. Duration is in seconds; local file paths are omitted."""
         fields = ("id", "project_id", "missing", "duration", "fps", "width", "height",
-                  "video_codec", "audio_codec", "clip_count", "review_status", "event_count")
+                  "video_codec", "audio_codec", "clip_count", "review_status", "event_count", "recording_time_utc", "recording_time_source")
         rows = (video for video in videos() if video["project_id"] == project_id)
         return _page(rows, after_id, limit, fields)
 
@@ -113,6 +117,44 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
     def read_assembly(project_id: PositiveID) -> AssemblyDraft:
         """Read a project’s saved ordered assembly draft without exporting."""
         return _invoke(assemblies["read"], project_id)
+
+    if management:
+        @server.tool()
+        def relink_source(video_id: PositiveID, replacement_path: Annotated[str, Field(min_length=1, max_length=1024)]) -> dict[str, Any]:
+            """Update the path of a missing source after validating its size and SHA-256. Keeps the same video and project."""
+            response = _invoke(management["relink"], video_id, replacement_path)
+            return {"ok": True, "video_id": json.loads(response.body)["video_id"]}
+
+        @server.tool()
+        def move_project_sources(target_project_id: PositiveID, move: ProjectSourceMove) -> dict[str, Any]:
+            """Move registered video records between projects, preserving media paths, clips, and events. Requires expected origin project IDs."""
+            return _invoke(management["move_sources"], target_project_id, move)
+
+        @server.tool()
+        def list_app_operations() -> dict[str, Any]:
+            """List the allowlisted desktop application operations supported by this management session."""
+            return operation_catalog()
+
+        @server.tool()
+        async def run_app_operation(
+            operation: Annotated[str, Field(min_length=1, max_length=80)],
+            project_id: PositiveID | None = None,
+            record_id: PositiveID | None = None,
+            proposal_id: PositiveID | None = None,
+            preset_id: PresetID | None = None,
+            preset_name: Annotated[str, Field(min_length=1, max_length=128)] | None = None,
+            preflight_token: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{32,128}$")] | None = None,
+            kind: Literal["video", "clip", "render", "project"] | None = None,
+            query: dict[str, str | int | float | bool] | None = None,
+            payload: dict[str, Any] | None = None,
+            confirm: bool = False,
+        ) -> dict[str, Any]:
+            """Use a listed app operation with the same validation as the desktop API."""
+            arguments = {"project_id": project_id, "record_id": record_id, "proposal_id": proposal_id,
+                         "preset_id": preset_id, "preset_name": preset_name,
+                         "preflight_token": preflight_token, "kind": kind}
+            supplied = {key: value for key, value in arguments.items() if value is not None}
+            return await management["dispatch"](operation, supplied, query, payload, confirm)
 
     if editor:
         @server.tool()

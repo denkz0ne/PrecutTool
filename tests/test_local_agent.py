@@ -33,7 +33,7 @@ def test_agent_transport_is_loopback_only(config, monkeypatch):
         create_app(config)
 
 
-@pytest.mark.parametrize('permission', ['', 'editor,preview,developer'])
+@pytest.mark.parametrize('permission', ['', 'editor,preview,developer,management'])
 def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch, tmp_path, permission):
     pytest.importorskip("mcp")
     desktop = "desktop-test-key"
@@ -85,7 +85,7 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
         if permission:
             expected |= {"trim_clip", "queue_detection", "cancel_detection", "preview_source_frame",
                          "create_layout_preset", "update_layout_preset", "save_assembly",
-                         "set_clip_review_flag", "get_processing_diagnostics",
+                         "set_clip_review_flag", "get_processing_diagnostics", "move_project_sources", "relink_source", "list_app_operations", "run_app_operation",
                          "get_processing_profile", "update_processing_profile"}
         assert {tool["name"] for tool in rpc("tools/list")["tools"]} == expected
         result = rpc("tools/call", {"name": "list_projects", "arguments": {}})
@@ -124,5 +124,64 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
                 **query, "expected_revision": 0, "options": {"threads": 10},
             }})
             assert result["isError"]
+            commands = rpc("tools/call", {"name": "list_app_operations", "arguments": {}})
+            assert "create_project" in commands["structuredContent"]
+            def operation(name, **kwargs):
+                return rpc("tools/call", {"name": "run_app_operation", "arguments": {"operation": name, **kwargs}})
+            created = operation("create_project")
+            assert not created.get("isError"), created
+            target_id = created["structuredContent"]["result"]["id"]
+            assert operation("delete_empty_project", project_id=target_id)["isError"]
+            assert operation("/api/settings")["isError"]
+            moved = rpc("tools/call", {"name": "move_project_sources", "arguments": {
+                "target_project_id": target_id,
+                "move": {"sources": [{"video_id": video_id, "expected_project_id": 1}]},
+            }})
+            assert not moved.get("isError"), moved
+            assert moved["structuredContent"]["items"][0]["id"] == video_id
+            moved_clips = rpc("tools/call", {"name": "list_clips", "arguments": {"project_id": target_id}})
+            assert moved_clips["structuredContent"]["items"][0]["id"] == first
         else:
             assert result["isError"]
+            assert rpc("tools/call", {"name": "list_app_operations", "arguments": {}})["isError"]
+
+
+def test_move_sources_retains_ids_metadata_and_order(tmp_path):
+    from bf_highlight.review.project_sources import ProjectSourceMove, move_sources
+
+    db = connect(tmp_path / "move.sqlite")
+    try:
+        db.execute("INSERT INTO projects(id,name) VALUES(2,'Blockfront')")
+        db.commit()
+        source_ids = []
+        clip_ids = []
+        for n, timestamp in enumerate(("2026-12-04T10:00:00Z", "2026-12-03T10:00:00Z")):
+            source_id = upsert_video(db, {
+                "project_id": 1, "path": str(tmp_path / f"clip{n}.mp4"), "sha256": str(n),
+                "size_bytes": 1, "duration": 30, "fps": 60, "width": 640, "height": 360,
+                "video_codec": "h264", "audio_codec": "", "audio_channels": 0,
+                "recording_time_utc": timestamp, "recording_time_source": "filename",
+            })
+            source_ids.append(source_id)
+            clip_id = add_highlight(db, source_id, 2, 4)
+            clip_ids.append(clip_id)
+            db.execute("UPDATE highlights SET tags='flank', notes='keep' WHERE id=?", (clip_id,))
+            db.execute("INSERT INTO events(video_id,timestamp,event_type,confidence,signals_json) VALUES(?,3,'kill',1,'{}')", (source_id,))
+        db.commit()
+        request = ProjectSourceMove(sources=[
+            {"video_id": source_id, "expected_project_id": 1} for source_id in source_ids
+        ])
+        result = move_sources(db, 2, request)
+        assert [row["id"] for row in result["items"]] == source_ids[::-1]
+        assert [row["project_id"] for row in result["items"]] == [2, 2]
+        assert [row["video_id"] for row in db.execute("SELECT video_id FROM events ORDER BY id")] == source_ids
+        assert [(row["id"], row["tags"], row["notes"]) for row in db.execute(
+            "SELECT id,tags,notes FROM highlights ORDER BY id"
+        )] == [(clip_id, "flank", "keep") for clip_id in clip_ids]
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException) as conflict:
+            move_sources(db, 2, request)
+        assert conflict.value.status_code == 409
+        assert db.execute("SELECT COUNT(*) FROM videos WHERE project_id=2").fetchone()[0] == 2
+    finally:
+        db.close()

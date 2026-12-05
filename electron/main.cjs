@@ -200,10 +200,10 @@ function readMcpPreferences() {
   try {
     const saved = JSON.parse(fs.readFileSync(file, "utf8"));
     return { enabled: saved.enabled === true, editor: saved.editor === true,
-      preview: saved.preview === true, developer: saved.developer === true, token: typeof saved.token === "string" ? saved.token : "" };
+      preview: saved.preview === true, developer: saved.developer === true, management: saved.management === true, token: typeof saved.token === "string" ? saved.token : "" };
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    return { enabled: false, editor: false, preview: false, developer: false, token: "" };
+    return { enabled: false, editor: false, preview: false, developer: false, management: false, token: "" };
   }
 }
 
@@ -218,7 +218,7 @@ function configuredMcp() {
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows credential encryption is not available.");
   const token = safeStorage.decryptString(Buffer.from(saved.token, "base64"));
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("The stored MCP credential is invalid.");
-  return { token, permissions: [saved.editor && "editor", saved.preview && "preview", saved.developer && "developer"].filter(Boolean).join(",") };
+  return { token, permissions: [saved.editor && "editor", saved.preview && "preview", saved.developer && "developer", saved.management && "management"].filter(Boolean).join(",") };
 }
 
 function mcpState() {
@@ -229,7 +229,7 @@ function mcpState() {
   const pending = activeMcp?.token !== desired?.token || activeMcp?.permissions !== desired?.permissions;
   const running = Boolean(activeMcp && backend && backend.exitCode === null);
   return { enabled: saved.enabled, editor: saved.editor, preview: saved.preview,
-    running, pending, externallyConfigured, problem: activeMcpError, developer: saved.developer, endpoint: running ? baseUrl + "/agent/mcp" : null };
+    running, pending, externallyConfigured, problem: activeMcpError, developer: saved.developer, management: saved.management, endpoint: running ? baseUrl + "/agent/mcp" : null };
 }
 
 function checkMcpSender(event) {
@@ -241,7 +241,7 @@ ipcMain.handle("precuttool:mcp-state", event => { checkMcpSender(event); return 
 ipcMain.handle("precuttool:mcp-save", (event, settings) => {
   checkMcpSender(event);
   if (process.env.PRECUTTOOL_MCP_TOKEN) throw new Error("MCP is configured by the launch environment.");
-  if (!settings || ["enabled", "editor", "preview", "developer", "rotate"].some(key => typeof settings[key] !== "boolean"))
+  if (!settings || ["enabled", "editor", "preview", "developer", "management", "rotate"].some(key => typeof settings[key] !== "boolean"))
     throw new Error("Invalid MCP preference values.");
   const prior = readMcpPreferences();
   let token = settings.enabled ? prior.token : "";
@@ -253,7 +253,7 @@ ipcMain.handle("precuttool:mcp-save", (event, settings) => {
   const tmp = file + "." + crypto.randomBytes(8).toString("hex") + ".tmp";
   try {
     fs.writeFileSync(tmp, JSON.stringify({ enabled: settings.enabled, editor: settings.editor,
-      preview: settings.preview, developer: settings.developer, token }), { flag: "wx" });
+      preview: settings.preview, developer: settings.developer, management: settings.management, token }), { flag: "wx" });
     fs.renameSync(tmp, file);
   } finally { fs.rmSync(tmp, { force: true }); }
   return mcpState();
