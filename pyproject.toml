@@ -1,6 +1,6 @@
 [project]
 name = "blockfront-highlight-pipeline"
-version = "0.13.2"
+version = "0.13.3"
 description = "Local BlockFront gameplay highlight detection, review, and VEGAS project bridge."
 requires-python = ">=3.12"
 dependencies = [
