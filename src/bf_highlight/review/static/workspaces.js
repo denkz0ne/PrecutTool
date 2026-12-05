@@ -43,6 +43,7 @@ let sourceStateFilter = "all",
   clipTableSort = "start",
   clipTableDescending = false;
 let desktopPreviewScale = null;
+let restoredExportSelection = new Set();
 function desktopScale() {
   return Number(
     document.documentElement.style.getPropertyValue("--ui-scale") ||
@@ -182,6 +183,7 @@ function restoreReviewContext() {
   }
   document.getElementById("sourceStateFilter").value = sourceStateFilter;
   document.getElementById("clipTableSearch").value = clipTableQuery;
+  restoredExportSelection = new Set(exportSelection);
   render();
   videoList.scrollTop = context?.sourceScroll || 0;
   clipList.scrollTop = context?.clipScroll || 0;

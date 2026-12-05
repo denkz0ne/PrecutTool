@@ -351,6 +351,10 @@ async function api(url) {
     await page.waitForFunction(() => document.querySelectorAll("#assemblyItems button").length === 4);
     assert.equal(await page.locator("#assemblyLibraryRows input:checked").count(), 4);
     assert.equal(await page.locator("#showAssembly").count(), 0);
+    await page.locator("#assemblyPreviewCanvas").waitFor({state: "visible"});
+    await page.getByRole("button", {name: "Play clip", exact: true}).click();
+    await page.waitForFunction(() => Number(document.getElementById("assemblyPreviewTime").value) > 0.1);
+    await page.getByRole("button", {name: "Pause clip", exact: true}).click();
     await blocks.nth(1).press("Alt+ArrowLeft");
     [expected[0], expected[1]] = [expected[1], expected[0]];
     const order = () => blocks.evaluateAll(nodes => nodes.map(node => Number(node.dataset.id)));

@@ -25,7 +25,7 @@
   const fallback = {id: "0".repeat(32), revision: 1, preset: {name: "Vertical square", width: 1080, height: 1920}};
   const states = new Map();
   const events = {kill: "K", headshot: "HS", death: "D", first_blood: "FB", no_scope: "NS"};
-  let current = null, preview = null, previewTicket = 0, animation = 0, drag = null;
+  let current = null, activation = 0, preview = null, previewTicket = 0, animation = 0, drag = null;
 
   const route = id => "/api/projects/" + id + "/assembly";
   const rate = value => {
@@ -159,6 +159,7 @@
       states.set(id, state);
     }
     current = state;
+    const visit = ++activation;
     report(state, "Loading…");
     try {
       if (!state.loading) {
@@ -166,7 +167,7 @@
           .finally(() => { state.loading = null; });
       }
       const [draft, presets] = await state.loading;
-      if (current !== state) return;
+      if (current !== state || activation !== visit) return;
       const isNew = !state.draft;
       state.draft = draft;
       state.presets = [...presets, fallback];
@@ -178,14 +179,10 @@
         draft.items.forEach(item => { item.preserve_frames = false; });
         change(state);
       }
-      // An existing draft takes precedence over an outdated Review selection after restart.
-      if (isNew && draft.revision && !state.ui.reviewMarks) syncSelection(state);
-      else {
-        if (isNew && draft.revision) state.marked = new Set(state.ui.reviewMarks);
-        importReviewMarks(state);
-      }
+      // Apply only Review changes made since the desktop context was restored.
+      if (isNew && draft.revision) state.marked = restoredExportSelection;
+      importReviewMarks(state);
       state.ui.selected ??= draft.items[0]?.clip_id ?? null;
-      state.ui.reviewMarks = [...state.marked];
       state.scale = desktopScale();
       state.libraryKey = null;
       render(state, true);
@@ -225,7 +222,6 @@
       entries.splice(index, 1);
     } else return;
     syncSelection(state);
-    state.ui.reviewMarks = [...state.marked];
     storePosition(state);
     change(state);
     render(state, true);
@@ -588,7 +584,8 @@
         || (await request("/api/layouts/" + item.preset_id + "/revisions/" + item.preset_revision));
       const base = defaultPreset(state).preset;
       const matches = layout.preset.width * base.height === layout.preset.height * base.width;
-      const draft = {...state.draft, items: [item], markers: false};
+      const draft = { ...state.draft, items: [item], markers: false,
+        fps: state.draft.fps || (Number(source.fps) > 0 ? null : "30") };
       if (!matches) { draft.output_width = null; draft.output_height = null; }
       else { draft.output_width ||= base.width; draft.output_height ||= base.height; }
       const plan = await request(route(state.id) + "/preflight", "POST", draft);
@@ -758,6 +755,7 @@
   };
   window.renderUnifiedExport = () => {
     if (desktopWorkspace !== "export" || !activeProjectId) { leave(); return; }
+    if (!desktopContextReady) return;
     if (current?.id !== activeProjectId) { enter(activeProjectId); return; }
     if (!current.draft) return;
     const previous = current.byId?.get(current.ui.selected);
