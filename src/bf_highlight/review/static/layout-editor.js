@@ -24,6 +24,7 @@
   let previewFrame = 0;
   let dirty = false;
   let busy = false;
+  let editorActive = false;
   let drawSourceCrop = false;
   const undo = [], redo = [];
 
@@ -513,8 +514,9 @@
     return !dirty || window.confirm("Discard changes to this layout?");
   }
 
-  element("showLayouts").addEventListener("click", async () => {
-    if (!dialog.hidden || busy) return;
+  async function activateLayoutWorkspace() {
+    if (editorActive) return;
+    editorActive = true;
     busy = true;
     presetList.disabled = true;
     player.pause();
@@ -527,22 +529,41 @@
     seek.oninput = () => { player.currentTime = Number(seek.value); };
     player.addEventListener("seeked", updateFrameFromPlayer);
     dialog.hidden = false;
-    document.getElementById("app").classList.add("layout-mode");
-    try { await loadPresets(selected?.id); }
-    catch (error) { status.textContent = error.message; }
-    finally { busy = false; presetList.disabled = false; renderFields(); }
-  });
-  element("layoutClose").addEventListener("click", () => {
-    if (!busy && discardEdits()) closeEditor();
-  });
-  function closeEditor() {
+    try {
+      if (!dirty) await loadPresets(selected?.id);
+      else {
+        renderFields();
+        schedulePreview();
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      busy = false;
+      presetList.disabled = false;
+      renderFields();
+    }
+  }
+
+  function deactivateLayoutWorkspace() {
+    if (!editorActive) return;
+    editorActive = false;
     dialog.hidden = true;
-    document.getElementById("app").classList.remove("layout-mode");
+    const seek = element("layoutFrameSeek");
+    seek.oninput = null;
     player.removeEventListener("seeked", updateFrameFromPlayer);
     frame = null;
     if (previewFrame) cancelAnimationFrame(previewFrame);
     previewFrame = 0;
   }
+
+  window.activateLayoutWorkspace = activateLayoutWorkspace;
+  window.deactivateLayoutWorkspace = deactivateLayoutWorkspace;
+  if (document.getElementById("app").classList.contains("layout-mode"))
+    activateLayoutWorkspace();
+
+  element("layoutClose").addEventListener("click", () => {
+    if (!busy && discardEdits()) window.leaveLayoutWorkspace?.();
+  });
   presetList.addEventListener("change", () => {
     if (busy || !discardEdits()) {
       presetList.value = selected?.id || "";
