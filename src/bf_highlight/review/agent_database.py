@@ -143,7 +143,7 @@ def _validate_write_statement(sql: str, parameters: list[Any]) -> None:
 def execute_database_batch(active_database: Path, backup_directory: Path,
                            statements: list[dict[str, Any]],
                            selected_path: str | None = None) -> dict[str, Any]:
-    path = _resolve_database(active_database, backup_directory, selected_path)
+    path = _resolve_database(active_database, selected_path)
     if not isinstance(statements, list) or not 1 <= len(statements) <= MAX_BATCH_STATEMENTS:
         raise ValueError(f"Provide between 1 and {MAX_BATCH_STATEMENTS} database statements.")
 
