@@ -74,6 +74,7 @@ def resolve_layer(
     anchor: tuple[float, float] = (0.5, 0.5),
     *,
     clip_to_canvas: bool = False,
+    allow_overflow: bool = False,
 ) -> LayerMapping:
     """Return the visible sampling area and displayed box for a single layer.
 
@@ -84,7 +85,7 @@ def resolve_layer(
     if len(anchor) != 2 or not all(0 <= value <= 1 for value in anchor):
         raise ValueError("Anchor must be inside the normalized rectangle")
     crop = roi.to_pixels(source)
-    if clip_to_canvas:
+    if clip_to_canvas or allow_overflow:
         if not (all(isfinite(value) for value in (box.x, box.y, box.width, box.height))
                 and box.width > 0 and box.height > 0):
             raise ValueError("Output rectangle must have finite bounds and positive area")
