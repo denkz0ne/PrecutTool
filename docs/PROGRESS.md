@@ -224,3 +224,17 @@ The Export view includes clip selection, layout playback, and an autosaved hard-
 The owner opened an Assembly export in VEGAS Pro 21 and identified separate track stacks per clip. The bridge now shares lanes by layer depth relative to MAIN, uses a dedicated background lane, and stores each clip's placement at its start using held Track Motion keyframes. Save/reopen checks verify lane counts, per-event timing, crop, placement, opacity and FX. The revised export still needs native visual acceptance.
 
 PR #46 added the MCP Management grant, source reassignment and hash-checked Relink while preserving source IDs. See [MCP application operations](MCP_APPLICATION_OPERATIONS.md) for the scope and native host limitations.
+
+
+## Update 2026-12-05 — Layout navigation and local MCP parity
+
+PR #48 makes Layouts a first-class left-rail workspace. Switching to other workspaces hides the editor while preserving its draft and selection state. MCP now uses one authenticated full-control connection with no per-operation scopes. It dispatches every registered application API route through the same handlers as the UI, exposes diagnostics and application logs, and provides desktop-only restore, cache, reveal and restart operations through the authenticated host bridge.
+
+Database access includes bounded read-only queries and backed-up writes against an explicitly selected local SQLite file. Atomic batches support up to 100 parameterized statements and roll back as a unit after SQL, integrity or foreign-key failures. Ordinary Precut records should still be changed through application operations so their derived state and notifications stay consistent.
+
+PR #48 verification is in progress. Do not mark the remaining external acceptance as complete without evidence:
+- #37 needs a real Windows rescan through a mapped SMB drive and UNC path. Automated tests cover path identity and cross-form rescans.
+- #40 needs a save/reopen and visual review of the generated project in VEGAS Pro.
+- #41's GUI/API parity is implemented in the MCP bridge. Real-client multimodal workflows and the broader project-merge planning/rollback scenarios still require separate acceptance.
+- #42 requires measurements on a supported physical GPU. CI exercises CPU and mocked capability paths only.
+
