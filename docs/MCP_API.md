@@ -4,7 +4,7 @@ PrecutTool exposes its local application through a Streamable HTTP MCP endpoint.
 
 ## Connect
 
-In **Settings → AI & MCP Integration**, enable full-control local MCP. The status shows the exact loopback endpoint. Use **Copy connection with token** to copy a client configuration for the current endpoint. The default development endpoint is `http://127.0.0.1:8765/agent/mcp`.
+In **Settings → AI & MCP Integration**, enable full-control local MCP. The status shows the exact loopback endpoint. Use **Copy connection with token** to copy a client configuration for the current endpoint. Use the exact endpoint shown by the running app. The configured local port may differ between installations.
 
 The endpoint requires the private bearer token from that connection. Clients should send JSON requests with `Accept: application/json, text/event-stream`. The client performs the MCP initialize handshake, lists tools and calls tools using their published schemas. Do not copy the token into source control, support logs or an untrusted client.
 
