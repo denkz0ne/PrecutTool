@@ -1964,3 +1964,7 @@ svg.icon {
 .layout-layer-icon { padding-inline: .35rem; }
 .layout-layer-row input { min-width: 0; width: 100%; }
 .layout-layer-row.is-hidden .layout-layer-name { opacity: .58; }
+
+.layout-previews > section:first-child { overflow: auto; }
+#layoutSource { flex: 0 0 auto; max-height: 65%; }
+#layoutSourceControls { flex: 0 0 auto; }
