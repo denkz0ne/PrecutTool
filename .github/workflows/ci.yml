@@ -30,6 +30,10 @@ jobs:
       - run: npm ci
       - name: Build Windows installer and portable executable
         run: npm run build:win -- --publish never
+      - name: Check packaged Electron main-process syntax and MCP endpoint
+        run: node --test tests/electron_main_syntax.test.cjs
+        env:
+          PRECUTTOOL_APP_ASAR: dist/win-unpacked/resources/app.asar
       - name: Check packaged backend and MCP initialization
         shell: pwsh
         run: |

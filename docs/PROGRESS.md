@@ -238,3 +238,11 @@ PR #48 verification is in progress. Do not mark the remaining external acceptanc
 - #41's GUI/API parity is implemented in the MCP bridge. Real-client multimodal workflows and the broader project-merge planning/rollback scenarios still require separate acceptance.
 - #42 requires measurements on a supported physical GPU. CI exercises CPU and mocked capability paths only.
 
+
+## 0.13.4 — stable MCP endpoint and Electron startup repair
+
+The 0.13.3 packaged Electron main process contained escaped template delimiters in five restore/path operations, causing a startup SyntaxError before the application window opened. The source now uses valid template literals, and CI parses the main process extracted from the built `app.asar`.
+
+The local service now uses the established loopback port 58545 so existing Codex MCP connection settings remain valid after restarts and upgrades. If another process owns that port, startup reports the conflict instead of silently selecting a new address. The MCP bearer token remains encrypted in the existing user-data profile and only rotates through the explicit rotate action.
+
+The mapped-drive/UNC identity implementation and regression tests for #37 are present. Real SMB share rescans still need verification. #40 remains open pending VEGAS save/reopen and visual review.
