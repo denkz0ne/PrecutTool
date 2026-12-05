@@ -1165,12 +1165,8 @@ function addMcpSettings() {
   section.dataset.category = "mcp";
   section.innerHTML = `
     <h3>AI &amp; MCP Integration</h3>
-    <p class="panel-subtitle">Accept connections from local MCP clients. Disabled by default.</p>
-    <label class="settings-row"><input type="checkbox" id="mcpEnabled"> Enable local MCP</label>
-    <label class="settings-row"><input type="checkbox" id="mcpEditor"> Allow clip trimming and detection queue control</label>
-    <label class="settings-row"><input type="checkbox" id="mcpPreview"> Allow image access to registered video sources</label>
-    <label class="settings-row"><input type="checkbox" id="mcpDeveloper"> Allow access to processing diagnostics</label>
-    <label class="settings-row"><input type="checkbox" id="mcpManagement"> Allow project management, relinking and VEGAS export</label>
+    <p class="panel-subtitle">A local MCP client gets full control of PrecutTool, including project files, database operations and destructive actions. Keep the token private.</p>
+    <label class="settings-row"><input type="checkbox" id="mcpEnabled"> Enable full-control local MCP</label>
     <div class="actions">
       <button type="button" id="saveMcp" disabled>Save MCP preferences</button>
       <button type="button" id="rotateMcp" disabled>Rotate token</button>
@@ -1179,25 +1175,21 @@ function addMcpSettings() {
     <p role="status" id="mcpStatus">Reading local MCP state…</p>`;
   settingsView.querySelector(".settings-section")?.before(section);
   const el = (id) => section.querySelector("#" + id);
-  const inputs = ["mcpEnabled", "mcpEditor", "mcpPreview", "mcpDeveloper", "mcpManagement"].map(el);
   function paint(state) {
-    inputs.forEach((input, index) => {
-      input.checked = [state.enabled, state.editor, state.preview, state.developer, state.management][index];
-      input.disabled = state.externallyConfigured;
-    });
+    el("mcpEnabled").checked = state.enabled;
+    el("mcpEnabled").disabled = state.externallyConfigured;
     el("saveMcp").disabled = state.externallyConfigured;
     el("rotateMcp").disabled = state.externallyConfigured || !state.enabled;
     el("copyMcp").disabled = !state.running || state.pending;
     el("mcpStatus").textContent = state.pending
       ? "Restart PrecutTool to apply the change."
       : state.problem && state.enabled ? "MCP could not load its credential. Rotate the token and restart."
-        : state.running ? "Running at " + state.endpoint : "Local MCP is disabled.";
+        : state.running ? "Full-control MCP is running at " + state.endpoint : "Local MCP is disabled.";
   }
   const fail = (error) => { el("mcpStatus").textContent = error.message; };
   async function save(rotate) {
     try {
-      const [enabled, editor, preview, developer, management] = inputs.map(input => input.checked);
-      paint(await desktop.saveMcpPreferences({ enabled, editor, preview, developer, management, rotate }));
+      paint(await desktop.saveMcpPreferences({ enabled: el("mcpEnabled").checked, rotate }));
     } catch (error) { fail(error); }
   }
   el("saveMcp").onclick = () => save(false);
