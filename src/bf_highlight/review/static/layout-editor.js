@@ -136,29 +136,33 @@
       : "100% uses one output pixel per source pixel. Width and height stay linked.";
   }
 
-  function renderFields() {
+  function renderFields(refreshStack = true) {
     const layer = draft.layers[layerIndex];
     element("layoutName").value = draft.name;
     element("layoutWidth").value = draft.width;
     element("layoutHeight").value = draft.height;
     element("layoutBackground").value = draft.background;
-    element("layoutLayerName").value = layer.name;
+    const size = sourceSize();
+    element("layoutSourceWidth").value = Number((layer.source.width * size.width).toFixed(2));
+    element("layoutSourceHeight").value = Number((layer.source.height * size.height).toFixed(2));
+    element("layoutSourceControls").disabled = busy || !!layer.locked;
+    element("layoutLayerControls").disabled = busy || !!layer.locked;
     element("layoutFit").value = layer.fit;
     element("layoutOpacity").value = layer.opacity;
     renderSizeFields(layer);
-    layerList.replaceChildren(...draft.layers.map((item, index) => new Option(item.name, index)));
-    layerList.value = layerIndex;
+    if (refreshStack) renderLayerStack();
+    else updateLayerSelection();
     for (const button of document.querySelectorAll("[data-layout-aspect]"))
       button.setAttribute("aria-pressed", String(button.dataset.layoutAspect === (layer.sourceAspect || "free")));
     updateHistoryButtons();
     element("layoutArchive").disabled = busy || !selected;
     element("layoutSave").disabled = busy;
-    element("layoutRemove").disabled = layer.role === "main";
     element("layoutAdd").disabled = draft.layers.length >= 12;
-    element("layoutBack").disabled = layerIndex === 0;
-    element("layoutFront").disabled = layerIndex === draft.layers.length - 1;
+    element("layoutBack").disabled = busy || layer.locked || layerIndex === 0;
+    element("layoutFront").disabled = busy || layer.locked || layerIndex === draft.layers.length - 1;
     const portrait = draft.height >= draft.width;
-    element("layoutOrientation").textContent = portrait ? "Portrait" : "Landscape";
+    element("layoutPortrait").setAttribute("aria-pressed", String(portrait));
+    element("layoutLandscape").setAttribute("aria-pressed", String(!portrait));
   }
 
   function drawVideo(context, source, destination, xScale, yScale, fit = "stretch", anchor = [0.5, 0.5]) {
@@ -194,10 +198,11 @@
       y: top + (bottom - top) * (vertical + 1) / 2 };
   }
 
-  function outline(context, rect, w, h) {
+  function outline(context, rect, w, h, showHandles) {
     context.strokeStyle = "#5bc8ff";
     context.lineWidth = 2;
     context.strokeRect(rect.x * w, rect.y * h, rect.width * w, rect.height * h);
+    if (!showHandles) return;
     context.fillStyle = "#5bc8ff";
     for (const [horizontal, vertical] of resizeHandles) {
       const point = handlePoint(rect, horizontal, vertical);
@@ -262,7 +267,8 @@
     const context = sourceCanvas.getContext("2d");
     context.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
     if (frame) context.drawImage(frame, 0, 0, sourceCanvas.width, sourceCanvas.height);
-    outline(context, draft.layers[layerIndex].source, sourceCanvas.width, sourceCanvas.height);
+    const layer = draft.layers[layerIndex];
+    outline(context, layer.source, sourceCanvas.width, sourceCanvas.height, !layer.locked);
   }
 
   function drawBackground(context, source, width, height, blur) {
@@ -308,7 +314,8 @@
       drawVideo(context, layer.source, layer.destination, outputCanvas.width, outputCanvas.height, layer.fit, layer.anchor);
       context.restore();
     }
-    outline(context, draft.layers[layerIndex].destination, outputCanvas.width, outputCanvas.height);
+    const layer = draft.layers[layerIndex];
+    if (layer.enabled !== false) outline(context, layer.destination, outputCanvas.width, outputCanvas.height, !layer.locked);
   }
 
   function schedulePreview() {
@@ -364,10 +371,36 @@
     renderFields();
   }
   bind("layoutBackground", value => { draft.background = value; });
-  bind("layoutLayerName", value => {
-    draft.layers[layerIndex].name = value;
-    layerList.options[layerIndex].textContent = value;
-  });
+  function clampCropPosition(value, size) {
+    return Math.max(0, Math.min(1 - size, value));
+  }
+
+  function setSourceSize(axis, value) {
+    const layer = draft.layers[layerIndex];
+    const entered = Number(value);
+    if (!Number.isFinite(entered) || entered < 1) return renderFields();
+    const size = sourceSize();
+    const old = layer.source;
+    let width = axis === "width" ? entered / size.width : old.width;
+    let height = axis === "height" ? entered / size.height : old.height;
+    if (layer.sourceAspect && layer.sourceAspect !== "free") {
+      const [a, b] = layer.sourceAspect.split(":").map(Number);
+      const ratio = a * size.height / (b * size.width);
+      if (axis === "width") height = width / ratio;
+      else width = height * ratio;
+      const fit = Math.min(1, 1 / width, 1 / height);
+      width *= fit;
+      height *= fit;
+    }
+    width = Math.min(1, width);
+    height = Math.min(1, height);
+    layer.source = { x: clampCropPosition(old.x + (old.width - width) / 2, width),
+      y: clampCropPosition(old.y + (old.height - height) / 2, height), width, height };
+    updateDestinationFromSource(layer);
+    renderFields();
+  }
+  bind("layoutSourceWidth", value => setSourceSize("width", value));
+  bind("layoutSourceHeight", value => setSourceSize("height", value));
   bind("layoutFit", value => {
     const layer = draft.layers[layerIndex];
     const width = layer.destination.width * draft.width;
@@ -395,14 +428,16 @@
     changed();
   });
 
-  element("layoutOrientation").addEventListener("click", () => {
-    if (busy) return;
-    checkpoint();
-    [draft.width, draft.height] = [draft.height, draft.width];
-    draft.layers.forEach(layer => updateDestinationFromSource(layer));
-    renderFields();
-    changed();
-  });
+  for (const [id, portrait] of [["layoutPortrait", true], ["layoutLandscape", false]]) {
+    element(id).addEventListener("click", () => {
+      if (busy || draft.width === draft.height || (draft.height > draft.width) === portrait) return;
+      checkpoint();
+      [draft.width, draft.height] = [draft.height, draft.width];
+      draft.layers.forEach(layer => updateDestinationFromSource(layer));
+      renderFields();
+      changed();
+    });
+  }
   for (const button of document.querySelectorAll("[data-layout-aspect]")) {
     button.addEventListener("click", () => {
       const layer = draft.layers[layerIndex];
@@ -420,6 +455,15 @@
       if (busy) return;
       checkpoint();
       layer.destination.x = align === 0 ? 0 : align === 1 ? 1 - layer.destination.width : (1 - layer.destination.width) / 2;
+      changed();
+    });
+  }
+  for (const [id, align] of [["layoutSourceLeft", 0], ["layoutSourceCenter", 0.5], ["layoutSourceRight", 1]]) {
+    element(id).addEventListener("click", () => {
+      const layer = draft.layers[layerIndex];
+      if (busy || layer.locked) return;
+      checkpoint();
+      layer.source.x = (1 - layer.source.width) * align;
       changed();
     });
   }
@@ -504,11 +548,145 @@
     } catch (error) { status.textContent = error.message; }
     finally { busy = false; renderFields(); }
   });
-  layerList.addEventListener("change", () => {
-    layerIndex = Number(layerList.value);
-    renderFields();
+  function updateLayerSelection() {
+    for (const row of layerList.children) {
+      const active = Number(row.dataset.index) === layerIndex;
+      row.classList.toggle("is-selected", active);
+      row.querySelector(".layout-layer-name")?.setAttribute("aria-pressed", String(active));
+    }
+  }
+
+  function selectLayer(index) {
+    if (busy) return;
+    layerIndex = index;
+    renderFields(false);
     schedulePreview();
-  });
+  }
+
+  function moveLayer(from, to) {
+    if (busy || draft.layers[from]?.locked || from === to || to < 0 || to >= draft.layers.length) return;
+    const active = draft.layers[layerIndex];
+    checkpoint();
+    const [layer] = draft.layers.splice(from, 1);
+    draft.layers.splice(to, 0, layer);
+    layerIndex = draft.layers.indexOf(active);
+    renderFields();
+    changed();
+  }
+
+  function layerButton(label, title, action, disabled = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    button.disabled = busy || disabled;
+    button.onclick = action;
+    return button;
+  }
+
+  function renameLayer(layer, button) {
+    if (busy || layer.locked) return;
+    const input = document.createElement("input");
+    input.value = layer.name;
+    input.maxLength = 80;
+    input.setAttribute("aria-label", "Layer name");
+    let done = false;
+    function finish(save) {
+      if (done) return;
+      done = true;
+      const name = input.value.trim();
+      if (save && name && name !== layer.name) {
+        checkpoint();
+        layer.name = name;
+        changed();
+      }
+      renderFields();
+    }
+    input.onblur = () => finish(true);
+    input.onkeydown = event => {
+      if (!["Enter", "Escape"].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      finish(event.key === "Enter");
+    };
+    button.replaceWith(input);
+    input.focus();
+    input.select();
+  }
+
+  function renderLayerStack() {
+    layerList.replaceChildren();
+    for (let index = draft.layers.length - 1; index >= 0; index--) {
+      const layer = draft.layers[index];
+      const row = document.createElement("li");
+      row.dataset.index = index;
+      row.className = "layout-layer-row";
+      row.classList.toggle("is-hidden", layer.enabled === false);
+      row.draggable = !busy && !layer.locked;
+      const name = layerButton(layer.name, layer.name, () => selectLayer(index));
+      name.title = layer.name + " · double-click or F2 to rename";
+      name.className = "layout-layer-name";
+      name.ondblclick = () => renameLayer(layer, name);
+      name.onkeydown = event => {
+        if (event.key !== "F2") return;
+        event.preventDefault();
+        renameLayer(layer, name);
+      };
+      const eye = layerButton(layer.enabled === false ? "⊘" : "👁",
+        layer.enabled === false ? "Show layer" : "Hide layer", () => {
+          checkpoint();
+          layer.enabled = layer.enabled === false;
+          renderFields();
+          changed();
+        });
+      const lock = layerButton(layer.locked ? "🔒" : "🔓",
+        layer.locked ? "Unlock layer" : "Lock layer", () => {
+          checkpoint();
+          layer.locked = !layer.locked;
+          renderFields();
+          changed();
+        });
+      const trash = layerButton("🗑", layer.role === "main" ? "The MAIN layer is required" : "Delete layer",
+        () => {
+          const active = draft.layers[layerIndex];
+          checkpoint();
+          draft.layers.splice(index, 1);
+          layerIndex = active === layer ? Math.min(index, draft.layers.length - 1) : draft.layers.indexOf(active);
+          renderFields();
+          changed();
+        }, layer.role === "main" || layer.locked);
+      for (const icon of [eye, lock, trash]) icon.className = "layout-layer-icon";
+      row.append(name, eye, lock, trash);
+      row.ondragstart = event => {
+        event.dataTransfer.setData("application/x-precut-layer", layer.id);
+        event.dataTransfer.effectAllowed = "move";
+      };
+      function above(event) {
+        const bounds = row.getBoundingClientRect();
+        return event.clientY < bounds.top + bounds.height / 2;
+      }
+      row.ondragover = event => {
+        if (!event.dataTransfer.types.includes("application/x-precut-layer")) return;
+        event.preventDefault();
+        row.classList.toggle("drop-above", above(event));
+        row.classList.toggle("drop-below", !above(event));
+      };
+      row.ondragleave = event => {
+        if (!row.contains(event.relatedTarget)) row.classList.remove("drop-above", "drop-below");
+      };
+      row.ondrop = event => {
+        row.classList.remove("drop-above", "drop-below");
+        const from = draft.layers.findIndex(item => item.id === event.dataTransfer.getData("application/x-precut-layer"));
+        if (from < 0 || from === index) return;
+        event.preventDefault();
+        const insertion = index + (above(event) ? 1 : 0);
+        moveLayer(from, insertion - (from < insertion ? 1 : 0));
+      };
+      layerList.append(row);
+    }
+    updateLayerSelection();
+  }
   element("layoutAdd").addEventListener("click", () => {
     if (busy || draft.layers.length >= 12) return;
     checkpoint();
@@ -521,25 +699,8 @@
     renderFields();
     changed();
   });
-  element("layoutRemove").addEventListener("click", () => {
-    if (busy || draft.layers[layerIndex].role === "main") return;
-    checkpoint();
-    draft.layers.splice(layerIndex, 1);
-    layerIndex = Math.max(0, layerIndex - 1);
-    renderFields();
-    changed();
-  });
   for (const [id, delta] of [["layoutBack", -1], ["layoutFront", 1]]) {
-    element(id).addEventListener("click", () => {
-      const next = layerIndex + delta;
-      if (busy || next < 0 || next >= draft.layers.length) return;
-      checkpoint();
-      const [layer] = draft.layers.splice(layerIndex, 1);
-      draft.layers.splice(next, 0, layer);
-      layerIndex = next;
-      renderFields();
-      changed();
-    });
+    element(id).addEventListener("click", () => moveLayer(layerIndex, layerIndex + delta));
   }
 
   function snapPosition(rect, ignoreLayer) {
@@ -587,6 +748,7 @@
       const start = point(event, bounds);
       if (start.x < 0 || start.x > 1 || start.y < 0 || start.y > 1) return;
       const layer = draft.layers[layerIndex];
+      if (layer.locked) return;
       const rect = { ...layer[key] };
       const right = rect.x + rect.width, bottom = rect.y + rect.height;
       const inside = start.x >= rect.x && start.x <= right && start.y >= rect.y && start.y <= bottom;
@@ -641,8 +803,8 @@
       } else {
         const moved = {
           ...rect,
-          x: keepPartVisible(rect.x + now.x - start.x, rect.width),
-          y: keepPartVisible(rect.y + now.y - start.y, rect.height),
+          x: (key === "source" ? clampCropPosition : keepPartVisible)(rect.x + now.x - start.x, rect.width),
+          y: (key === "source" ? clampCropPosition : keepPartVisible)(rect.y + now.y - start.y, rect.height),
         };
         layer[key] = key === "destination" ? snapPosition(moved, layer) : moved;
       }
