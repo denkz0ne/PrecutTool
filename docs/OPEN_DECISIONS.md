@@ -82,3 +82,11 @@ The [baseline record](EPICS_40_42_BASELINE.md) tracks the native capability and 
 The first MCP integration uses authenticated Streamable HTTP on the existing loopback review port. It is an opt-in development endpoint. Desktop settings, stable discovery, SDK packaging, action permissions and write operations still need implementation.
 
 Layout presets use revision snapshots in the existing SQLite settings store. Layout geometry is resolved server-side for the editor. Native VEGAS assembly export and a verified mapping for blur remain pending. The diagnostic benchmark compares hardware against the tuned CPU baseline. Automatic machine-local profile storage and execution still require integration.
+
+
+## MCP full-control update — 2026-12-05
+
+PR #48 supersedes the earlier development-only MCP status above. The app now exposes one authenticated full-control loopback connection with no operation scopes, reuses all registered application API handlers, includes desktop host operations, and supports database inspection and backed-up atomic writes to an explicitly selected local SQLite file. The published tool catalog and docs/MCP_API.md describe the available calls.
+
+Remaining evidence is environmental: a real MCP client session with image-consuming support, native VEGAS save/reopen, real mapped-drive/UNC SMB rescans, and hardware performance measurements on a supported physical GPU. Those checks must not be reported as CI-verified.
+
