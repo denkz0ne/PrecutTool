@@ -1447,6 +1447,7 @@ setInterval(() => refreshDetectionState().catch(() => {}), 2000);
       <section><h3>Source crop</h3><canvas id="layoutSource" width="640" height="360"></canvas><label class="layout-frame-control">Sample frame <input id="layoutFrameSeek" type="range" min="0" max="1000" value="0"><output id="layoutFrameTime">00:00</output></label>
         <fieldset id="layoutSourceControls">
           <legend>Source crop</legend>
+          <button id="layoutDrawCrop" type="button" aria-pressed="false">Draw crop</button>
           <div class="layout-bar">
             <label>Width (px) <input id="layoutSourceWidth" type="number" min="1" step="any"></label>
             <label>Height (px) <input id="layoutSourceHeight" type="number" min="1" step="any"></label>
