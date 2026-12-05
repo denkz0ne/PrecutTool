@@ -44,21 +44,11 @@ class DecodeOverride(BaseModel):
     adapter: Annotated[int, Field(ge=0, le=31, strict=True)] | None = None
 
 
-def build_local_agent(projects, highlights, queue_status, videos, source_events, layouts, assemblies, *, editor=None, management=None, thumbnail=None, doctor=None, performance=None):
+def build_local_agent(projects, highlights, queue_status, videos, source_events, layouts, assemblies, *, editor=None, management=None, thumbnail=None, doctor=None, performance=None, database=None, host=None, logs=None):
     from mcp.server import MCPServer
 
     server = MCPServer("PrecutTool")
-    permissions = ["projects:read", "sources:read", "clips:read", "events:read", "detection:read", "layouts:read", "assemblies:read"]
-    if editor:
-        permissions.extend(("clips:trim", "detection:queue", "layouts:edit", "assemblies:edit"))
-    if management:
-        permissions.extend(("sources:relink", "projects:move_sources", "app:manage"))
-    if performance:
-        permissions.extend(("processing:read", "processing:override"))
-    if doctor:
-        permissions.append("diagnostics:read")
-    if thumbnail:
-        permissions.append("sources:preview")
+    permissions = ["app:full_control"]
 
     @server.tool()
     def get_capabilities() -> Capabilities:
@@ -73,10 +63,14 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
 
     @server.tool()
     def list_sources(project_id: PositiveID, after_id: Cursor = 0, limit: PageSize = 25) -> Page:
-        """List registered sources by ID. Duration is in seconds; local file paths are omitted."""
-        fields = ("id", "project_id", "missing", "duration", "fps", "width", "height",
+        """List registered sources by ID, including their local paths and metadata. Duration is in seconds."""
+        fields = ("id", "project_id", "path", "missing", "duration", "fps", "width", "height",
                   "video_codec", "audio_codec", "clip_count", "review_status", "event_count", "recording_time_utc", "recording_time_source")
-        rows = (video for video in videos() if video["project_id"] == project_id)
+        rows = (
+            {**video, "path": video.get("path", video.get("source", ""))}
+            for video in videos()
+            if video["project_id"] == project_id
+        )
         return _page(rows, after_id, limit, fields)
 
     @server.tool()
@@ -145,16 +139,30 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
             preset_name: Annotated[str, Field(min_length=1, max_length=128)] | None = None,
             preflight_token: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{32,128}$")] | None = None,
             kind: Literal["video", "clip", "render", "project"] | None = None,
-            query: dict[str, str | int | float | bool] | None = None,
+            query: dict[str, str | int | float | bool | list[str]] | None = None,
             payload: dict[str, Any] | None = None,
-            confirm: bool = False,
+            output_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
+            overwrite: bool = False,
         ) -> dict[str, Any]:
-            """Use a listed app operation with the same validation as the desktop API."""
+            """Run a named UI operation through the same validated application API. Calling this tool is the explicit authorization for that operation."""
             arguments = {"project_id": project_id, "record_id": record_id, "proposal_id": proposal_id,
                          "preset_id": preset_id, "preset_name": preset_name,
                          "preflight_token": preflight_token, "kind": kind}
             supplied = {key: value for key, value in arguments.items() if value is not None}
-            return await management["dispatch"](operation, supplied, query, payload, confirm)
+            return await management["dispatch"](operation, supplied, query, payload, output_path, overwrite)
+
+        @server.tool()
+        async def call_application_api(
+            method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"],
+            path: Annotated[str, Field(min_length=5, max_length=2048)],
+            query: dict[str, str | int | float | bool | list[str]] | None = None,
+            payload: dict[str, Any] | None = None,
+            output_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
+            overwrite: bool = False,
+        ) -> dict[str, Any]:
+            """Call any registered PrecutTool /api route using its normal validation and services. This covers complete UI parity, including new routes."""
+            result = await management["request"](method, path, query, payload, output_path, overwrite)
+            return {"result": result}
 
     if editor:
         @server.tool()
@@ -217,6 +225,75 @@ def build_local_agent(projects, highlights, queue_status, videos, source_events,
             """Return a JPEG preview of a registered source at the requested source time."""
             return Image(data=_invoke(thumbnail, video_id, time_seconds), format="jpeg")
 
+    if database:
+        @server.tool()
+        def list_database_files() -> dict[str, Any]:
+            """List the active database and application-managed backups with sizes and integrity status."""
+            return _invoke(database["list_files"])
+
+        @server.tool()
+        def query_database(
+            sql: Annotated[str, Field(min_length=1)],
+            parameters: list[Any] | None = None,
+            database_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
+            limit: Annotated[int, Field(ge=1, le=10000)] = 1000,
+        ) -> dict[str, Any]:
+            """Run one read-only query on the active database or an explicitly supplied local SQLite file."""
+            return _invoke(database["query"], sql, parameters or [], database_path, limit)
+
+        @server.tool()
+        def execute_database_sql(
+            sql: Annotated[str, Field(min_length=1)],
+            parameters: list[Any] | None = None,
+            database_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
+        ) -> dict[str, Any]:
+            """Execute one SQLite write or schema statement after backing up the selected database."""
+            return _invoke(database["execute"], sql, parameters or [], database_path)
+
+        @server.tool()
+        def execute_database_batch(
+            statements: list[dict[str, Any]],
+            database_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None,
+        ) -> dict[str, Any]:
+            """Execute parameterized SQLite statements atomically after backing up the selected database."""
+            return _invoke(database["execute_batch"], statements, database_path)
+
+    if host:
+        @server.tool()
+        async def restore_database_backup(source_path: Annotated[str, Field(min_length=1, max_length=2048)]) -> dict[str, Any]:
+            """Restore the selected SQLite backup through the desktop's stop, snapshot, rollback and health-check workflow."""
+            return await _invoke_async(host, "restore_database", {"source_path": source_path})
+
+        @server.tool()
+        async def clear_temporary_cache() -> dict[str, Any]:
+            """Clear Chromium and temporary session caches without touching media or project data."""
+            return await _invoke_async(host, "clear_temporary_cache", {})
+
+        @server.tool()
+        async def reveal_library_item(kind: Literal["video", "clip", "render", "project"], record_id: PositiveID) -> dict[str, Any]:
+            """Open the registered file or folder in Windows Explorer."""
+            return await _invoke_async(host, "reveal_library_item", {"kind": kind, "record_id": record_id})
+
+        @server.tool()
+        async def restart_application() -> dict[str, Any]:
+            """Restart PrecutTool and its local backend."""
+            return await _invoke_async(host, "restart_application", {})
+
+    if logs:
+        @server.tool()
+        def list_application_logs() -> dict[str, Any]:
+            """List available application logs and SQLite activity history sources."""
+            return _invoke(logs["list"])
+
+        @server.tool()
+        def read_application_log(
+            name: Annotated[str, Field(min_length=1, max_length=128)],
+            offset: Annotated[int, Field(ge=0)] = 0,
+            limit: Annotated[int, Field(ge=1, le=1000)] = 250,
+        ) -> dict[str, Any]:
+            """Read a bounded range from an application log by its listed name."""
+            return _invoke(logs["read"], name, offset, limit)
+
     app = server.streamable_http_app(stateless_http=True, json_response=True)
 
     @asynccontextmanager
@@ -231,8 +308,14 @@ def _invoke(service, *args):
     try:
         return service(*args)
     except HTTPException as error:
-        # Keep server-side paths and diagnostic detail out of MCP errors.
-        raise ValueError(f"PrecutTool operation failed (HTTP {error.status_code})") from None
+        raise ValueError(f"PrecutTool operation failed (HTTP {error.status_code}): {error.detail}") from None
+
+
+async def _invoke_async(service, action, arguments):
+    try:
+        return await service(action, arguments)
+    except HTTPException as error:
+        raise ValueError(f"PrecutTool operation failed (HTTP {error.status_code}): {error.detail}") from None
 
 
 def _page(rows, after_id, limit, fields):

@@ -1,4 +1,6 @@
 import logging
+import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,14 +35,13 @@ def test_agent_transport_is_loopback_only(config, monkeypatch):
         create_app(config)
 
 
-@pytest.mark.parametrize('permission', ['', 'editor,preview,developer,management'])
-def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch, tmp_path, permission):
+def test_authenticated_tools_expose_full_application_control(config, monkeypatch, tmp_path):
     pytest.importorskip("mcp")
     desktop = "desktop-test-key"
     agent = "a" * 48
     monkeypatch.setenv("PRECUTTOOL_AUTH_TOKEN", desktop)
     monkeypatch.setenv("PRECUTTOOL_MCP_TOKEN", agent)
-    monkeypatch.setenv("PRECUTTOOL_MCP_PERMISSIONS", permission)
+    monkeypatch.setenv("PRECUTTOOL_MCP_PERMISSIONS", "this-legacy-scope-is-ignored")
     config["paths"]["export_json"] = str(tmp_path / "export.json")
     jpg = tmp_path / "frame.jpg"
     jpg.write_bytes(b"\xff\xd8fake\xff\xd9")
@@ -79,23 +80,27 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
             return result.json()["result"]
 
         expected = {
-            "get_capabilities", "list_projects", "list_sources", "list_clips", "get_detection_queue_status",
-            "list_source_events", "list_layout_presets", "read_layout_revision", "read_assembly",
+            "get_capabilities", "list_projects", "list_sources", "list_clips",
+            "get_detection_queue_status", "list_source_events", "list_layout_presets",
+            "read_layout_revision", "read_assembly", "trim_clip", "queue_detection",
+            "cancel_detection", "preview_source_frame", "create_layout_preset",
+            "update_layout_preset", "save_assembly", "set_clip_review_flag",
+            "get_processing_diagnostics", "move_project_sources", "relink_source",
+            "list_app_operations", "run_app_operation", "call_application_api",
+            "get_processing_profile", "update_processing_profile", "list_database_files",
+            "query_database", "execute_database_sql", "execute_database_batch", "restore_database_backup",
+            "clear_temporary_cache", "reveal_library_item", "restart_application",
+            "list_application_logs", "read_application_log",
         }
-        if permission:
-            expected |= {"trim_clip", "queue_detection", "cancel_detection", "preview_source_frame",
-                         "create_layout_preset", "update_layout_preset", "save_assembly",
-                         "set_clip_review_flag", "get_processing_diagnostics", "move_project_sources", "relink_source", "list_app_operations", "run_app_operation",
-                         "get_processing_profile", "update_processing_profile"}
         assert {tool["name"] for tool in rpc("tools/list")["tools"]} == expected
-        result = rpc("tools/call", {"name": "list_projects", "arguments": {}})
-        assert "structuredContent" in result, result
-        project = result["structuredContent"]["items"][0]
+        capabilities = rpc("tools/call", {"name": "get_capabilities", "arguments": {}})
+        assert capabilities["structuredContent"]["permissions"] == ["app:full_control"]
+
+        project = rpc("tools/call", {"name": "list_projects", "arguments": {}})["structuredContent"]["items"][0]
         assert project["id"] == 1 and project["clip_count"] == 2
-        assert "input_dir" not in project and "settings" not in project
         sources = rpc("tools/call", {"name": "list_sources", "arguments": {"project_id": 1}})["structuredContent"]["items"]
         assert len(sources) == 1 and sources[0]["id"] == video_id
-        assert sources[0]["clip_count"] == 2 and "source" not in sources[0]
+        assert sources[0]["clip_count"] == 2 and sources[0]["path"].endswith("clip.mp4")
         args = {"project_id": 1, "limit": 1}
         page = rpc("tools/call", {"name": "list_clips", "arguments": args})["structuredContent"]
         assert page["items"][0]["id"] == first and page["next_after_id"] == first
@@ -103,47 +108,100 @@ def test_authenticated_tools_read_existing_project_and_clip(config, monkeypatch,
         page = rpc("tools/call", {"name": "list_clips", "arguments": args})["structuredContent"]
         assert page["items"][0]["category"] == "Second cut" and page["next_after_id"] is None
 
-        result = rpc("tools/call", {"name": "list_source_events", "arguments": {"video_id": video_id}})
-        assert result["structuredContent"]["items"] == []
+        events = rpc("tools/call", {"name": "list_source_events", "arguments": {"video_id": video_id}})
+        assert events["structuredContent"]["items"] == []
         edit = {"project_id": 1, "clip_id": first, "bounds": {
             "start": 2, "end": 5, "expected_start": 2, "expected_end": 4,
         }}
         result = rpc("tools/call", {"name": "trim_clip", "arguments": edit})
-        if permission:
-            assert result["structuredContent"] == {"id": first, "start": 2.0, "end": 5.0}
-            assert rpc("tools/call", {"name": "trim_clip", "arguments": edit})["isError"]
-            image = rpc("tools/call", {"name": "preview_source_frame", "arguments": {
-                "video_id": video_id, "time_seconds": 2,
-            }})
-            assert image["content"][0]["mimeType"] == "image/jpeg"
-            query = {"video_id": video_id}
-            profile = rpc("tools/call", {"name": "get_processing_profile", "arguments": query})
-            assert not profile.get("isError"), profile
-            assert profile["structuredContent"]["verified_options"] == []
-            result = rpc("tools/call", {"name": "update_processing_profile", "arguments": {
-                **query, "expected_revision": 0, "options": {"threads": 10},
-            }})
-            assert result["isError"]
-            commands = rpc("tools/call", {"name": "list_app_operations", "arguments": {}})
-            assert "create_project" in commands["structuredContent"]
-            def operation(name, **kwargs):
-                return rpc("tools/call", {"name": "run_app_operation", "arguments": {"operation": name, **kwargs}})
-            created = operation("create_project")
-            assert not created.get("isError"), created
-            target_id = created["structuredContent"]["result"]["id"]
-            assert operation("delete_empty_project", project_id=target_id)["isError"]
-            assert operation("/api/settings")["isError"]
-            moved = rpc("tools/call", {"name": "move_project_sources", "arguments": {
-                "target_project_id": target_id,
-                "move": {"sources": [{"video_id": video_id, "expected_project_id": 1}]},
-            }})
-            assert not moved.get("isError"), moved
-            assert moved["structuredContent"]["items"][0]["id"] == video_id
-            moved_clips = rpc("tools/call", {"name": "list_clips", "arguments": {"project_id": target_id}})
-            assert moved_clips["structuredContent"]["items"][0]["id"] == first
-        else:
-            assert result["isError"]
-            assert rpc("tools/call", {"name": "list_app_operations", "arguments": {}})["isError"]
+        assert result["structuredContent"] == {"id": first, "start": 2.0, "end": 5.0}
+        assert rpc("tools/call", {"name": "trim_clip", "arguments": edit})["isError"]
+        image = rpc("tools/call", {"name": "preview_source_frame", "arguments": {
+            "video_id": video_id, "time_seconds": 2,
+        }})
+        assert image["content"][0]["mimeType"] == "image/jpeg"
+        profile = rpc("tools/call", {"name": "get_processing_profile", "arguments": {"video_id": video_id}})
+        assert not profile.get("isError"), profile
+        assert profile["structuredContent"]["verified_options"] == []
+        assert rpc("tools/call", {"name": "update_processing_profile", "arguments": {
+            "video_id": video_id, "expected_revision": 0, "options": {"threads": 10},
+        }})["isError"]
+
+        commands = rpc("tools/call", {"name": "list_app_operations", "arguments": {}})
+        assert "create_project" in commands["structuredContent"]
+
+        def operation(name, **kwargs):
+            return rpc("tools/call", {"name": "run_app_operation", "arguments": {"operation": name, **kwargs}})
+
+        created = operation("create_project")
+        assert not created.get("isError"), created
+        target_id = created["structuredContent"]["result"]["id"]
+        moved = rpc("tools/call", {"name": "move_project_sources", "arguments": {
+            "target_project_id": target_id,
+            "move": {"sources": [{"video_id": video_id, "expected_project_id": 1}]},
+        }})
+        assert not moved.get("isError"), moved
+        assert moved["structuredContent"]["items"][0]["id"] == video_id
+        moved_clips = rpc("tools/call", {"name": "list_clips", "arguments": {"project_id": target_id}})
+        assert moved_clips["structuredContent"]["items"][0]["id"] == first
+        empty = operation("create_project")
+        empty_id = empty["structuredContent"]["result"]["id"]
+        deleted = operation("delete_empty_project", project_id=empty_id)
+        assert not deleted.get("isError"), deleted
+        assert operation("/api/settings")["isError"]
+
+        api_result = rpc("tools/call", {"name": "call_application_api", "arguments": {
+            "method": "GET", "path": "/api/projects",
+        }})
+        assert not api_result.get("isError"), api_result
+        assert api_result["structuredContent"]["result"][0]["id"] == 1
+        assert rpc("tools/call", {"name": "call_application_api", "arguments": {
+            "method": "GET", "path": "/etc/passwd",
+        }})["isError"]
+        assert rpc("tools/call", {"name": "call_application_api", "arguments": {
+            "method": "GET", "path": "/api/not-a-route",
+        }})["isError"]
+
+        moved = rpc("tools/call", {"name": "move_project_sources", "arguments": {
+            "target_project_id": 1,
+            "move": {"sources": []},
+        }})
+        assert moved["isError"]
+
+        files = rpc("tools/call", {"name": "list_database_files", "arguments": {}})
+        assert files["structuredContent"]["items"][0]["active"]
+        query = rpc("tools/call", {"name": "query_database", "arguments": {
+            "sql": "SELECT COUNT(*) AS clips FROM highlights",
+        }})
+        assert query["structuredContent"]["rows"][0]["clips"] == 2
+        changed = rpc("tools/call", {"name": "execute_database_sql", "arguments": {
+            "sql": "UPDATE highlights SET notes=? WHERE id=?", "parameters": ["edited by MCP", first],
+        }})
+        assert Path(changed["structuredContent"]["backup_path"]).is_file()
+
+        external_database = Path(config["_root"]) / "external.sqlite"
+        with sqlite3.connect(external_database) as external:
+            external.execute("CREATE TABLE notes (value TEXT)")
+        batch = rpc("tools/call", {"name": "execute_database_batch", "arguments": {
+            "database_path": str(external_database),
+            "statements": [
+                {"sql": "INSERT INTO notes VALUES (?)", "parameters": ["one"]},
+                {"sql": "INSERT INTO notes VALUES (?)", "parameters": ["two"]},
+            ],
+        }})
+        assert Path(batch["structuredContent"]["backup_path"]).is_file()
+        assert len(batch["structuredContent"]["statements"]) == 2
+        external_query = rpc("tools/call", {"name": "query_database", "arguments": {
+            "database_path": str(external_database),
+            "sql": "SELECT value FROM notes ORDER BY value",
+        }})
+        assert [row["value"] for row in external_query["structuredContent"]["rows"]] == ["one", "two"]
+        assert rpc("tools/call", {"name": "list_application_logs", "arguments": {}})["structuredContent"]["items"][0]["name"] == "activity"
+        diagnostics = rpc("tools/call", {"name": "get_processing_diagnostics", "arguments": {}})
+        assert diagnostics["structuredContent"]["database"]["integrity"] == "ok"
+
+
+
 
 
 def test_move_sources_retains_ids_metadata_and_order(tmp_path):

@@ -9,6 +9,7 @@ const { loadLegacySource } = require('./migration.cjs');
 const { findMediaTools, mediaToolsIn } = require('./media-tools.cjs');
 const { chooseDatabaseBackup, coordinateDatabaseRestore } = require('./database-restore.cjs');
 const { clearChromiumCache } = require('./maintenance.cjs');
+const { createAgentHostBridge } = require('./agent-host-bridge.cjs');
 const APP_VERSION = require('../package.json').version;
 
 if (process.env.PRECUTTOOL_USER_DATA) {
@@ -18,6 +19,7 @@ if (process.env.PRECUTTOOL_USER_DATA) {
 }
 
 let backend = null;
+let agentHostBridge = null;
 let authToken = null;
 let appWindow = null;
 let baseUrl = null;
@@ -199,37 +201,44 @@ function readMcpPreferences() {
   const file = mcpPreferencesFile();
   try {
     const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-    return { enabled: saved.enabled === true, editor: saved.editor === true,
-      preview: saved.preview === true, developer: saved.developer === true, management: saved.management === true, token: typeof saved.token === "string" ? saved.token : "" };
+    return { enabled: saved.enabled === true, token: typeof saved.token === "string" ? saved.token : "" };
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    return { enabled: false, editor: false, preview: false, developer: false, management: false, token: "" };
+    return { enabled: false, token: "" };
   }
 }
 
 function configuredMcp() {
-  if (process.env.PRECUTTOOL_MCP_TOKEN) return {
-    token: process.env.PRECUTTOOL_MCP_TOKEN,
-    permissions: process.env.PRECUTTOOL_MCP_PERMISSIONS || "",
-    external: true,
-  };
+  if (process.env.PRECUTTOOL_MCP_TOKEN) {
+    const token = process.env.PRECUTTOOL_MCP_TOKEN;
+    if (token.length < 32 || !/^[\x20-\x7e]+$/.test(token))
+      throw new Error("The external MCP token must contain at least 32 printable ASCII characters.");
+    return { token, fullControl: true, external: true };
+  }
   const saved = readMcpPreferences();
   if (!saved.enabled) return null;
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows credential encryption is not available.");
   const token = safeStorage.decryptString(Buffer.from(saved.token, "base64"));
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("The stored MCP credential is invalid.");
-  return { token, permissions: [saved.editor && "editor", saved.preview && "preview", saved.developer && "developer", saved.management && "management"].filter(Boolean).join(",") };
+  return { token, fullControl: true };
 }
 
 function mcpState() {
   const saved = readMcpPreferences();
   const externallyConfigured = Boolean(process.env.PRECUTTOOL_MCP_TOKEN);
   let desired;
-  try { desired = configuredMcp(); } catch { /* The settings panel can roll the credential. */ }
-  const pending = activeMcp?.token !== desired?.token || activeMcp?.permissions !== desired?.permissions;
+  try { desired = configuredMcp(); } catch { /* The settings panel can rotate the credential. */ }
+  const pending = activeMcp?.token !== desired?.token;
   const running = Boolean(activeMcp && backend && backend.exitCode === null);
-  return { enabled: saved.enabled, editor: saved.editor, preview: saved.preview,
-    running, pending, externallyConfigured, problem: activeMcpError, developer: saved.developer, management: saved.management, endpoint: running ? baseUrl + "/agent/mcp" : null };
+  return {
+    enabled: externallyConfigured || saved.enabled,
+    fullControl: true,
+    running,
+    pending,
+    externallyConfigured,
+    problem: activeMcpError,
+    endpoint: running ? baseUrl + "/agent/mcp" : null,
+  };
 }
 
 function checkMcpSender(event) {
@@ -241,7 +250,7 @@ ipcMain.handle("precuttool:mcp-state", event => { checkMcpSender(event); return 
 ipcMain.handle("precuttool:mcp-save", (event, settings) => {
   checkMcpSender(event);
   if (process.env.PRECUTTOOL_MCP_TOKEN) throw new Error("MCP is configured by the launch environment.");
-  if (!settings || ["enabled", "editor", "preview", "developer", "management", "rotate"].some(key => typeof settings[key] !== "boolean"))
+  if (!settings || typeof settings.enabled !== "boolean" || typeof settings.rotate !== "boolean")
     throw new Error("Invalid MCP preference values.");
   const prior = readMcpPreferences();
   let token = settings.enabled ? prior.token : "";
@@ -252,8 +261,7 @@ ipcMain.handle("precuttool:mcp-save", (event, settings) => {
   const file = mcpPreferencesFile();
   const tmp = file + "." + crypto.randomBytes(8).toString("hex") + ".tmp";
   try {
-    fs.writeFileSync(tmp, JSON.stringify({ enabled: settings.enabled, editor: settings.editor,
-      preview: settings.preview, developer: settings.developer, management: settings.management, token }), { flag: "wx" });
+    fs.writeFileSync(tmp, JSON.stringify({ enabled: settings.enabled, token }), { flag: "wx" });
     fs.renameSync(tmp, file);
   } finally { fs.rmSync(tmp, { force: true }); }
   return mcpState();
@@ -273,11 +281,14 @@ function startBackend(runtimeConfig, port) {
   try { activeMcp = configuredMcp(); } catch {
     activeMcpError = true;
     delete env.PRECUTTOOL_MCP_TOKEN;
-    delete env.PRECUTTOOL_MCP_PERMISSIONS;
   }
-  if (activeMcp) {
-    env.PRECUTTOOL_MCP_TOKEN = activeMcp.token;
-    env.PRECUTTOOL_MCP_PERMISSIONS = activeMcp.permissions;
+  delete env.PRECUTTOOL_MCP_PERMISSIONS;
+  delete env.PRECUTTOOL_HOST_BRIDGE_URL;
+  delete env.PRECUTTOOL_HOST_BRIDGE_TOKEN;
+  if (activeMcp) env.PRECUTTOOL_MCP_TOKEN = activeMcp.token;
+  if (agentHostBridge) {
+    env.PRECUTTOOL_HOST_BRIDGE_URL = agentHostBridge.url;
+    env.PRECUTTOOL_HOST_BRIDGE_TOKEN = agentHostBridge.token;
   }
   if (app.isPackaged) {
     const executable = path.join(process.resourcesPath, 'server', 'PrecutToolServer.exe');
@@ -369,6 +380,19 @@ async function start() {
   baseUrl = `http://127.0.0.1:${activePort}`;
   const { runtimeConfig } = await prepareConfig(activePort);
   runtimeConfigPath = runtimeConfig;
+  let mcpReady = false;
+  try { mcpReady = Boolean(configuredMcp()); } catch { /* The backend reports invalid stored credentials in Settings. */ }
+  if (mcpReady) {
+    agentHostBridge = await createAgentHostBridge({
+      restore_database: ({ source_path }) => restoreDatabaseFromPath(source_path),
+      clear_temporary_cache: () => clearTemporaryCache(),
+      reveal_library_item: ({ kind, record_id }) => revealLibraryItem(kind, record_id),
+      restart_application: async () => {
+        setTimeout(() => { app.relaunch(); app.quit(); }, 700);
+        return { scheduled: true };
+      },
+    });
+  }
   startBackend(runtimeConfigPath, activePort);
   await waitForBackend(`${baseUrl}/`);
   createWindow();
@@ -466,14 +490,28 @@ async function checkBackendDatabaseHealth() {
   if (health.database_integrity !== 'ok') throw new Error('The restored database failed its integrity check.');
 }
 
-async function restoreDatabaseFromDialog() {
-  const sourcePath = await chooseDatabaseBackup(dialog, appWindow);
-  if (!sourcePath) return { ok: false, cancelled: true };
+async function restoreDatabaseFromPath(sourcePath) {
+  if (typeof sourcePath !== 'string' || !path.isAbsolute(sourcePath))
+    throw new Error('Database backup path must be absolute.');
+  const resolvedPath = path.resolve(sourcePath);
+  const stat = await fs.promises.stat(resolvedPath);
+  if (!stat.isFile() || stat.size < 16)
+    throw new Error('Database backup must be a non-empty SQLite file.');
+  const handle = await fs.promises.open(resolvedPath, 'r');
+  let header;
+  try {
+    header = Buffer.alloc(16);
+    await handle.read(header, 0, header.length, 0);
+  } finally {
+    await handle.close();
+  }
+  if (header.toString('binary') !== 'SQLite format 3\u0000')
+    throw new Error('Selected file is not a SQLite database.');
 
-  return coordinateDatabaseRestore(sourcePath, {
+  return coordinateDatabaseRestore(resolvedPath, {
     preflight: async () => {
-      const response = await fetch(`${baseUrl}/api/system/restore-preflight`, {
-        headers: { Authorization: `Bearer ${authToken}` },
+      const response = await fetch(\`${baseUrl}/api/system/restore-preflight\`, {
+        headers: { Authorization: \`Bearer ${authToken}\` },
         signal: AbortSignal.timeout(5000),
       });
       const result = await response.json().catch(() => ({}));
@@ -485,7 +523,7 @@ async function restoreDatabaseFromDialog() {
     restore: async filePath => runMaintenanceCommand('restore-db', { args: ['--source', filePath], json: true }),
     startBackend: async () => {
       startBackend(runtimeConfigPath, activePort);
-      await waitForBackend(`${baseUrl}/`);
+      await waitForBackend(\`${baseUrl}/\`);
     },
     checkBackendHealth: checkBackendDatabaseHealth,
     rollback: async result => {
@@ -497,6 +535,38 @@ async function restoreDatabaseFromDialog() {
     finalize: async sidecars => {
       const args = sidecars.flatMap(sidecar => ['--sidecar', sidecar]);
       await runMaintenanceCommand('finalize-db-restore', { args, json: true });
+    },
+  });
+}
+
+async function restoreDatabaseFromDialog() {
+  const sourcePath = await chooseDatabaseBackup(dialog, appWindow);
+  if (!sourcePath) return { ok: false, cancelled: true };
+  return restoreDatabaseFromPath(sourcePath);
+}
+
+function clearTemporaryCache() {
+  if (!appWindow || appWindow.isDestroyed())
+    return Promise.resolve({ cleared: [], failed: [], session_cleared: false });
+  return clearChromiumCache(app.getPath('userData'), () => appWindow.webContents.session.clearCache());
+}
+
+async function revealLibraryItem(kind, recordId) {
+  if (!['video', 'clip', 'render', 'project'].includes(kind) || !Number.isSafeInteger(recordId) || recordId <= 0)
+    throw new Error('Invalid registered library item.');
+  const { revealRegisteredItem } = require('./library-actions.cjs');
+  return revealRegisteredItem({
+    kind,
+    id: recordId,
+    exists: fs.existsSync,
+    shell,
+    resolvePath: async (itemKind, itemId) => {
+      const response = await fetch(\`${baseUrl}/api/desktop/items/${itemKind}/${itemId}/path\`, {
+        headers: { Authorization: \`Bearer ${authToken}\` },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw new Error('Registered file or folder is unavailable.');
+      return (await response.json()).path;
     },
   });
 }
@@ -515,7 +585,7 @@ ipcMain.handle('precuttool:clear-temporary-cache', async event => {
     buttons: ['Clear cache', 'Cancel'], defaultId: 1, cancelId: 1,
   });
   if (approval.response !== 0) return { cancelled: true, cleared: [], failed: [] };
-  return clearChromiumCache(app.getPath('userData'), () => appWindow.webContents.session.clearCache());
+  return clearTemporaryCache();
 });
 
 function stopBackend() {
@@ -541,15 +611,11 @@ app.on('before-quit', event => {
 
 ipcMain.handle('precuttool:reveal-library-item', async (event, kind, id) => {
   if (!appWindow || event.sender !== appWindow.webContents) throw new Error('Available only from the PrecutTool window.');
-  const { revealRegisteredItem } = require('./library-actions.cjs');
-  return revealRegisteredItem({ kind, id, exists: require('node:fs').existsSync, shell,
-    resolvePath: async (itemKind, itemId) => {
-      const response = await fetch(`${baseUrl}/api/desktop/items/${itemKind}/${itemId}/path`, {
-        headers: { Authorization: `Bearer ${authToken}` }, signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) throw new Error('Registered file or folder is unavailable.');
-      return (await response.json()).path;
-    },
-  });
+  return revealLibraryItem(kind, id);
+});
+app.on('will-quit', () => {
+  const bridge = agentHostBridge;
+  agentHostBridge = null;
+  if (bridge) bridge.close().catch(error => console.error('Could not close the MCP host bridge:', error.message));
 });
 app.on('window-all-closed', () => app.quit());

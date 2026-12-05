@@ -176,7 +176,8 @@ class DetectionQueueControlTests(unittest.TestCase):
             try:
                 with patch.dict(os.environ, {"PRECUTTOOL_AUTH_TOKEN": "test-only-token"}):
                     with patch("bf_highlight.review.app.detect_video_events", side_effect=detector):
-                        with TestClient(create_app(config)) as client:
+                        application = create_app(config)
+                        with TestClient(application) as client:
                             headers = {"Authorization": "Bearer test-only-token"}
                             try:
                                 db = connect(Path(config["paths"]["database"]))
@@ -196,7 +197,11 @@ class DetectionQueueControlTests(unittest.TestCase):
                                     if client.get("/api/detections", headers=headers).json().get(str(video_id), {}).get("state") == "complete":
                                         break
                                     time.sleep(.025)
-                                time.sleep(.1)
+                                for _ in range(100):
+                                    if application.state.detection_jobs.unfinished_tasks == 0:
+                                        break
+                                    time.sleep(.025)
+                                self.assertEqual(0, application.state.detection_jobs.unfinished_tasks)
                                 self.assertEqual(1, len(calls))
                                 self.assertEqual("complete", client.get("/api/detections", headers=headers).json()[str(video_id)]["state"])
                             finally:

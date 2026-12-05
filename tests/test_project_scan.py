@@ -1,10 +1,11 @@
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from bf_highlight.db import connect
-from bf_highlight.review.app import enqueue_detection_job, project_scan_sources, scan_project_media, video_source_roots
+from bf_highlight.db import connect, upsert_video
+from bf_highlight.review.app import enqueue_detection_job, project_scan_sources, scan_path_key, scan_project_media, video_source_roots
 import queue
 import threading
 
@@ -43,6 +44,72 @@ class ProjectScanTests(unittest.TestCase):
             video_id = int(db.execute("SELECT id FROM videos").fetchone()[0])
             try:
                 self.assertEqual([minecraft], video_source_roots(db, {"paths": {"sources": [str(root / "legacy")]}} , video_id))
+            finally:
+                db.close()
+
+    @unittest.skipUnless(os.name == "nt", "mapped-drive path resolution is Windows-specific")
+    def test_mapped_drive_and_unc_path_share_one_scan_identity(self):
+        mapped = Path(r"Z:\captures\round1.mp4")
+        unc = Path(r"\\nas\videos\captures\round1.mp4")
+        path_class = type(mapped)
+        original_resolve = path_class.resolve
+
+        def resolve_mapped_anchor(path, *args, **kwargs):
+            if path.drive.upper() == "Z:":
+                return path_class(r"\\nas\videos")
+            return original_resolve(path, *args, **kwargs)
+
+        with patch.object(path_class, "resolve", resolve_mapped_anchor):
+            resolved_anchors = {}
+            self.assertEqual(
+                scan_path_key(mapped, resolved_anchors),
+                scan_path_key(unc, resolved_anchors),
+            )
+
+    @unittest.skipUnless(os.name == "nt", "mapped-drive SMB aliases are Windows-specific")
+    def test_rescan_through_unc_reuses_video_indexed_on_mapped_drive(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = connect(root / "test.sqlite")
+            mapped = Path(r"Z:\captures\round1.mp4")
+            unc_root = Path(r"\\nas\videos")
+            unc_file = unc_root / "captures" / "round1.mp4"
+            video_id = upsert_video(db, {
+                "project_id": 1,
+                "path": str(mapped),
+                "sha256": "same-recording",
+                "size_bytes": 2048,
+                "duration": 30,
+                "fps": 60,
+                "width": 1920,
+                "height": 1080,
+                "video_codec": "h264",
+                "audio_codec": "aac",
+                "audio_channels": 2,
+            })
+            path_class = type(mapped)
+            original_resolve = path_class.resolve
+
+            def resolve_mapped_anchor(path, *args, **kwargs):
+                if path.drive.upper() == "Z:":
+                    return path_class(r"\\nas\videos")
+                return original_resolve(path, *args, **kwargs)
+
+            config = {"paths": {"ignore_dirs": [], "ffprobe": "ffprobe.exe"}}
+            try:
+                with (
+                    patch.object(path_class, "resolve", resolve_mapped_anchor),
+                    patch("bf_highlight.review.app.project_scan_sources", return_value=[unc_root]),
+                    patch.object(path_class, "exists", return_value=True),
+                    patch("bf_highlight.review.app.iter_videos", return_value=[unc_file]),
+                    patch("bf_highlight.review.app.media_info") as probe,
+                ):
+                    result = scan_project_media(db, config, 1)
+                probe.assert_not_called()
+                self.assertEqual(1, result["seen"])
+                self.assertEqual(1, result["existing"])
+                self.assertEqual(0, result["added"])
+                self.assertEqual([video_id], [row["id"] for row in db.execute("SELECT id FROM videos")])
             finally:
                 db.close()
 
