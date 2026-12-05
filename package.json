@@ -1,6 +1,6 @@
 {
   "name": "precuttool-desktop",
-  "version": "0.13.3",
+  "version": "0.13.4",
   "private": true,
   "description": "PrecutTool desktop shell for Windows",
   "main": "electron/main.cjs",
@@ -8,7 +8,7 @@
     "build:server": "py -3.12 -m venv .venv-build && .venv-build\\Scripts\\python.exe -m pip install -r requirements-desktop-lock.txt && .venv-build\\Scripts\\python.exe scripts/build_server.py",
     "prepare:ffmpeg": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Prepare-FFmpeg.ps1",
     "build:win": "npm run build:server && electron-builder --win nsis portable",
-    "test:desktop": "node --test tests/electron_migration.test.cjs tests/database_restore_coordinator.test.cjs tests/electron_maintenance.test.cjs tests/agent_host_bridge.test.cjs tests/test_list_virtualizer.cjs tests/library_actions.test.cjs",
+    "test:desktop": "node --test tests/electron_migration.test.cjs tests/database_restore_coordinator.test.cjs tests/electron_maintenance.test.cjs tests/agent_host_bridge.test.cjs tests/test_list_virtualizer.cjs tests/library_actions.test.cjs tests/electron_main_syntax.test.cjs",
     "start": "electron .",
     "test:ui": "node tests/ui_redesign.cjs"
   },

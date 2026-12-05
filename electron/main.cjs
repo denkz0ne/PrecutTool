@@ -11,6 +11,7 @@ const { chooseDatabaseBackup, coordinateDatabaseRestore } = require('./database-
 const { clearChromiumCache } = require('./maintenance.cjs');
 const { createAgentHostBridge } = require('./agent-host-bridge.cjs');
 const APP_VERSION = require('../package.json').version;
+const DEFAULT_SERVICE_PORT = 58545;
 
 if (process.env.PRECUTTOOL_USER_DATA) {
   const isolatedUserData = path.resolve(process.env.PRECUTTOOL_USER_DATA);
@@ -51,10 +52,16 @@ function persistClosingContext() {
 function listenPort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    server.once('error', error => {
+      if (error.code === 'EADDRINUSE') {
+        reject(new Error("PrecutTool's stable local service port " + DEFAULT_SERVICE_PORT + " is already in use. Close the other app using it and restart PrecutTool."));
+        return;
+      }
+      reject(error);
+    });
+    server.listen(DEFAULT_SERVICE_PORT, '127.0.0.1', () => {
       const port = server.address().port;
-      server.close(() => resolve(port));
+      server.close(error => error ? reject(error) : resolve(port));
     });
   });
 }
@@ -510,8 +517,8 @@ async function restoreDatabaseFromPath(sourcePath) {
 
   return coordinateDatabaseRestore(resolvedPath, {
     preflight: async () => {
-      const response = await fetch(\`${baseUrl}/api/system/restore-preflight\`, {
-        headers: { Authorization: \`Bearer ${authToken}\` },
+      const response = await fetch(`${baseUrl}/api/system/restore-preflight`, {
+        headers: { Authorization: `Bearer ${authToken}` },
         signal: AbortSignal.timeout(5000),
       });
       const result = await response.json().catch(() => ({}));
@@ -523,7 +530,7 @@ async function restoreDatabaseFromPath(sourcePath) {
     restore: async filePath => runMaintenanceCommand('restore-db', { args: ['--source', filePath], json: true }),
     startBackend: async () => {
       startBackend(runtimeConfigPath, activePort);
-      await waitForBackend(\`${baseUrl}/\`);
+      await waitForBackend(`${baseUrl}/`);
     },
     checkBackendHealth: checkBackendDatabaseHealth,
     rollback: async result => {
@@ -561,8 +568,8 @@ async function revealLibraryItem(kind, recordId) {
     exists: fs.existsSync,
     shell,
     resolvePath: async (itemKind, itemId) => {
-      const response = await fetch(\`${baseUrl}/api/desktop/items/${itemKind}/${itemId}/path\`, {
-        headers: { Authorization: \`Bearer ${authToken}\` },
+      const response = await fetch(`${baseUrl}/api/desktop/items/${itemKind}/${itemId}/path`, {
+        headers: { Authorization: `Bearer ${authToken}` },
         signal: AbortSignal.timeout(5000),
       });
       if (!response.ok) throw new Error('Registered file or folder is unavailable.');
