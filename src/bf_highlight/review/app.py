@@ -224,6 +224,21 @@ def split_file_filters(value: str | None) -> set[str]:
     return {item if item.startswith(".") else f".{item}" for item in filters}
 
 
+def scan_path_key(path: Path, resolved_anchors: dict[str, Path] | None = None) -> str:
+    """Canonical identity for mapped Windows drives and their UNC share paths."""
+    resolved_anchors = resolved_anchors if resolved_anchors is not None else {}
+    path = Path(os.path.abspath(path))
+    if os.name == "nt" and path.drive and not path.drive.startswith("\\"):
+        if path.anchor not in resolved_anchors:
+            anchor = Path(path.anchor)
+            try:
+                resolved_anchors[path.anchor] = anchor.resolve()
+            except OSError:
+                resolved_anchors[path.anchor] = anchor
+        path = resolved_anchors[path.anchor].joinpath(*path.parts[1:])
+    return os.path.normcase(str(path))
+
+
 def project_scan_sources(conn, config: dict, project_id: int, input_folders: list[str] | None = None) -> list[Path]:
     project = conn.execute("SELECT input_dir FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not project:
@@ -256,16 +271,7 @@ def scan_project_media(
     resolved_anchors: dict[str, Path] = {}
 
     def path_key(path: Path) -> str:
-        path = Path(os.path.abspath(path))
-        if os.name == "nt" and path.drive and not path.drive.startswith("\\"):
-            if path.anchor not in resolved_anchors:
-                anchor = Path(path.anchor)
-                try:
-                    resolved_anchors[path.anchor] = anchor.resolve()
-                except OSError:
-                    resolved_anchors[path.anchor] = anchor
-            path = resolved_anchors[path.anchor].joinpath(*path.parts[1:])
-        return os.path.normcase(str(path))
+        return scan_path_key(path, resolved_anchors)
 
     known_paths = set()
     known_by_name_size: dict[tuple[str, int], list[Path]] = {}
