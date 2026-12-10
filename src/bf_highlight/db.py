@@ -428,6 +428,10 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
     "blockfront_player_uuid": "",
     "blockfront_api_base_url": "https://api.blocklytics.naknu.li/v1/",
     "blockfront_api_key": "",
+    "viewer_sync_enabled": False,
+    "viewer_sync_url": "",
+    "viewer_sync_token": "",
+    "viewer_sync_media_root": r"\\mamut\exos\media\video\_gaming",
     "match_padding_before_seconds": 120.0,
     "match_padding_after_seconds": 120.0,
 }
@@ -463,14 +467,34 @@ def save_app_settings(conn: sqlite3.Connection, values: dict[str, Any]) -> dict[
             if not isinstance(value, str) or len(value) > 1024:
                 raise ValueError("blockfront_api_key must be text up to 1024 characters")
             value = value.strip()
+        elif key == "viewer_sync_enabled":
+            if not isinstance(value, bool):
+                raise ValueError("viewer_sync_enabled must be boolean")
+        elif key == "viewer_sync_url":
+            if not isinstance(value, str) or len(value) > 2048:
+                raise ValueError("viewer_sync_url must be text up to 2048 characters")
+            value = value.strip().rstrip("/")
+            if value:
+                from urllib.parse import urlsplit
+                parsed = urlsplit(value)
+                if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                    raise ValueError("viewer_sync_url must be an HTTP(S) base URL without credentials, query, or fragment")
+        elif key == "viewer_sync_token":
+            if not isinstance(value, str) or len(value) > 1024:
+                raise ValueError("viewer_sync_token must be text up to 1024 characters")
+            value = value.strip()
+        elif key == "viewer_sync_media_root":
+            if not isinstance(value, str) or not value.strip() or len(value) > 2048:
+                raise ValueError("viewer_sync_media_root must be a non-empty path up to 2048 characters")
+            value = value.strip().rstrip("\\/")
         if key == "keyboard_shortcuts":
             from .keyboard_shortcuts import validate_shortcuts
             if not isinstance(value, dict):
                 raise ValueError("keyboard_shortcuts must be a command mapping")
             value = validate_shortcuts({**settings[key], **value})
-        if key in {"clip_name_pattern", "blockfront_match_source_url", "blockfront_player_uuid", "blockfront_api_base_url", "blockfront_api_key", "keyboard_shortcuts"}:
+        if key in {"clip_name_pattern", "blockfront_match_source_url", "blockfront_player_uuid", "blockfront_api_base_url", "blockfront_api_key", "viewer_sync_url", "viewer_sync_token", "viewer_sync_media_root", "keyboard_shortcuts"}:
             pass
-        elif key in {"auto_detect_on_scan", "slow_motion_high_fps", "blockfront_match_enabled", "processing_gpu"}:
+        elif key in {"auto_detect_on_scan", "slow_motion_high_fps", "blockfront_match_enabled", "processing_gpu", "viewer_sync_enabled"}:
             if not isinstance(value, bool):
                 raise ValueError(f"{key} must be boolean")
         elif key == "last_active_project_id":

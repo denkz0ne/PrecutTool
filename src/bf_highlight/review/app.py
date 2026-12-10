@@ -45,6 +45,7 @@ from ..engagement import make_highlights
 from ..export import export_master, export_vegas
 from ..final_renders import list_final_renders, scan_final_renders
 from ..statistics import project_statistics
+from ..viewer_sync import ViewerSyncWorker
 from ..thumbnails import source_thumbnail
 from ..ffmpeg import VIDEO_EXTENSIONS, iter_videos
 from ..ingest import backfill_recording_times, file_hash, media_info
@@ -135,10 +136,12 @@ class VideoMatchUpdate(BaseModel):
 
 
 def _public_app_settings(settings: dict[str, Any]) -> dict[str, Any]:
-    """Keep the API key in local storage, never in a settings response."""
+    """Keep API credentials in local storage, never in a settings response."""
     public = dict(settings)
     public["blockfront_api_key_configured"] = bool(public.get("blockfront_api_key"))
     public["blockfront_api_key"] = ""
+    public["viewer_sync_token_configured"] = bool(public.get("viewer_sync_token"))
+    public["viewer_sync_token"] = ""
     return public
 
 
@@ -466,6 +469,17 @@ def create_app(config: dict) -> FastAPI:
 
     def conn():
         return connect(db_path)
+
+    viewer_sync = ViewerSyncWorker(str(db_path))
+    app.state.viewer_sync = viewer_sync
+
+    @app.on_event("startup")
+    def start_viewer_sync_worker():
+        viewer_sync.start()
+
+    @app.on_event("shutdown")
+    def stop_viewer_sync_worker():
+        viewer_sync.stop()
 
     layouts = install_layout_routes(app, conn)
     assemblies = install_assembly_routes(app, conn, lambda db: export_master(db, project_path(config, config['paths']['export_json'])))
@@ -831,6 +845,17 @@ def create_app(config: dict) -> FastAPI:
             detection_queue_running.set()
         return {"paused": False}
 
+    @app.get("/api/viewer-sync")
+    def viewer_sync_status():
+        return viewer_sync.status()
+
+    @app.post("/api/viewer-sync")
+    def trigger_viewer_sync():
+        result = viewer_sync.sync_now()
+        if not result.get("configured") or not result.get("enabled"):
+            raise HTTPException(status_code=409, detail="Viewer sync is disabled or not configured.")
+        return result
+
     @app.get("/api/settings")
     def read_settings():
         db = conn()
@@ -843,13 +868,19 @@ def create_app(config: dict) -> FastAPI:
     def update_settings(update: SettingsUpdate):
         submitted = dict(update.settings)
         clear_api_key = submitted.pop("blockfront_clear_api_key", False)
+        clear_viewer_token = submitted.pop("viewer_sync_clear_token", False)
         submitted.pop("blockfront_api_key_configured", None)
-        if not isinstance(clear_api_key, bool):
-            raise HTTPException(status_code=400, detail="blockfront_clear_api_key must be boolean")
+        submitted.pop("viewer_sync_token_configured", None)
+        if not isinstance(clear_api_key, bool) or not isinstance(clear_viewer_token, bool):
+            raise HTTPException(status_code=400, detail="Secret clear flags must be boolean")
         if clear_api_key:
             submitted["blockfront_api_key"] = ""
         elif "blockfront_api_key" in submitted and not str(submitted["blockfront_api_key"]).strip():
             submitted.pop("blockfront_api_key")
+        if clear_viewer_token:
+            submitted["viewer_sync_token"] = ""
+        elif "viewer_sync_token" in submitted and not str(submitted["viewer_sync_token"]).strip():
+            submitted.pop("viewer_sync_token")
         db = conn()
         try:
             settings = save_app_settings(db, submitted)
